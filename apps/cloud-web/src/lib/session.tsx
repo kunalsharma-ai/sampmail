@@ -21,6 +21,8 @@ interface SessionCtx {
 }
 
 const Ctx = createContext<SessionCtx | null>(null);
+/** Why single sign-on didn't finish, when it didn't (read once by the sign-in screen). */
+export const ssoProblem: { value: string | null } = { value: null };
 const ORG_KEY = "sampmail.org";
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -40,6 +42,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!LIVE) return;
+    // Back from the organisation's single sign-on page with a one-time code: swap it for a session.
+    const back = new URLSearchParams(window.location.hash.slice(1)).get("sso");
+    if (back) {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      api<{ token: string; orgId: string }>("POST", "/auth/sso/exchange", { code: back })
+        .then(async (r) => { tokenStore.set(r.token); try { localStorage.setItem(ORG_KEY, r.orgId); } catch { /* ignore */ } await refresh(); })
+        .catch(() => { ssoProblem.value = "expired"; setStage("signed-out"); });
+      return;
+    }
     if (!tokenStore.get()) { setStage("signed-out"); return; }
     refresh().catch((e) => {
       if (e?.code === "mfa_required") setStage("mfa");

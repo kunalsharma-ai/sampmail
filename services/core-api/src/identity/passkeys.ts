@@ -135,6 +135,7 @@ export class PasskeyService {
   async signIn(b: { challengeId: string; response: AuthenticationResponseJSON }, req: Request) {
     const k = await this.check(b.challengeId, "signin", null, b.response);
     const ctx = { ip: clientIp(req), userAgent: req.headers["user-agent"] ?? null };
+    await this.ids.requireNoSso(k.user_id, k.email);
     await this.audit.record({ actorId: k.user_id, action: "auth.signed_in", target: k.email, detail: { method: "passkey", passkey: k.name }, ip: ctx.ip });
     return { mfaRequired: false, token: await this.ids.createSession(k.user_id, "active", ctx, "passkey") };
   }
