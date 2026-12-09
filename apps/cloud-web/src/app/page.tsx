@@ -10,6 +10,12 @@ import { Domains } from "@/views/Domains";
 import { Help } from "@/views/Help";
 import { Settings } from "@/views/Settings";
 import { Planned } from "@/views/Planned";
+import { Transactional } from "@/views/Transactional";
+import { Servers } from "@/views/Servers";
+import { Campaigns } from "@/views/Campaigns";
+import { Automation } from "@/views/Automation";
+import { AiCentre } from "@/views/AiCentre";
+import { PublicSite, Signup } from "@/views/PublicSite";
 
 function View() {
   const { route } = useStore();
@@ -21,14 +27,27 @@ function View() {
     case "domains": return <Domains />;
     case "help": return <Help />;
     case "settings": return <Settings />;
+    case "transactional": return <Transactional />;
+    case "servers": return <Servers />;
+    case "campaigns": return <Campaigns />;
+    case "automation": return <Automation />;
+    case "ai": return <AiCentre />;
     default: return <Planned route={route} />;
   }
+}
+
+function Root() {
+  const { route } = useStore();
+  // The public website and sign-up are outside the signed-in app shell.
+  if (route === "site") return <PublicSite />;
+  if (route === "signup") return <Signup />;
+  return <Shell><View /></Shell>;
 }
 
 export default function Page() {
   return (
     <StoreProvider>
-      <Shell><View /></Shell>
+      <Root />
     </StoreProvider>
   );
 }

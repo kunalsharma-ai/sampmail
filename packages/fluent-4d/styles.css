@@ -240,4 +240,4 @@ a { color: var(--accent-2); }
 .scroll-x { overflow-x: auto; }
 
 /* overlays (drawers, dialogs, toasts) need near-opaque glass so content behind never competes with text */
-.glass-panel { background: color-mix(in srgb, var(--surface-solid) 94%, transparent); }
+.glass-panel { background: color-mix(in srgb, var(--surface-solid) 97%, transparent); }

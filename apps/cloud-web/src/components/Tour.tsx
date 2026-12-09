@@ -31,19 +31,27 @@ export const tours: TourDef[] = [
     id: "transactional", title: "Create a transactional email",
     steps: [
       { route: "create", target: "create-senders", title: "Application senders", body: "OTP and notification senders live here. They are sender identities, not mailboxes." },
-      { route: "create", target: "create-transactional", title: "Transactional sender", body: "This sets up a mail agent with its own credentials. The full flow arrives in Phase 5." },
+      { route: "transactional", target: "tx-create", title: "Create a mail agent", body: "A mail agent gives one application its own sender, credentials, limits and delivery reports. Press it to walk through the five steps." },
+    ],
+  },
+  {
+    id: "campaign", title: "Create an email campaign",
+    steps: [
+      { route: "campaigns", target: "cp-create", title: "Start a campaign", body: "Four steps: audience, content, schedule and a pre-send check. Nothing goes out until it is approved." },
     ],
   },
   {
     id: "deploy-server", title: "Deploy a mail server",
     steps: [
-      { route: "create", target: "create-infra", title: "Infrastructure", body: "Servers and inbound APIs are in Expert mode. The 10-step server wizard arrives with real provisioning in Phase 3." },
+      { route: "servers", target: "sv-flow", title: "See how mail flows", body: "Each box is a part of your mail system. Select one to see its health in plain language." },
+      { route: "servers", target: "sv-create", title: "Create a server", body: "Ten simple questions. SampMail recommends a size, checks access, IPs and port 25, and refuses to deploy if any check fails." },
     ],
   },
   {
     id: "ai-employee", title: "Create your first AI employee",
     steps: [
       { route: "home", target: "card-ai-employee", title: "AI employees", body: "AI employees run on SampMail's own servers and start in draft-and-approval mode." },
+      { route: "ai", target: "ai-create", title: "Create one", body: "Pick a role, a mailbox, the documents it may use, what it may do, and how independent it is. Money and admin actions are always blocked." },
     ],
   },
 ];
