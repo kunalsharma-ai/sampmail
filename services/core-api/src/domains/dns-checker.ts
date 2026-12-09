@@ -1,0 +1,115 @@
+/**
+ * Live DNS checks for a customer domain. Pure logic over a small resolver interface,
+ * so it is tested with a fake resolver and runs against real DNS in production.
+ */
+
+export interface DnsResolver {
+  resolveTxt(name: string): Promise<string[][]>;
+  resolveMx(name: string): Promise<{ exchange: string; priority: number }[]>;
+}
+
+export type CheckStatus = "pass" | "warn" | "fail";
+export interface CheckResult { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx"; status: CheckStatus; message: string; found: string[]; fix?: string }
+export interface DnsRecord { purpose: CheckResult["id"]; type: "TXT" | "MX"; host: string; value: string; priority?: number }
+
+export interface DomainDnsSpec {
+  domain: string;
+  verificationToken: string;
+  dkimSelector: string;
+  dkimPublicKey: string;
+  spfInclude: string;
+  mxHosts: string[];
+  dmarcReportTo: string;
+}
+
+/** DNS answers that mean "no such record" rather than "lookup broke". */
+const EMPTY = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
+
+async function txt(r: DnsResolver, name: string): Promise<string[] | "error"> {
+  try {
+    return (await r.resolveTxt(name)).map((chunks) => chunks.join(""));
+  } catch (e) {
+    return EMPTY.has((e as NodeJS.ErrnoException).code ?? "") ? [] : "error";
+  }
+}
+
+const lookupFailed = (id: CheckResult["id"], name: string): CheckResult => ({
+  id, status: "warn", found: [], message: `Couldn't look up ${name} right now (DNS timeout or server error). This is usually temporary; check again in a few minutes.`,
+});
+
+export function recordsFor(s: DomainDnsSpec): DnsRecord[] {
+  return [
+    { purpose: "ownership", type: "TXT", host: `_sampmail.${s.domain}`, value: `sampmail-verification=${s.verificationToken}` },
+    { purpose: "spf", type: "TXT", host: s.domain, value: `v=spf1 include:${s.spfInclude} ~all` },
+    { purpose: "dkim", type: "TXT", host: `${s.dkimSelector}._domainkey.${s.domain}`, value: `v=DKIM1; k=rsa; p=${s.dkimPublicKey}` },
+    { purpose: "dmarc", type: "TXT", host: `_dmarc.${s.domain}`, value: `v=DMARC1; p=quarantine; rua=mailto:${s.dmarcReportTo}; adkim=r; aspf=r` },
+    ...s.mxHosts.map((h, i) => ({ purpose: "mx" as const, type: "MX" as const, host: s.domain, value: h, priority: 10 * (i + 1) })),
+  ];
+}
+
+export async function checkOwnership(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  const name = `_sampmail.${s.domain}`;
+  const rec = await txt(r, name);
+  if (rec === "error") return lookupFailed("ownership", name);
+  const want = `sampmail-verification=${s.verificationToken}`;
+  if (rec.includes(want)) return { id: "ownership", status: "pass", found: rec, message: "You've proved you own this domain." };
+  return { id: "ownership", status: "fail", found: rec, message: rec.length ? "A verification record exists but the code doesn't match." : "The verification record isn't there yet.", fix: `Add a TXT record at ${name} with the value ${want}. DNS changes can take up to an hour to appear.` };
+}
+
+export async function checkSpf(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  const rec = await txt(r, s.domain);
+  if (rec === "error") return lookupFailed("spf", s.domain);
+  const spf = rec.filter((t) => /^v=spf1(\s|$)/i.test(t));
+  const include = `include:${s.spfInclude}`.toLowerCase();
+  if (spf.length === 0) return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: `Add a TXT record at ${s.domain}: v=spf1 include:${s.spfInclude} ~all` };
+  if (spf.length > 1) return { id: "spf", status: "fail", found: spf, message: "There are several SPF records. Receivers treat that as an error and may reject your mail.", fix: `Merge them into one record that contains ${include}.` };
+  const terms = spf[0].toLowerCase().split(/\s+/);
+  if (terms.includes("+all") || terms.includes("all")) return { id: "spf", status: "fail", found: spf, message: "Your SPF record ends with +all, which lets anyone send as your domain.", fix: "Change +all to ~all or -all." };
+  if (!terms.includes(include)) return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: `Add ${include} before the final all in your existing SPF record.` };
+  if (terms.includes("?all")) return { id: "spf", status: "warn", found: spf, message: "SPF includes SampMail, but ?all gives no protection against spoofing.", fix: "Change ?all to ~all or -all." };
+  return { id: "spf", status: "pass", found: spf, message: "SPF allows SampMail to send for this domain." };
+}
+
+export async function checkDkim(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  const name = `${s.dkimSelector}._domainkey.${s.domain}`;
+  const rec = await txt(r, name);
+  if (rec === "error") return lookupFailed("dkim", name);
+  const dkim = rec.filter((t) => /(^|;)\s*p=/i.test(t));
+  if (dkim.length === 0) return { id: "dkim", status: "fail", found: rec, message: "The DKIM key isn't published yet, so your emails can't be signed and checked.", fix: `Add a TXT record at ${name} with the value shown in the DNS records list.` };
+  const keys = dkim.map((t) => /(?:^|;)\s*p=([^;]*)/i.exec(t)?.[1].replace(/\s+/g, "") ?? "");
+  if (keys.includes(s.dkimPublicKey)) return { id: "dkim", status: "pass", found: dkim, message: "DKIM key is published and matches." };
+  return { id: "dkim", status: "fail", found: dkim, message: "A DKIM record exists but its key doesn't match the one SampMail signs with.", fix: `Replace the record at ${name} with the value shown in the DNS records list. Some DNS hosts cut long values: paste it in full.` };
+}
+
+export async function checkDmarc(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  const name = `_dmarc.${s.domain}`;
+  const rec = await txt(r, name);
+  if (rec === "error") return lookupFailed("dmarc", name);
+  const d = rec.filter((t) => /^v=DMARC1/i.test(t));
+  if (d.length === 0) return { id: "dmarc", status: "fail", found: [], message: "No DMARC policy. Gmail and Yahoo require one for bulk senders, and it protects you from spoofing.", fix: `Add a TXT record at ${name}: v=DMARC1; p=quarantine; rua=mailto:${s.dmarcReportTo}` };
+  if (d.length > 1) return { id: "dmarc", status: "fail", found: d, message: "There are several DMARC records, so receivers ignore all of them.", fix: "Keep exactly one." };
+  const p = /(?:^|;)\s*p=\s*(\w+)/i.exec(d[0])?.[1]?.toLowerCase();
+  if (p === "quarantine" || p === "reject") return { id: "dmarc", status: "pass", found: d, message: `DMARC is enforced (p=${p}).` };
+  if (p === "none") return { id: "dmarc", status: "warn", found: d, message: "DMARC is in monitoring mode (p=none): reports are collected but spoofed mail isn't stopped.", fix: "Once SPF and DKIM pass for a couple of weeks, change p=none to p=quarantine." };
+  return { id: "dmarc", status: "fail", found: d, message: "The DMARC record has no valid policy (p=).", fix: "Set p=quarantine or p=reject." };
+}
+
+export async function checkMx(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  let mx: { exchange: string; priority: number }[];
+  try {
+    mx = await r.resolveMx(s.domain);
+  } catch (e) {
+    if (!EMPTY.has((e as NodeJS.ErrnoException).code ?? "")) return lookupFailed("mx", s.domain);
+    mx = [];
+  }
+  const found = mx.sort((a, b) => a.priority - b.priority).map((m) => `${m.priority} ${m.exchange.toLowerCase().replace(/\.$/, "")}`);
+  const hosts = new Set(mx.map((m) => m.exchange.toLowerCase().replace(/\.$/, "")));
+  const ours = s.mxHosts.filter((h) => hosts.has(h.toLowerCase()));
+  if (ours.length === s.mxHosts.length && hosts.size === ours.length) return { id: "mx", status: "pass", found, message: "Incoming mail for this domain comes to SampMail." };
+  if (ours.length > 0) return { id: "mx", status: "warn", found, message: "Some incoming mail goes to SampMail and some elsewhere. Mail may land in the wrong place.", fix: `Use only these MX records: ${s.mxHosts.join(", ")}.` };
+  return { id: "mx", status: "warn", found, message: found.length ? "Incoming mail still goes to your current provider. That's fine while you're only sending through SampMail." : "No MX records: this domain can't receive email.", fix: `To receive mail in SampMail, set MX records to ${s.mxHosts.join(", ")}.` };
+}
+
+export async function checkAll(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult[]> {
+  return Promise.all([checkOwnership(r, s), checkSpf(r, s), checkDkim(r, s), checkDmarc(r, s), checkMx(r, s)]);
+}

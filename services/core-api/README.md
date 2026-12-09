@@ -1,0 +1,46 @@
+# SampMail Core API
+
+The first real backend for **SampMail Core** (Frequent Research's private platform). A modular NestJS monolith on PostgreSQL. Cloud will run its own copy with its own database, keys and servers.
+
+## What works now
+| Area | Endpoints (prefix `/v1`) |
+|---|---|
+| Health | `GET /health` (no prefix) |
+| Accounts and sign-in | `POST /auth/register`, `POST /auth/login`, `POST /auth/mfa/verify`, `POST /auth/logout`, `GET /me` |
+| MFA (TOTP) | `POST /auth/mfa/setup`, `POST /auth/mfa/enable` |
+| Sessions | `GET /auth/sessions`, `DELETE /auth/sessions/:id` |
+| Organisations | `POST /orgs`, `GET /orgs/:orgId`, `PATCH /orgs/:orgId` (name, requireMfa) |
+| Members and roles | `GET/POST /orgs/:orgId/members`, `PATCH/DELETE /orgs/:orgId/members/:userId` |
+| Domains | `GET/POST /orgs/:orgId/domains`, `GET/DELETE /orgs/:orgId/domains/:id`, `POST /orgs/:orgId/domains/:id/check` |
+| Audit | `GET /orgs/:orgId/audit`, `GET /orgs/:orgId/audit/verify` |
+
+Send the session token as `Authorization: Bearer sms_…`.
+
+## Security decisions
+- Passwords: scrypt (N=2^15, r=8, p=1) with per-user salt. Unknown emails take the same time as wrong passwords.
+- Sessions: 256-bit random tokens; only SHA-256 hashes are stored. 12-hour expiry, revocable.
+- MFA: RFC 6238 TOTP (works with any authenticator app). ±30 s drift; a code can't be used twice.
+- Sign-in lock: 10 wrong attempts per email in 15 minutes returns 429 and writes an audit event.
+- Secrets at rest: TOTP secrets and DKIM private keys are encrypted with AES-256-GCM using `SAMPMAIL_SECRET_KEY`, bound to their owner so they can't be swapped between rows.
+- Roles: owner, admin, billing, developer, member. Non-members get 404 (organisation ids can't be probed). An organisation always keeps at least one owner. Organisations can require MFA for everyone.
+- Audit log: append-only (a database trigger blocks UPDATE and DELETE) and hash-chained per organisation, so a forged row is detected by `/audit/verify`.
+- Domains: each gets a 2048-bit DKIM key and a verification token. `/check` runs live DNS lookups for ownership, SPF, DKIM, DMARC and MX and explains each result in plain language. A DNS timeout is reported as "try again", never as a pass.
+
+## For the hosting team
+Set `MAIL_SPF_INCLUDE`, `MAIL_MX_HOSTS` and `MAIL_DMARC_REPORT_TO` to the real mail servers. These are the values customers are told to publish in DNS. See `.env.example`.
+
+```bash
+cp .env.example .env          # fill in; SAMPMAIL_SECRET_KEY = openssl rand -base64 32
+npm ci
+npm run build -w @sampmail/core-api
+DATABASE_URL=... npm run migrate -w @sampmail/core-api
+npm start -w @sampmail/core-api
+```
+Or `docker compose up` in this folder (local development). The Dockerfile has not yet been built in CI.
+
+## Tests
+- `npm test -w @sampmail/core-api`: unit tests (TOTP RFC vectors, password hashing, encryption, DNS checker, audit hashing).
+- `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
+
+## Not built yet
+Passkeys, SSO, password reset and email invitations (these need SampMail's own outgoing mail), mailboxes, sending, Redis-backed rate limits for multi-node deployments.

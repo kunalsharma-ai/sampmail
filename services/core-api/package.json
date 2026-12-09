@@ -1,0 +1,33 @@
+{
+  "name": "@sampmail/core-api",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SampMail Core API: identity, organisations, domains and audit (modular NestJS monolith)",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/src/main.js",
+    "migrate": "node dist/src/db/migrate-cli.js",
+    "test": "tsc -p tsconfig.json && node --test 'dist/test/unit/*.test.js'",
+    "test:e2e": "tsc -p tsconfig.json && node --test --test-concurrency=1 'dist/test/e2e/*.test.js'"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "typescript": "5.9"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "pg": "^8.23.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}

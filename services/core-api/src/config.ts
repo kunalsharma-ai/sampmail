@@ -1,0 +1,38 @@
+/** Configuration from environment variables. Fails fast on anything missing or unsafe. */
+export interface Config {
+  databaseUrl: string;
+  /** 32-byte key (base64) that encrypts TOTP secrets and DKIM private keys at rest. */
+  secretKey: Buffer;
+  port: number;
+  /** Product this deployment serves. Core and Cloud run as separate deployments. */
+  product: "core" | "cloud";
+  /** DNS values customers must publish. Set by whoever operates the mail servers. */
+  mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string };
+  sessionHours: number;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const need = (k: string) => {
+    const v = env[k];
+    if (!v) throw new Error(`Missing required environment variable ${k}. See services/core-api/.env.example.`);
+    return v;
+  };
+  const secretKey = Buffer.from(need("SAMPMAIL_SECRET_KEY"), "base64");
+  if (secretKey.length !== 32) throw new Error("SAMPMAIL_SECRET_KEY must be 32 bytes, base64-encoded (openssl rand -base64 32).");
+  const product = (env.SAMPMAIL_PRODUCT ?? "core") as Config["product"];
+  if (product !== "core" && product !== "cloud") throw new Error("SAMPMAIL_PRODUCT must be core or cloud.");
+  return {
+    databaseUrl: need("DATABASE_URL"),
+    secretKey,
+    port: Number(env.PORT ?? 4000),
+    product,
+    mail: {
+      spfInclude: need("MAIL_SPF_INCLUDE"),
+      mxHosts: need("MAIL_MX_HOSTS").split(",").map((s) => s.trim()).filter(Boolean),
+      dmarcReportTo: need("MAIL_DMARC_REPORT_TO"),
+    },
+    sessionHours: Number(env.SESSION_HOURS ?? 12),
+  };
+}
+
+export const CONFIG = Symbol("CONFIG");

@@ -1,0 +1,32 @@
+import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import { Db } from "../db/db.service.js";
+import type { AuthUser } from "../common/auth.js";
+
+export type Role = "owner" | "admin" | "billing" | "developer" | "member";
+export const ROLES: Role[] = ["owner", "admin", "billing", "developer", "member"];
+
+/** Who can do what inside an organisation. */
+export const CAN = {
+  view: ROLES,
+  manageMembers: ["owner", "admin"] as Role[],
+  manageSettings: ["owner", "admin"] as Role[],
+  manageDomains: ["owner", "admin", "developer"] as Role[],
+  readAudit: ["owner", "admin"] as Role[],
+};
+
+@Injectable()
+export class AccessService {
+  constructor(private db: Db) {}
+
+  /**
+   * Returns the caller's role, or throws. Non-members get 404 so organisation ids can't be probed.
+   * Organisations that require MFA refuse members who haven't turned it on.
+   */
+  async require(user: AuthUser, orgId: string, allowed: Role[]): Promise<Role> {
+    const m = await this.db.one("SELECT m.role, o.require_mfa FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.org_id = $1 AND m.user_id = $2", [orgId, user.id]);
+    if (!m) throw new NotFoundException({ error: "not_found", message: "Organisation not found." });
+    if (m.require_mfa && !user.totpEnabled) throw new ForbiddenException({ error: "mfa_required_by_org", message: "This organisation requires MFA. Turn it on in your security settings first." });
+    if (!allowed.includes(m.role)) throw new ForbiddenException({ error: "forbidden", message: `Your role (${m.role}) can't do this. Ask an owner or admin.` });
+    return m.role;
+  }
+}
