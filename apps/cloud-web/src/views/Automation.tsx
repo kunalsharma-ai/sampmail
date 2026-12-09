@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Bell, Check, ChevronLeft, Clock, FileText, GitBranch, Hand, Mail, Play, Plus, Power, Sparkles, Trash2, Webhook, X, Zap, type LucideIcon } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveAutomation } from "./LiveAutomation";
 
 type Kind = "trigger" | "condition" | "email" | "wait" | "task" | "approval" | "webhook" | "notify";
 interface Step { id: string; kind: Kind; title: string; detail: string }
@@ -135,6 +137,10 @@ function Builder({ initial, onExit }: { initial: Flow; onExit: () => void }) {
 }
 
 export function Automation() {
+  return LIVE ? <LiveAutomation /> : <DemoAutomation />;
+}
+
+function DemoAutomation() {
   const [editing, setEditing] = useState<Flow | null>(null);
   const [sentence, setSentence] = useState("");
   const [miss, setMiss] = useState(false);

@@ -67,6 +67,15 @@ Newsletters and announcements to contact lists, sent through a module (its verif
 - Results: emails made, waiting, accepted by the relay, bounced, marked as spam, unsubscribed, not sent. Opens and clicks aren't tracked.
 - `CAN.manageCampaigns`: owners, admins, developers and members (not billing).
 
+## Automation
+Emails that go out by themselves (`/v1/orgs/:org/automations`). Each automation sends through one module.
+- Starts: when someone joins a list (adds and imports), or when an application posts an event: `POST /v1/events {event, email, name?, data?}` with a module API key (`Authorization: Bearer smk_…`). Draft and paused automations start nobody.
+- Steps, in order (up to 20): email to the person (with one-click unsubscribe) or to a team address (no unsubscribe link); wait minutes, hours or days; check (still subscribed to the list, or an event data field equals a value), which stops the person if it fails.
+- Placeholders: `{{first_name}}`, `{{name}}`, `{{email}}`, `{{unsubscribe_url}}`, plus any event data (`{{panel_id}}`).
+- Once per person by default. Unsubscribing stops the person: from the list for list automations, or from that automation only for event automations (their other mail isn't suppressed). Suppressed addresses are skipped.
+- Emails share the module's hourly and daily limits; when there's no room, or the module is paused, the step waits 5 minutes and tries again.
+- Pause to edit; people already in it carry on from the same step number. Each person's history is kept (`/runs/:id`), and a team member can stop someone.
+
 ## Webmail
 People read and send their mailbox's email in the web app ("My Email"). Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` (with ports and TLS mode, see `.env.example`) to switch it on; `GET /v1/meta` reports `webmail: true`.
 - `POST /v1/webmail/login {address, password}`: the mailbox must be active in SampMail, and Dovecot checking the password over IMAP is the sign-in. The answer is an `smw_` token, sent back in the `x-webmail-session` header (separate from SampMail sign-in). Sessions end after 2 hours idle or 12 hours, on close, or as soon as Dovecot refuses the password (changed, suspended or deleted mailbox).

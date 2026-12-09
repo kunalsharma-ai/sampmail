@@ -6,6 +6,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
+import { AutomationEnroller } from "../automation/automation.js";
 
 const PAGE = 50;
 const MAX_IMPORT_ROWS = 50_000;
@@ -60,7 +61,7 @@ export function contactsFromCsv(csv: string) {
 
 @Injectable()
 export class ListsService {
-  constructor(private db: Db, private access: AccessService, private audit: AuditService) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private enroller: AutomationEnroller) {}
 
   async list(user: AuthUser, orgId: string, id: string, roles = CAN.view) {
     await this.access.require(user, orgId, roles);
@@ -128,7 +129,7 @@ export class ListsService {
     const l = await this.list(user, orgId, id, CAN.manageCampaigns);
     if (people.length > MAX_IMPORT_ROWS) throw new BadRequestException({ error: "too_many_rows", message: `Import at most ${MAX_IMPORT_ROWS.toLocaleString("en")} contacts at a time.` });
     const res = await this.db.tx(async (c) => {
-      let added = 0, already = 0, keptUnsubscribed = 0;
+      let added = 0, already = 0, keptUnsubscribed = 0, started = 0;
       for (let i = 0; i < people.length; i += 1000) {
         const chunk = people.slice(i, i + 1000);
         const ids = (await c.query(
@@ -137,11 +138,13 @@ export class ListsService {
            RETURNING id`, [orgId, chunk.map((p) => p.email), chunk.map((p) => p.name)])).rows.map((r) => r.id);
         const r = (await c.query(
           `WITH ins AS (INSERT INTO list_members (list_id, contact_id, source) SELECT $1, unnest($2::uuid[]), $3 ON CONFLICT DO NOTHING RETURNING contact_id)
-           SELECT (SELECT count(*) FROM ins)::int AS added,
+           SELECT (SELECT count(*) FROM ins)::int AS added, (SELECT coalesce(array_agg(contact_id), '{}') FROM ins) AS new_ids,
                   (SELECT count(*) FROM list_members WHERE list_id = $1 AND contact_id = ANY($2::uuid[]) AND status = 'unsubscribed')::int AS unsub`, [id, ids, source])).rows[0];
         added += r.added; keptUnsubscribed += r.unsub; already += ids.length - r.added;
+        // New members start any active "joined this list" automations.
+        started += await this.enroller.listJoined(c, id, r.new_ids);
       }
-      return { added, alreadyInList: already - keptUnsubscribed, keptUnsubscribed };
+      return { added, alreadyInList: already - keptUnsubscribed, keptUnsubscribed, automationsStarted: started };
     });
     await this.audit.record({ orgId, actorId: user.id, action: "list.contacts_added", target: l.name, detail: { ...res, invalid: invalid.length, source }, ip });
     return { ...res, invalid: invalid.length, invalidExamples: invalid.slice(0, 20) };

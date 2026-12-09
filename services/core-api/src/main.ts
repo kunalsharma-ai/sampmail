@@ -5,6 +5,7 @@ import { DeliveryWorker } from "./mailer/delivery.worker.js";
 import { WebhookService } from "./mailer/webhooks.js";
 import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { CampaignWorker } from "./campaigns/campaigns.js";
+import { AutomationWorker } from "./automation/automation.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
@@ -14,6 +15,7 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(DeliveryWorker).start();
   app.get(WebhookService).start();
   app.get(CampaignWorker).start();
+  app.get(AutomationWorker).start();
 }
 if (config.smtpSubmission) await app.get(SmtpSubmission).start();
 console.log(`SampMail ${config.product} API listening on :${config.port}`);
