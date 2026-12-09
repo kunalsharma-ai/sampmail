@@ -9,6 +9,8 @@ export interface Config {
   /** DNS values customers must publish. Set by whoever operates the mail servers. */
   mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string };
   sessionHours: number;
+  /** Web app origins allowed to call the API from a browser (exact match). Empty means none. */
+  corsOrigins: string[];
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -32,6 +34,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       dmarcReportTo: need("MAIL_DMARC_REPORT_TO"),
     },
     sessionHours: Number(env.SESSION_HOURS ?? 12),
+    corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }
 

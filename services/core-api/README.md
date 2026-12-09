@@ -44,3 +44,6 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 
 ## Not built yet
 Passkeys, SSO, password reset and email invitations (these need SampMail's own outgoing mail), mailboxes, sending, Redis-backed rate limits for multi-node deployments.
+
+## Using it from the web app
+Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.

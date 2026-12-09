@@ -24,3 +24,10 @@ Date: 2026-12-09
 - Connect the Cloud web app's sign-in, organisation and domain screens to this API.
 - Password reset and invitations once outgoing mail exists.
 - Phase 5 for Core: the module mailer (API keys, templates, queue) feeding the hosting team's Postfix.
+
+## Part 2 — web app connected (same day)
+- Live mode in `apps/cloud-web` when built with `NEXT_PUBLIC_SAMPMAIL_API_URL`: sign in, register, MFA code step, create/switch organisation, sign out, real Domains screen (add, records to publish with copy, live check), MFA setup with QR code, signed-in devices with remote sign-out.
+- API: `CORS_ORIGINS` allow-list (exact origins only), covered by an e2e test.
+- Browser test `apps/cloud-web/e2e/live-flow.mjs` passed against a real API and PostgreSQL: register (including a validation error), create organisation, add and check a domain, turn on MFA (including a wrong code), sign out, sign in with a code. No unexpected console errors; no overflow at 390px.
+- The shared preview stays in simulated mode, since it can't reach an API.
+- Session tokens are kept in sessionStorage (cleared when the tab closes). Moving to HttpOnly cookies is planned once the web app and API share a domain.

@@ -4,6 +4,8 @@ import { themes } from "@sampmail/fluent-4d";
 import { Check } from "lucide-react";
 import { useStore, type Mode } from "@/lib/store";
 import { InfoButton } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveSecurity } from "./LiveSecurity";
 
 const MODES: { id: Mode; label: string; desc: string }[] = [
   { id: "simple", label: "Simple", desc: "Everyday tasks only. Best for most people." },
@@ -17,6 +19,7 @@ export function Settings() {
     <div className="max-w-[1100px] mx-auto">
       <h1 className="text-[32px] font-extrabold">Settings</h1>
       <p className="muted mt-1">Make SampMail yours. These choices only change how things look, never what they do.</p>
+      {LIVE && <LiveSecurity />}
 
       <section className="mt-7">
         <div className="flex items-center gap-2 mb-3"><h2 className="text-[20px] font-bold">Interface mode</h2><InfoButton id="interface-modes" /></div>
