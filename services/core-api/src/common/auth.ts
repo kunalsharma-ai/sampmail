@@ -4,7 +4,11 @@ import type { Request } from "express";
 import { Db } from "../db/db.service.js";
 import { sha256 } from "../crypto/tokens.js";
 
-export interface AuthUser { id: string; email: string; name: string; sessionId: string; sessionState: "active" | "mfa_pending"; totpEnabled: boolean }
+/**
+ * `totpEnabled` means "this session meets two-step sign-in": the account uses an authenticator app, or this session
+ * was signed in with a passkey (phishing-resistant on its own).
+ */
+export interface AuthUser { id: string; email: string; name: string; sessionId: string; sessionState: "active" | "mfa_pending"; totpEnabled: boolean; authMethod?: "password" | "passkey" | "sso" }
 export type AuthedRequest = Request & { user?: AuthUser };
 
 const PUBLIC = "sm:public";
@@ -36,14 +40,14 @@ export class SessionGuard implements CanActivate {
       `UPDATE sessions s SET last_seen_at = now()
          FROM users u
         WHERE s.token_hash = $1 AND s.user_id = u.id AND s.revoked_at IS NULL AND s.expires_at > now() AND u.disabled_at IS NULL
-        RETURNING s.id AS session_id, s.state, u.id, u.email, u.name, u.totp_enabled`,
+        RETURNING s.id AS session_id, s.state, s.auth_method, u.id, u.email, u.name, u.totp_enabled`,
       [sha256(m[1])],
     );
     if (!row) throw new UnauthorizedException({ error: "unauthenticated", message: "Your session has ended. Sign in again." });
     if (row.state === "mfa_pending" && !this.reflector.getAllAndOverride<boolean>(ALLOW_MFA_PENDING, targets)) {
       throw new UnauthorizedException({ error: "mfa_required", message: "Enter the code from your authenticator app first." });
     }
-    req.user = { id: row.id, email: row.email, name: row.name, sessionId: row.session_id, sessionState: row.state, totpEnabled: row.totp_enabled };
+    req.user = { id: row.id, email: row.email, name: row.name, sessionId: row.session_id, sessionState: row.state, totpEnabled: row.totp_enabled || row.auth_method === "passkey", authMethod: row.auth_method };
     return true;
   }
 }

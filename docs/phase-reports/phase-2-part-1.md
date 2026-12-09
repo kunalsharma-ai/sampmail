@@ -149,3 +149,9 @@ Date: 2026-12-09
 - Web app: live AI Centre (writing assistant, knowledge base, usage and settings) and "Suggest a reply" / "Summarise" in shared inbox conversations.
 - Tests: 110 e2e (7 new AI tests) against a stand-in model server; browser test `live-ai.mjs` passed: writing, subject lines, knowledge base search, a grounded suggested reply edited and sent (received by the SMTP server), summary, usage, AI off and on.
 - Not yet: the real model (GPU servers are still an open decision), so writing quality hasn't been judged; the prototype's "AI employees" aren't built.
+
+## Part 21 — Passkeys (same day)
+- Sign in with a passkey (fingerprint, face, screen lock or security key) with no password, or use one instead of the 6-digit code. Passkeys must verify the user, so a passkey session meets "require MFA".
+- Settings → Security lists passkeys (name, device type, synced or not, last used) and lets people add and remove them; changes are audited.
+- Tests: 116 e2e (6 new, with a software authenticator that signs real P-256 assertions); browser test `live-passkeys.mjs` passed with Chromium's virtual authenticator: add, sign out, sign in with only the passkey, passkey in place of the code, remove.
+- Note for hosting: the web app needs a real host name with HTTPS for passkeys (browser rule).

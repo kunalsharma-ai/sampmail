@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useBrand } from "@/lib/brand";
-import { Building2, KeyRound, Mail } from "lucide-react";
+import { Building2, Fingerprint, KeyRound, Mail } from "lucide-react";
+import { passkeyMfa, passkeySignIn, passkeysSupported } from "@/lib/passkeys";
 import { ApiError, api, serverMeta } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
@@ -49,7 +50,9 @@ export const Problem = ({ err }: { err: ApiError | null }) =>
 
 export function SignIn({ initialEmail = "", initialMode = "in", note }: { initialEmail?: string; initialMode?: "in" | "up"; note?: ReactNode } = {}) {
   const brand = useBrand();
-  const { login, register } = useSession();
+  const { login, register, adopt } = useSession();
+  const [canPasskey, setCanPasskey] = useState(false);
+  useEffect(() => setCanPasskey(passkeysSupported()), []);
   const [mode, setMode] = useState<"in" | "up" | "forgot">(initialMode);
   const [f, setF] = useState({ name: "", email: initialEmail, password: "" });
   const [sent, setSent] = useState<string | null>(null);
@@ -84,6 +87,11 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
         <Problem err={err} />
         <button className="btn btn-primary justify-center" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
+      {mode === "in" && canPasskey && (
+        <form onSubmit={run(async () => adopt(await passkeySignIn()))}>
+          <button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> Sign in with a passkey</button>
+        </form>
+      )}
       {mode === "in" && canReset && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
       {brand && initialMode === "in"
         // On a reseller's own address, accounts come from the reseller's invitations rather than self sign-up.
@@ -94,9 +102,11 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
 }
 
 export function MfaStep() {
-  const { verifyMfa, logout } = useSession();
+  const { verifyMfa, logout, refresh } = useSession();
   const [code, setCode] = useState("");
   const { busy, err, run } = useForm();
+  const [canPasskey, setCanPasskey] = useState(false);
+  useEffect(() => setCanPasskey(passkeysSupported()), []);
   return (
     <Card title="Enter your code" sub="Open your authenticator app and type the 6-digit code for SampMail.">
       <form className="grid gap-3" onSubmit={run(() => verifyMfa(code.replace(/\s/g, "")))}>
@@ -104,6 +114,7 @@ export function MfaStep() {
         <Problem err={err} />
         <button className="btn btn-primary justify-center" type="submit" disabled={busy}><KeyRound size={16} /> {busy ? "Checking…" : "Continue"}</button>
       </form>
+      {canPasskey && <form onSubmit={run(async () => { await passkeyMfa(); await refresh(); })}><button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> Use a passkey instead</button></form>}
       <button className="btn btn-ghost justify-center" onClick={logout}>Use a different account</button>
     </Card>
   );

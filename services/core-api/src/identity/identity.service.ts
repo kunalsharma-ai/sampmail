@@ -8,7 +8,7 @@ import { newTotpSecret, otpauthUri, verifyTotp } from "../crypto/totp.js";
 import { open, seal } from "../crypto/secretbox.js";
 import type { AuthUser } from "../common/auth.js";
 
-interface Ctx { ip: string | null; userAgent: string | null }
+export interface Ctx { ip: string | null; userAgent: string | null }
 
 const MFA_PENDING_MINUTES = 5;
 const MAX_FAILURES = 10;
@@ -21,12 +21,12 @@ export class IdentityService {
 
   constructor(private db: Db, private audit: AuditService, @Inject(CONFIG) private config: Config) {}
 
-  private async createSession(userId: string, state: "active" | "mfa_pending", ctx: Ctx) {
+  async createSession(userId: string, state: "active" | "mfa_pending", ctx: Ctx, method: "password" | "passkey" | "sso" = "password") {
     const token = newToken("sms");
     const minutes = state === "active" ? this.config.sessionHours * 60 : MFA_PENDING_MINUTES;
     await this.db.query(
-      "INSERT INTO sessions (user_id, token_hash, state, user_agent, ip, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(mins => $6))",
-      [userId, sha256(token), state, ctx.userAgent?.slice(0, 300) ?? null, ctx.ip, minutes],
+      "INSERT INTO sessions (user_id, token_hash, state, user_agent, ip, expires_at, auth_method) VALUES ($1,$2,$3,$4,$5, now() + make_interval(mins => $6), $7)",
+      [userId, sha256(token), state, ctx.userAgent?.slice(0, 300) ?? null, ctx.ip, minutes, method],
     );
     return token;
   }
@@ -142,6 +142,7 @@ export class IdentityService {
          JOIN organisations c ON c.reseller_org_id = m.org_id
         WHERE m.user_id = $1 AND m.role IN ('owner', 'admin') AND NOT EXISTS (SELECT 1 FROM memberships x WHERE x.org_id = c.id AND x.user_id = $1)
        ORDER BY 2`, [user.id]);
-    return { id: user.id, email: user.email, name: user.name, mfaEnabled: user.totpEnabled, organisations: orgs.rows, platformAdmin: this.config.platformAdmins?.includes(user.email.toLowerCase()) ?? false };
+    const flags = await this.db.one("SELECT u.totp_enabled, (SELECT count(*)::int FROM passkeys p WHERE p.user_id = u.id) AS passkeys FROM users u WHERE u.id = $1", [user.id]);
+    return { id: user.id, email: user.email, name: user.name, mfaEnabled: flags!.totp_enabled as boolean, passkeys: flags!.passkeys as number, signedInWith: user.authMethod ?? "password", organisations: orgs.rows, platformAdmin: this.config.platformAdmins?.includes(user.email.toLowerCase()) ?? false };
   }
 }

@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
-import { KeyRound, LogOut, ShieldCheck } from "lucide-react";
+import { Fingerprint, KeyRound, LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import { api, ApiError, type Session } from "@/lib/api";
+import { addPasskey, passkeysSupported } from "@/lib/passkeys";
 
 /** Account security on real data: MFA setup and signed-in sessions. */
 export function LiveSecurity() {
@@ -67,6 +68,8 @@ export function LiveSecurity() {
         )}
       </div>
 
+      <Passkeys />
+
       <div className="glass p-5 grid gap-2 content-start">
         <h2 className="text-[20px] font-bold">Where you're signed in</h2>
         {sessions.map((s) => (
@@ -81,5 +84,49 @@ export function LiveSecurity() {
         {sessions.length === 0 && <p className="muted text-[14px] m-0">Loading…</p>}
       </div>
     </section>
+  );
+}
+
+interface Passkey { id: string; name: string; rp_id: string; device_type: string | null; backed_up: boolean | null; created_at: string; last_used_at: string | null }
+
+/** Passkeys: sign in with the device's screen lock instead of a password, or use one instead of the code. */
+function Passkeys() {
+  const { notify } = useStore();
+  const { refresh } = useSession();
+  const [list, setList] = useState<Passkey[] | null>(null);
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const supported = passkeysSupported();
+  const load = useCallback(async () => { try { setList(await api<Passkey[]>("GET", "/auth/passkeys")); } catch (x) { setErr((x as ApiError).message); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  const add = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { await addPasskey(name.trim() || "Passkey"); setName(""); await load(); await refresh(); notify("Passkey added. Next time, choose “Sign in with a passkey”."); }
+    catch (x) { setErr((x as ApiError).message); } finally { setBusy(false); }
+  };
+  const remove = async (k: Passkey) => {
+    if (!window.confirm(`Remove the passkey “${k.name}”? You won't be able to sign in with it any more.`)) return;
+    try { await api("DELETE", `/auth/passkeys/${k.id}`); await load(); await refresh(); notify("Passkey removed."); } catch (x) { setErr((x as ApiError).message); }
+  };
+  return (
+    <div className="glass p-5 grid gap-3 content-start">
+      <h2 className="text-[20px] font-bold flex items-center gap-2"><Fingerprint size={20} /> Passkeys</h2>
+      <p className="m-0 text-[14px] muted">Sign in with your fingerprint, face or device PIN instead of a password. Passkeys can't be phished, so they also count as two-step sign-in.</p>
+      {list?.map((k) => (
+        <div key={k.id} className="p-3 rounded-[12px] flex gap-3 items-center flex-wrap" style={{ background: "var(--surface)" }}>
+          <div className="flex-1 min-w-[180px]"><div className="text-[14px] font-semibold">{k.name}{k.backed_up && <span className="chip ml-2">Synced</span>}</div>
+            <div className="text-[12px] muted">For {k.rp_id} · added {new Date(k.created_at).toLocaleDateString()}{k.last_used_at ? ` · last used ${new Date(k.last_used_at).toLocaleString()}` : " · not used yet"}</div></div>
+          <button className="btn btn-sm" aria-label={`Remove passkey ${k.name}`} onClick={() => void remove(k)}><Trash2 size={14} /> Remove</button>
+        </div>
+      ))}
+      {supported ? (
+        <form className="flex gap-2 flex-wrap items-end" onSubmit={add}>
+          <div className="field flex-1 min-w-[180px]"><label htmlFor="pk-name">Name this device</label><input id="pk-name" className="input" placeholder="e.g. Work laptop" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} /></div>
+          <button className="btn btn-primary" disabled={busy}><Fingerprint size={15} /> {busy ? "Waiting for your device…" : "Add a passkey"}</button>
+        </form>
+      ) : <p className="m-0 text-[13px] faint">This browser or address can't use passkeys. Open SampMail by its web address in a current browser.</p>}
+      {err && <div role="alert" className="tone-danger text-[14px]">{err}</div>}
+    </div>
   );
 }

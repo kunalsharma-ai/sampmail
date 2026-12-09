@@ -30,6 +30,7 @@ import { BillingController, BillingService, BillingWorker } from "./billing/bill
 import { ResellerController, ResellerService } from "./billing/resellers.js";
 import { PlatformController, PlatformService } from "./platform/platform.js";
 import { AiController, AiService } from "./ai/ai.js";
+import { PasskeyController, PasskeyService } from "./identity/passkeys.js";
 import { PlanService } from "./billing/plans.js";
 import { ConversationsController, InboxesController, InboxesService, SharedInboundService, SharedRelayController } from "./inboxes/inboxes.js";
 import { AutomationController, AutomationEnroller, AutomationService, AutomationWorker, EventsController } from "./automation/automation.js";
@@ -72,12 +73,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, ResellerController, PlatformController, AiController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, ResellerController, PlatformController, AiController, PasskeyController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService, PasskeyService,
       ],
       exports: [CONFIG],
     };

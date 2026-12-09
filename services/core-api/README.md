@@ -8,6 +8,7 @@ The first real backend for **SampMail Core** (Frequent Research's private platfo
 | Health | `GET /health` (no prefix) |
 | Accounts and sign-in | `POST /auth/register`, `POST /auth/login`, `POST /auth/mfa/verify`, `POST /auth/logout`, `GET /me` |
 | MFA (TOTP) | `POST /auth/mfa/setup`, `POST /auth/mfa/enable` |
+| Passkeys | `POST /auth/passkeys/options`, `POST/GET /auth/passkeys`, `DELETE /auth/passkeys/:id`, `POST /auth/passkey/options`, `POST /auth/passkey`, `POST /auth/mfa/passkey/options`, `POST /auth/mfa/passkey` |
 | Sessions | `GET /auth/sessions`, `DELETE /auth/sessions/:id` |
 | Organisations | `POST /orgs`, `GET /orgs/:orgId`, `PATCH /orgs/:orgId` (name, requireMfa) |
 | Members and roles | `GET/POST /orgs/:orgId/members`, `PATCH/DELETE /orgs/:orgId/members/:userId` |
@@ -115,6 +116,14 @@ For SampMail's own platform team: people whose email is in `PLATFORM_ADMIN_EMAIL
 - Cloud: `GET plans`, `PUT plans/:id` to set list and reseller prices, mark them confirmed (customers stop seeing "to be confirmed"), mailbox size, monthly emails and features. New prices apply to new choices at once and to existing customers from their next renewal; issued invoices don't change.
 - Invoices (`/v1/platform/invoices`) and resellers (`/v1/platform/resellers`) are described above.
 
+## Passkeys
+WebAuthn passkeys (fingerprint, face, screen lock or security key) via @simplewebauthn/server.
+- Add one in Settings (`/auth/passkeys/options` then `POST /auth/passkeys`); passkeys must be discoverable and verify the user (biometric or PIN), so a passkey alone is two factors.
+- Sign in with no email or password (`/auth/passkey/options` then `POST /auth/passkey`), or use one instead of the authenticator code after a password (`/auth/mfa/passkey…`). A passkey session counts as MFA for organisations that require it; `GET /me` shows `signedInWith`.
+- Challenges are random, single-use and expire after 5 minutes; the signature counter is checked; the passkey's user handle must match its owner; disabled users can't use them.
+- The browser origin must be in `CORS_ORIGINS` (or be `WEB_APP_URL`); the passkey belongs to that origin's host name (the relying party ID), so the web app must be on a real host name with HTTPS (localhost is allowed for development). IP addresses are refused.
+- Removing a passkey asks for nothing more than an active session and is written to the audit log.
+
 ## AI Centre (own models only)
 Writing help through SampMail's own model server: vLLM's OpenAI-compatible API at `AI_BASE_URL` (see docs/infrastructure/ai-server.md). Addresses of hosted AI services (OpenAI, Anthropic, Google, Azure OpenAI, Groq, Together, Mistral, Cohere, OpenRouter, AWS…) are refused at start-up, as the master spec requires. Without `AI_BASE_URL` the AI Centre says the model server isn't connected; nothing pretends.
 - `POST /v1/orgs/:org/ai/write {task, text?, tone?, language?, instructions?, conversationId?, useKnowledge?}`: tasks `draft` (from notes), `rewrite`, `shorten`, `subjects` (five options), and for shared inbox conversations `summarise` and `reply`. Email text goes to the model between tags with an instruction to treat it as material, not instructions; internal notes are never sent. Answers are suggestions shown to a person; nothing here sends email.
@@ -193,7 +202,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, online payment through a gateway, Redis-backed sign-in throttling for multi-node deployments.
+SSO, online payment through a gateway, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.
