@@ -21,6 +21,8 @@ import { Templates } from "@/views/Templates";
 import { Security } from "@/views/Security";
 import { Billing } from "@/views/Billing";
 import { Admin } from "@/views/Admin";
+import { Accounts } from "@/views/Accounts";
+import { Developer } from "@/views/Developer";
 
 function View() {
   const { route } = useStore();
@@ -42,6 +44,8 @@ function View() {
     case "security": return <Security />;
     case "billing": return <Billing />;
     case "admin": return <Admin />;
+    case "accounts": return <Accounts />;
+    case "developer": return <Developer />;
     default: return <Planned route={route} />;
   }
 }

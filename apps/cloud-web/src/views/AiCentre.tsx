@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Bot, Check, ChevronLeft, ChevronRight, FileUp, Lock, OctagonX, Pencil, Plus, ShieldCheck, X } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { AiKnowledge } from "./AiKnowledge";
 
 const ROLES = [
   "AI Sales Executive", "AI Bidding Executive", "AI HR Executive", "AI Finance Assistant", "AI Project Manager", "AI Panel Manager",
@@ -166,12 +167,7 @@ export function AiCentre() {
         </div>
       </section>
 
-      {expert && (
-        <section className="glass p-5 mt-7">
-          <h2 className="text-[18px] font-bold">Models (Expert)</h2>
-          <p className="text-[14px] muted mt-1 mb-0">Model selection happens in Phase 9 after licence checks and evaluation. Candidates are self-hosted open-weight models served by vLLM on SampMail GPU servers, with llama.cpp as a CPU fallback and a local embedding model for search. Cloud and Core each get their own inference servers and knowledge bases.</p>
-        </section>
-      )}
+      <AiKnowledge expert={expert} />
       {wiz && <CreateWizard onClose={() => setWiz(false)} />}
     </div>
   );
