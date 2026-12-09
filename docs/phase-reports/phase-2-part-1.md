@@ -50,3 +50,8 @@ Date: 2026-12-09
 - Guide: `docs/pilots/myfrequentrewards-otp.md` (setup, MFR variables, rollout one site at a time, rollback).
 - Tests: 22 unit, 32 e2e.
 - Not run against real infrastructure: needs the hosting developer's relay and a verified MFR sending domain.
+
+## Part 6 — module mailer in the web app (same day)
+- Live **Transactional Emails** screen: modules (create, limits, pause/resume), API keys (shown once, IP ranges, revoke), templates (editor, sandboxed preview with sample values), webhook (secret shown once, delivery log), message log (search, status filter, paging, event timeline), real test sends, suppression list. Role-aware: viewers can't change anything; only owners and admins can remove suppressions.
+- API: message filters and paging, message detail, test-send endpoint; module list shows the webhook URL. OTP codes are masked in logs; bodies are never returned. CORS now allows PUT (templates and webhooks were blocked from the browser).
+- Tests: 22 unit, 33 e2e; browser test `live-modules.mjs` passed against the real API, PostgreSQL and an SMTP sink (the test email reached the sink and the log showed "Accepted by relay").

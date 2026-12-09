@@ -297,3 +297,38 @@ test("modules that build their own HTML can send ready-made content", async () =
   assert.doesNotMatch(raw, /^Bcc:/m);
   assert.match(raw, /Content-Type: text\/plain[\s\S]*Your code is 731904/, "a text part is generated");
 });
+
+test("web app: message log filters, message timeline without the body, test sends, webhook shown on the module", async () => {
+  const mods = (await call("GET", `/orgs/${S.org}/modules`, S.admin)).body;
+  assert.ok(mods.find((m: any) => m.id === S.hm).webhook_url, "module list shows the webhook URL");
+  assert.equal(mods.find((m: any) => m.id === S.mod).webhook_url, null);
+
+  const all = (await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages`, S.admin)).body;
+  assert.ok(all.length >= 2);
+  const accepted = (await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages?status=accepted`, S.admin)).body;
+  assert.ok(accepted.length > 0 && accepted.every((m: any) => m.status === "accepted"));
+  const meena = (await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages?q=MEENA`, S.admin)).body;
+  assert.deepEqual(meena.map((m: any) => m.to_email), ["meena@example.net"], "recipient search is case-insensitive");
+  assert.equal((await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages?q=%25`, S.admin)).body.length, 0, "% is matched literally");
+  const older = (await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages?before=${encodeURIComponent(all[0].created_at)}`, S.admin)).body;
+  assert.ok(older.every((m: any) => m.created_at < all[0].created_at));
+  assert.equal((await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages?status=nonsense`, S.admin)).status, 400);
+
+  const detail = (await call("GET", `/orgs/${S.org}/modules/${S.hm}/messages/${meena[0].id}`, S.admin)).body;
+  assert.equal(detail.status, "accepted"); assert.ok(detail.events.length >= 2);
+  assert.equal(detail.html, undefined); assert.equal(detail.text_body, undefined);
+  assert.equal((await call("GET", `/orgs/${S.org}/modules/${S.mod}/messages/${meena[0].id}`, S.admin)).status, 404, "message must belong to the module");
+
+  const t = await call("POST", `/orgs/${S.org}/modules/${S.mod}/test-send`, S.admin, { to: "tester@example.net", template: "otp", vars: { code: "555111", name: "Tester" } });
+  assert.equal(t.status, 202, JSON.stringify(t.body));
+  await worker.tick();
+  assert.ok(received.some((x) => x.to.includes("tester@example.net")), "test send really went to the relay");
+  const logged = (await call("GET", `/orgs/${S.org}/modules/${S.mod}/messages?q=tester@`, S.admin)).body[0];
+  assert.equal(logged.subject, "Your code is ••••••", "one-time codes are masked in the log");
+  assert.equal((await call("GET", `/orgs/${S.org}/modules/${S.mod}/messages/${logged.id}`, S.admin)).body.subject, "Your code is ••••••");
+  assert.equal((await call("POST", `/orgs/${S.org}/modules/${S.mod}/test-send`, S.admin, { to: "tester@example.net", template: "otp", vars: {} })).body.error, "missing_variables");
+  const other = (await call("POST", "/auth/login", undefined, { email: "other@else.example", password: "another long passphrase" })).body.token;
+  assert.equal((await call("POST", `/orgs/${S.org}/modules/${S.mod}/test-send`, other, { to: "x@example.net", template: "otp", vars: { code: "1", name: "x" } })).status, 404);
+  const audit = (await call("GET", `/orgs/${S.org}/audit`, S.admin)).body.map((e: any) => e.action);
+  assert.ok(audit.includes("module.test_sent"));
+});

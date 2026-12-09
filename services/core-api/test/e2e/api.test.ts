@@ -57,6 +57,8 @@ test("CORS allows only the configured web app origin", async () => {
   const pre = (origin: string) => fetch(base + "/me", { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
   assert.equal((await pre("https://app.sampmail.example")).headers.get("access-control-allow-origin"), "https://app.sampmail.example");
   assert.equal((await pre("https://evil.example")).headers.get("access-control-allow-origin"), null);
+  const methods = (await pre("https://app.sampmail.example")).headers.get("access-control-allow-methods") ?? "";
+  for (const m of ["GET", "POST", "PUT", "PATCH", "DELETE"]) assert.ok(methods.includes(m), `${m} allowed for the web app (templates and webhooks use PUT)`);
 });
 
 test("registration validates input and refuses duplicates", async () => {
