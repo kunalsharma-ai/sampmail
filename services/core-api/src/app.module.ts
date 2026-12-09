@@ -14,6 +14,10 @@ import { OrgsController } from "./orgs/orgs.controller.js";
 import { DNS_RESOLVER, DomainsService } from "./domains/domains.service.js";
 import { DomainsController } from "./domains/domains.controller.js";
 import type { DnsResolver } from "./domains/dns-checker.js";
+import { ModulesService } from "./mailer/modules.service.js";
+import { SendService } from "./mailer/send.service.js";
+import { DeliveryWorker } from "./mailer/delivery.worker.js";
+import { ModulesController, SendController } from "./mailer/mailer.controller.js";
 
 @Controller("health")
 class HealthController {
@@ -38,12 +42,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, IdentityController, OrgsController, DomainsController],
+      controllers: [HealthController, IdentityController, OrgsController, DomainsController, ModulesController, SendController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker,
       ],
       exports: [CONFIG],
     };

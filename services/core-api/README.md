@@ -13,6 +13,8 @@ The first real backend for **SampMail Core** (Frequent Research's private platfo
 | Members and roles | `GET/POST /orgs/:orgId/members`, `PATCH/DELETE /orgs/:orgId/members/:userId` |
 | Domains | `GET/POST /orgs/:orgId/domains`, `GET/DELETE /orgs/:orgId/domains/:id`, `POST /orgs/:orgId/domains/:id/check` |
 | Audit | `GET /orgs/:orgId/audit`, `GET /orgs/:orgId/audit/verify` |
+| Module mailer (admin) | `GET/POST /orgs/:orgId/modules`, `PATCH /orgs/:orgId/modules/:id` (pause, limits), `GET/POST/DELETE …/modules/:id/keys`, `GET …/templates`, `PUT …/templates/:slug`, `POST …/templates/:slug/preview`, `GET …/modules/:id/messages`, `GET/POST/DELETE /orgs/:orgId/suppressions` |
+| Send API (module key) | `POST /send`, `GET /messages/:id` |
 
 Send the session token as `Authorization: Bearer sms_…`.
 
@@ -26,8 +28,20 @@ Send the session token as `Authorization: Bearer sms_…`.
 - Audit log: append-only (a database trigger blocks UPDATE and DELETE) and hash-chained per organisation, so a forged row is detected by `/audit/verify`.
 - Domains: each gets a 2048-bit DKIM key and a verification token. `/check` runs live DNS lookups for ownership, SPF, DKIM, DMARC and MX and explains each result in plain language. A DNS timeout is reported as "try again", never as a pass.
 
+## Module mailer
+Each Sampledge module gets its own sender address (on a verified domain), hourly and daily limits, templates and API keys.
+```bash
+curl -X POST $API/v1/send -H "Authorization: Bearer smk_…" -H "content-type: application/json" \
+  -d '{"to":"user@example.com","template":"otp","vars":{"code":"482913","name":"Anita"},"idempotency_key":"otp-7731-1765302732"}'
+# → 202 {"id":"…","status":"queued"}      GET /v1/messages/:id shows status and every event
+```
+- The same `idempotency_key` never sends twice. OTP templates expire after 5 minutes by default (`expires_in`); expired messages are dropped, never sent late.
+- Suppressed addresses (hard bounces, manual) are recorded as `suppressed` and not sent. Paused modules refuse new sends and hold their queue.
+- The delivery worker hands mail to the SMTP relay, DKIM-signed with the domain's key. `accepted` means the relay took it; temporary errors retry at 1, 5, 15, 30, 60, 120, 240 and 480 minutes; "user unknown" rejections fail and suppress the address.
+- Keys can be limited to IP ranges; only a hash is stored.
+
 ## For the hosting team
-Set `MAIL_SPF_INCLUDE`, `MAIL_MX_HOSTS` and `MAIL_DMARC_REPORT_TO` to the real mail servers. These are the values customers are told to publish in DNS. See `.env.example`.
+Set `MAIL_SPF_INCLUDE`, `MAIL_MX_HOSTS` and `MAIL_DMARC_REPORT_TO` to the real mail servers, and `SMTP_RELAY_*` to the Postfix relay that should take outgoing mail. These are the values customers are told to publish in DNS. See `.env.example`.
 
 ```bash
 cp .env.example .env          # fill in; SAMPMAIL_SECRET_KEY = openssl rand -base64 32
@@ -43,7 +57,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, password reset and email invitations (these need SampMail's own outgoing mail), mailboxes, sending, Redis-backed rate limits for multi-node deployments.
+Passkeys, SSO, password reset and email invitations, mailboxes, bounce processing from the relay (DSNs) and webhooks to modules, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.
