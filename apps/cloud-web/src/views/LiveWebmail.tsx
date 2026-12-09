@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil } from "lucide-react";
 import { API_URL, ApiError, serverMeta } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
@@ -28,8 +28,17 @@ async function wm<T = any>(method: "GET" | "POST", path: string, body?: unknown,
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
 interface Row { uid: number; subject: string; date: string | null; from: Addr[]; to: Addr[]; seen: boolean; flagged: boolean; answered: boolean; size: number; attachments: boolean }
-interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; from: Addr[]; to: Addr[]; cc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[] }
-interface Draft { to: string; cc: string; bcc: string; subject: string; text: string; inReplyTo?: string; references?: string[] }
+interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[] }
+interface NewFile { id: string; filename: string; contentType: string; size: number; content: string }
+/** Attachments kept from a stored message (forwarding, or a saved draft), by their index in that message. */
+interface Kept { from: { folder: string; uid: number }; items: { index: number; filename: string; size: number }[] }
+interface Draft { to: string; cc: string; bcc: string; subject: string; text: string; inReplyTo?: string; references?: string[]; files?: NewFile[]; kept?: Kept; draftUid?: number }
+
+const readFile = (f: File) => new Promise<NewFile>((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => res({ id: `${f.name}-${f.size}-${Math.random()}`, filename: f.name, contentType: f.type || "application/octet-stream", size: f.size, content: String(r.result).replace(/^data:[^,]*,/, "") });
+  r.onerror = () => rej(r.error); r.readAsDataURL(f);
+});
 
 const who = (a: Addr[]) => a.map((x) => x.name || x.address).join(", ") || "(nobody)";
 const full = (a: Addr[]) => a.map((x) => (x.name ? `${x.name} <${x.address}>` : x.address)).join(", ");
@@ -123,6 +132,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name);
   }), [folders]);
   const trashPath = folders.find((f) => f.specialUse === "\\Trash")?.path;
+  const draftsPath = folders.find((f) => f.specialUse === "\\Drafts")?.path ?? "Drafts";
 
   const show = async (uid: number) => {
     const m = await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(folder)}`));
@@ -153,7 +163,11 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     const cc = all ? [...m.to, ...m.cc].map((x) => x.address).filter((x) => x.toLowerCase() !== me.address && !to.includes(x)) : [];
     setDraft({ to: to.join(", "), cc: cc.join(", "), bcc: "", subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, text: quote(m), inReplyTo: m.messageId ?? undefined, references: refs(m) });
   };
-  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: `\n\n---------- Forwarded message ----------\nFrom: ${full(m.from)}\nDate: ${when(m.date, true)}\nSubject: ${m.subject}\nTo: ${full(m.to)}\n\n${m.text}` });
+  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: `\n\n---------- Forwarded message ----------\nFrom: ${full(m.from)}\nDate: ${when(m.date, true)}\nSubject: ${m.subject}\nTo: ${full(m.to)}\n\n${m.text}`,
+    kept: m.attachments.length ? { from: { folder: m.folder, uid: m.uid }, items: m.attachments.map((a) => ({ index: a.index, filename: a.filename, size: a.size })) } : undefined });
+  const editDraft = (m: Msg) => setDraft({ to: m.to.map((x) => x.address).join(", "), cc: m.cc.map((x) => x.address).join(", "), bcc: m.bcc.map((x) => x.address).join(", "), subject: m.subject, text: m.text,
+    inReplyTo: m.inReplyTo ?? undefined, references: Array.isArray(m.references) ? m.references : m.references ? [m.references] : undefined, draftUid: m.uid,
+    kept: m.attachments.length ? { from: { folder: m.folder, uid: m.uid }, items: m.attachments.map((a) => ({ index: a.index, filename: a.filename, size: a.size })) } : undefined });
 
   const pages = list ? Math.max(1, Math.ceil(list.total / (list.pageSize || 50))) : 1;
   return (
@@ -203,11 +217,13 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
 
         <section className={`glass p-4 min-w-0 content-start grid gap-3 ${open ? "" : "hidden lg:grid"}`} aria-label="Message">
           {!open ? <span className="muted">Choose a message to read it.</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
-            onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} />}
+            onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} onEditDraft={folder === draftsPath ? () => editDraft(open) : undefined} />}
         </section>
       </div>
 
-      {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onSent={(saved) => { setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open) void loadList(); }} onExpired={onExpired} />}
+      {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired}
+        onSent={(saved) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open || wasDraft) { if (wasDraft && folder === draftsPath) setOpen(null); void loadList(); } }}
+        onSaved={() => { notify("Draft saved."); void loadFolders(); if (folder === draftsPath) { setOpen(null); void loadList(); } }} />}
     </div>
   );
 }
@@ -231,7 +247,7 @@ function blockRemote(html: string, images: boolean): string {
   return d.body ? `${d.head?.innerHTML ?? ""}${d.body.innerHTML}` : "";
 }
 
-function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean }) {
+function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash, onEditDraft }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean; onEditDraft?: () => void }) {
   const [images, setImages] = useState(false);
   useEffect(() => setImages(false), [m.uid]);
   const remote = !!m.html && /<img[^>]+src=["']?https?:/i.test(m.html);
@@ -243,12 +259,16 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
     <>
       <div className="flex items-center gap-1 flex-wrap">
         <button className="btn btn-sm lg:hidden" onClick={onBack}><ArrowLeft size={14} /> Back</button>
-        <button className="btn btn-sm" onClick={onReply}><Reply size={14} /> Reply</button>
-        <button className="btn btn-sm" onClick={onReplyAll}><ReplyAll size={14} /> Reply all</button>
-        <button className="btn btn-sm" onClick={onForward}><Forward size={14} /> Forward</button>
+        {onEditDraft ? <button className="btn btn-sm btn-primary" onClick={onEditDraft}><Pencil size={14} /> Edit draft</button> : <>
+          <button className="btn btn-sm" onClick={onReply}><Reply size={14} /> Reply</button>
+          <button className="btn btn-sm" onClick={onReplyAll}><ReplyAll size={14} /> Reply all</button>
+          <button className="btn btn-sm" onClick={onForward}><Forward size={14} /> Forward</button>
+        </>}
         <span className="flex-1" />
-        <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? "Unflag" : "Flag"}</button>
-        <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> Mark unread</button>
+        {!onEditDraft && <>
+          <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? "Unflag" : "Flag"}</button>
+          <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> Mark unread</button>
+        </>}
         <button className="btn btn-sm" onClick={onDelete}><Trash2 size={14} /> {inTrash ? "Delete for good" : "Delete"}</button>
       </div>
       <div><h2 className="text-[20px] font-bold break-words m-0">{m.subject || "(no subject)"}</h2>
@@ -256,6 +276,7 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
           <span><span className="muted">From </span>{full(m.from)}</span>
           <span><span className="muted">To </span>{full(m.to)}</span>
           {m.cc.length > 0 && <span><span className="muted">Cc </span>{full(m.cc)}</span>}
+          {m.bcc.length > 0 && <span><span className="muted">Bcc </span>{full(m.bcc)}</span>}
           <span className="muted">{when(m.date, true)}</span>
         </div></div>
       {m.attachments.length > 0 && (
@@ -269,24 +290,56 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
   );
 }
 
-function Compose({ draft, from, onClose, onSent, onExpired }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onExpired: () => void }) {
+function Compose({ draft, from, onClose, onSent, onSaved, onExpired }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onSaved: () => void; onExpired: () => void }) {
   const [d, setD] = useState(draft);
   const [showCc, setShowCc] = useState(!!(draft.cc || draft.bcc));
   const [err, setErr] = useState<ApiError | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [fileErr, setFileErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"send" | "save" | null>(null);
+  const [limit, setLimit] = useState<number | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => { serverMeta().then((m) => setLimit(m.webmailAttachmentLimit)).catch(() => null); }, []);
+  const files = d.files ?? [];
+  const kept = d.kept?.items ?? [];
+  const total = files.reduce((n, f) => n + f.size, 0) + kept.reduce((n, f) => n + f.size, 0);
   const split = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const payload = () => ({
+    to: split(d.to), cc: split(d.cc), bcc: split(d.bcc), subject: d.subject, text: d.text, inReplyTo: d.inReplyTo, references: d.references,
+    attachments: files.map((f) => ({ filename: f.filename, contentType: f.contentType, content: f.content })),
+    include: d.kept && kept.length ? { folder: d.kept.from.folder, uid: d.kept.from.uid, indexes: kept.map((k) => k.index) } : undefined,
+    draftUid: d.draftUid,
+  });
+  const fail = (x: unknown) => { const a = x as ApiError; if (a.status === 401) onExpired(); else setErr(a); };
   const send = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setErr(null);
+    e.preventDefault(); setBusy("send"); setErr(null);
+    try { const r = await wm<{ savedToSent: boolean }>("POST", "/send", payload()); onSent(r.savedToSent); }
+    catch (x) { fail(x); } finally { setBusy(null); }
+  };
+  const save = async () => {
+    setBusy("save"); setErr(null);
     try {
-      const r = await wm<{ savedToSent: boolean }>("POST", "/send", { to: split(d.to), cc: split(d.cc), bcc: split(d.bcc), subject: d.subject, text: d.text, inReplyTo: d.inReplyTo, references: d.references });
-      onSent(r.savedToSent);
-    } catch (x) { const a = x as ApiError; if (a.status === 401) onExpired(); else setErr(a); } finally { setBusy(false); }
+      const r = await wm<{ folder: string; uid: number | null }>("POST", "/drafts", payload());
+      // The saved draft now holds every attachment: the new files first, then the kept ones.
+      if (r.uid) setD({ ...d, draftUid: r.uid, files: [], kept: { from: { folder: r.folder, uid: r.uid }, items: [...files, ...kept].map((x, i) => ({ index: i, filename: x.filename, size: x.size })) } });
+      onSaved();
+    } catch (x) { fail(x); } finally { setBusy(null); }
+  };
+  const addFiles = async (list: FileList | null) => {
+    setFileErr(null);
+    if (!list?.length) return;
+    const picked = Array.from(list);
+    const extra = picked.reduce((n, f) => n + f.size, 0);
+    if (limit && total + extra > limit) { setFileErr(`That would make ${size(total + extra)}; the limit is ${size(limit)} per message.`); return; }
+    if (files.length + kept.length + picked.length > 20) { setFileErr("At most 20 files per message."); return; }
+    try { const read = await Promise.all(picked.map(readFile)); setD((x) => ({ ...x, files: [...(x.files ?? []), ...read] })); }
+    catch { setFileErr("Couldn't read that file."); }
+    if (fileInput.current) fileInput.current.value = "";
   };
   const fieldErr = (k: string) => err?.fields.find((f) => f.field === k || f.field.startsWith(`${k}.`))?.problem;
   return (
     <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4" style={{ background: "rgba(8,12,24,.55)" }} role="dialog" aria-modal="true" aria-label="Write a message">
       <form onSubmit={send} className="glass glass-panel w-full sm:max-w-[760px] p-4 grid gap-2 max-h-[100dvh] overflow-auto" noValidate>
-        <div className="flex items-center"><b className="flex-1">{d.inReplyTo ? "Reply" : "New message"}</b><button type="button" className="icon-btn" aria-label="Close without sending" onClick={onClose}><X size={16} /></button></div>
+        <div className="flex items-center"><b className="flex-1">{d.draftUid ? "Draft" : d.inReplyTo ? "Reply" : "New message"}</b><button type="button" className="icon-btn" aria-label="Close without sending" onClick={onClose}><X size={16} /></button></div>
         <span className="text-[13px] muted">From {from.name} &lt;{from.address}&gt;</span>
         <div className="field"><label htmlFor="c-to">To</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder="name@example.com, …" autoFocus={!d.to} />{fieldErr("to") && <span className="text-[13px] tone-danger">{fieldErr("to")}</span>}</div>
         {!showCc ? <button type="button" className="btn btn-sm justify-self-start" onClick={() => setShowCc(true)}>Add Cc or Bcc</button> : (
@@ -296,9 +349,23 @@ function Compose({ draft, from, onClose, onSent, onExpired }: { draft: Draft; fr
           </div>)}
         <div className="field"><label htmlFor="c-subject">Subject</label><input id="c-subject" className="input" value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></div>
         <div className="field"><label htmlFor="c-body">Message</label><textarea id="c-body" className="input min-h-[240px]" value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} autoFocus={!!d.to} /></div>
-        <span className="text-[12px] faint">Plain text. Attachments from webmail are coming next.</span>
+        <div className="grid gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <input ref={fileInput} id="c-files" type="file" multiple className="sr-only" onChange={(e) => void addFiles(e.target.files)} />
+            <label htmlFor="c-files" className="btn btn-sm cursor-pointer"><Paperclip size={14} /> Attach files</label>
+            <span className="text-[12px] faint">{total ? `${size(total)}${limit ? ` of ${size(limit)}` : ""}` : `Plain text${limit ? `. Attachments up to ${size(limit)}` : ""}.`}</span>
+          </div>
+          {(files.length > 0 || kept.length > 0) && (
+            <ul className="list-none m-0 p-0 flex gap-2 flex-wrap" aria-label="Attachments">
+              {kept.map((k) => <li key={`k${k.index}`} className="chip"><Paperclip size={12} /> {k.filename} · {size(k.size)}<button type="button" className="ml-1 cursor-pointer" aria-label={`Remove ${k.filename}`} onClick={() => setD({ ...d, kept: { ...d.kept!, items: kept.filter((x) => x !== k) } })}><X size={12} /></button></li>)}
+              {files.map((f) => <li key={f.id} className="chip"><Paperclip size={12} /> {f.filename} · {size(f.size)}<button type="button" className="ml-1 cursor-pointer" aria-label={`Remove ${f.filename}`} onClick={() => setD({ ...d, files: files.filter((x) => x !== f) })}><X size={12} /></button></li>)}
+            </ul>)}
+          {fileErr && <span role="alert" className="text-[13px] tone-danger">{fileErr}</span>}
+        </div>
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
-        <div className="flex gap-2"><button className="btn btn-primary" type="submit" disabled={busy}><Send size={14} /> {busy ? "Sending…" : "Send"}</button><button type="button" className="btn" onClick={onClose}>Discard</button></div>
+        <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy}><Send size={14} /> {busy === "send" ? "Sending…" : "Send"}</button>
+          <button type="button" className="btn" onClick={() => void save()} disabled={!!busy}><Save size={14} /> {busy === "save" ? "Saving…" : "Save draft"}</button>
+          <button type="button" className="btn" onClick={onClose}>{d.draftUid ? "Close" : "Discard"}</button></div>
       </form>
     </div>
   );

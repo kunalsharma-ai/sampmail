@@ -82,3 +82,8 @@ Date: 2026-12-09
 - Security: separate `smw_` webmail sessions (2 hours idle, 12 hours max), mailbox password stored only encrypted under a key that needs the session token too, session ends as soon as Dovecot refuses the password, sign-in throttled. HTML mail is shown with no scripts and with internet pictures removed until "Show pictures" (the browser test caught a tracking picture loading through the CSP tag alone, so the app now strips them before showing the message).
 - Tests: 27 unit, 57 e2e (3 new; the full flow runs against a real Dovecot when installed). Browser test `live-webmail.mjs` passed against real Dovecot 2.3 + PostgreSQL + an SMTP server: the reply arrived signed in as the mailbox, with In-Reply-To set.
 - Not yet: attachments when writing, drafts, rich-text writing. Not run here: Postfix submission (the test used an SMTP server that accepts any login).
+
+## Part 11 — webmail attachments and drafts (same day)
+- Attach files when writing (up to 20 files, 7 MB in total by default, configurable), forward with the original attachments, save drafts (with Bcc) and finish them later from Drafts; sending a draft removes it. HTML-only mail now has a text version for quoting.
+- Tests: 27 unit, 57 e2e (the webmail flow now covers forwarding attachments, size and format checks, and the draft lifecycle against real Dovecot). Browser test `live-webmail.mjs` also attaches a PDF to a reply and forwards an invoice through a saved draft; both arrived at the SMTP server with their files.
+- Not yet: rich-text writing, automatic draft saving.

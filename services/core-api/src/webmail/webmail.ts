@@ -6,6 +6,7 @@ import type { Request, Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { ImapFlow, type ListResponse } from "imapflow";
 import { simpleParser, type AddressObject } from "mailparser";
+import { convert as htmlToText } from "html-to-text";
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { z } from "zod";
@@ -21,6 +22,7 @@ const IDLE_MINUTES = 120;
 const PAGE = 50;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 15 * 60_000;
+export const DEFAULT_ATTACHMENT_BYTES = 7 * 1048576;
 
 interface Ctx { sessionId: string; mailboxId: string; address: string; name: string; password: string }
 
@@ -158,26 +160,34 @@ export class WebmailService {
         if (!m.flags?.has("\\Seen")) await c.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
         const p = await simpleParser(m.source);
         return {
-          uid, folder, subject: p.subject ?? "", date: p.date?.toISOString() ?? null, messageId: p.messageId ?? null, references: p.references ?? null,
-          from: addrList(p.from), to: addrList(p.to), cc: addrList(p.cc), replyTo: addrList(p.replyTo),
-          html: typeof p.html === "string" ? p.html : null, text: p.text ?? "", flagged: m.flags?.has("\\Flagged") ?? false,
+          uid, folder, subject: p.subject ?? "", date: p.date?.toISOString() ?? null, messageId: p.messageId ?? null, inReplyTo: p.inReplyTo ?? null, references: p.references ?? null,
+          from: addrList(p.from), to: addrList(p.to), cc: addrList(p.cc), bcc: addrList(p.bcc), replyTo: addrList(p.replyTo),
+          html: typeof p.html === "string" ? p.html : null,
+          // HTML-only mail still gets a text version, for quoting in replies and forwards.
+          text: p.text ?? (typeof p.html === "string" ? htmlToText(p.html, { wordwrap: false, selectors: [{ selector: "img", format: "skip" }, { selector: "a", options: { hideLinkHrefIfSameAsText: true } }] }) : ""), flagged: m.flags?.has("\\Flagged") ?? false,
           attachments: p.attachments.filter((a) => a.contentDisposition !== "inline" || !a.cid).map((a, i) => ({ index: i, filename: a.filename ?? `attachment-${i + 1}`, contentType: a.contentType, size: a.size })),
         };
       } finally { lock.release(); }
     });
   }
 
+  /** The attachments of one stored message, in the same order and numbering as read() shows them. */
+  private async attachmentsOf(c: ImapFlow, folder: string, uid: number) {
+    const lock = await c.getMailboxLock(folder).catch(() => { throw new NotFoundException({ error: "no_folder", message: `There's no folder called “${folder}”.` }); });
+    try {
+      const m = await c.fetchOne(String(uid), { source: true }, { uid: true });
+      if (!m || !m.source) throw new NotFoundException({ error: "not_found", message: "That message isn't in this folder any more." });
+      const p = await simpleParser(m.source);
+      return p.attachments.filter((x) => x.contentDisposition !== "inline" || !x.cid)
+        .map((a, i) => ({ filename: a.filename ?? `attachment-${i + 1}`, contentType: a.contentType || "application/octet-stream", content: a.content }));
+    } finally { lock.release(); }
+  }
+
   attachment(ctx: Ctx, folder: string, uid: number, index: number) {
     return this.withImap(ctx, async (c) => {
-      const lock = await c.getMailboxLock(folder);
-      try {
-        const m = await c.fetchOne(String(uid), { source: true }, { uid: true });
-        if (!m || !m.source) throw new NotFoundException({ error: "not_found", message: "That message isn't in this folder any more." });
-        const p = await simpleParser(m.source);
-        const a = p.attachments.filter((x) => x.contentDisposition !== "inline" || !x.cid)[index];
-        if (!a) throw new NotFoundException({ error: "not_found", message: "That attachment doesn't exist." });
-        return { filename: a.filename ?? `attachment-${index + 1}`, contentType: a.contentType || "application/octet-stream", content: a.content };
-      } finally { lock.release(); }
+      const a = (await this.attachmentsOf(c, folder, uid))[index];
+      if (!a) throw new NotFoundException({ error: "not_found", message: "That attachment doesn't exist." });
+      return a;
     });
   }
 
@@ -218,14 +228,56 @@ export class WebmailService {
     return fallback;
   }
 
-  async send(ctx: Ctx, b: { to: string[]; cc: string[]; bcc: string[]; subject: string; text: string; html?: string; inReplyTo?: string; references?: string[] }) {
+  /**
+   * Builds the message: new files from the browser plus any attachments kept from a stored message (forwarding, or
+   * editing a draft), within the size limit. Bcc stays in the built message only when keepBcc (drafts).
+   */
+  private async compose(ctx: Ctx, c: ImapFlow | null, b: ComposeInput, keepBcc: boolean) {
     const cfg = this.cfg;
+    const files: { filename: string; contentType: string; content: Buffer }[] = b.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType || "application/octet-stream", content: Buffer.from(a.content, "base64") }));
+    if (b.include?.indexes.length) {
+      const kept = await this.attachmentsOf(c!, b.include.folder, b.include.uid);
+      for (const i of b.include.indexes) {
+        const a = kept[i];
+        if (!a) throw new BadRequestException({ error: "attachment_gone", message: "An attachment from the original message is no longer there. Remove it and try again." });
+        files.push(a);
+      }
+    }
+    const total = files.reduce((n, f) => n + f.content.length, 0);
+    const limit = cfg.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES;
+    if (total > limit) {
+      throw new HttpException({ error: "attachments_too_large", message: `Attachments come to ${mb(total)}; the limit is ${mb(limit)} per message.` }, HttpStatus.PAYLOAD_TOO_LARGE);
+    }
     const domain = ctx.address.split("@")[1];
     const mail = new MailComposer({
       from: { name: ctx.name, address: ctx.address }, to: b.to, cc: b.cc, bcc: b.bcc, subject: b.subject, text: b.text, html: b.html,
-      inReplyTo: b.inReplyTo, references: b.references, messageId: `<${randomUUID()}@${domain}>`, date: new Date(),
+      inReplyTo: b.inReplyTo, references: b.references, messageId: `<${randomUUID()}@${domain}>`, date: new Date(), attachments: files,
     });
-    const raw: Buffer = await new Promise((res, rej) => mail.compile().build((e: Error | null, m: Buffer) => (e ? rej(e) : res(m))));
+    const compiled = mail.compile();
+    if (keepBcc) compiled.keepBcc = true;
+    return new Promise<Buffer>((res, rej) => compiled.build((e: Error | null, m: Buffer) => (e ? rej(e) : res(m))));
+  }
+
+  /** Saves (or replaces) a draft in the Drafts folder. */
+  saveDraft(ctx: Ctx, b: ComposeInput & { draftUid?: number }) {
+    return this.withImap(ctx, async (c) => {
+      const raw = await this.compose(ctx, c, b, true);
+      const drafts = await this.special(c, "\\Drafts", "Drafts");
+      const r = await c.append(drafts, raw, ["\\Draft", "\\Seen"]);
+      if (b.draftUid) await this.deleteFrom(c, drafts, b.draftUid);
+      return { ok: true, folder: drafts, uid: r && typeof r === "object" && "uid" in r ? r.uid ?? null : null };
+    });
+  }
+
+  private async deleteFrom(c: ImapFlow, folder: string, uid: number) {
+    const lock = await c.getMailboxLock(folder);
+    try { await c.messageDelete(String(uid), { uid: true }); } finally { lock.release(); }
+  }
+
+  async send(ctx: Ctx, b: ComposeInput & { draftUid?: number }) {
+    const cfg = this.cfg;
+    const needsImap = !!b.include?.indexes.length;
+    const raw = needsImap ? await this.withImap(ctx, (c) => this.compose(ctx, c, b, false)) : await this.compose(ctx, null, b, false);
     const t = nodemailer.createTransport({
       host: cfg.smtp.host, port: cfg.smtp.port, secure: cfg.smtp.tls === "tls", requireTLS: cfg.smtp.tls === "starttls", ignoreTLS: cfg.smtp.tls === "none",
       auth: { user: ctx.address, pass: ctx.password }, tls: { rejectUnauthorized: cfg.rejectUnauthorized }, connectionTimeout: 10_000,
@@ -243,6 +295,7 @@ export class WebmailService {
       await this.withImap(ctx, async (c) => {
         const sent = await this.special(c, "\\Sent", "Sent");
         await c.append(sent, raw, ["\\Seen"]);
+        if (b.draftUid) await this.deleteFrom(c, await this.special(c, "\\Drafts", "Drafts"), b.draftUid).catch(() => null);
         if (b.inReplyTo) {
           const lock = await c.getMailboxLock("INBOX");
           try { const uids = (await c.search({ header: { "message-id": b.inReplyTo } }, { uid: true })) || []; if (uids.length) await c.messageFlagsAdd(uids, ["\\Answered"], { uid: true }); } finally { lock.release(); }
@@ -268,11 +321,22 @@ const FolderQuery = z.object({ folder });
 const FlagsBody = z.object({ folder, seen: z.boolean().optional(), flagged: z.boolean().optional() });
 const MoveBody = z.object({ folder, to: z.string().min(1).max(200) });
 const list = z.array(email).max(100).default([]);
-const SendBody = z.object({
+const Attachment = z.object({
+  filename: z.string().trim().min(1).max(200).transform((s) => s.replace(/[\r\n\\/]+/g, "_")),
+  contentType: z.string().max(200).regex(/^[\w.+-]+\/[\w.+-]+$/, "Not a valid file type.").optional(),
+  content: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, "Not valid base64."),
+});
+const ComposeBody = z.object({
   to: list, cc: list, bcc: list, subject: z.string().max(300).transform((s) => s.replace(/[\r\n]+/g, " ")),
   text: z.string().max(500_000), html: z.string().max(1_000_000).optional(),
   inReplyTo: z.string().max(500).optional(), references: z.array(z.string().max(500)).max(50).optional(),
-}).refine((b) => b.to.length + b.cc.length + b.bcc.length > 0, { message: "Add at least one recipient.", path: ["to"] });
+  attachments: z.array(Attachment).max(20, "At most 20 files per message.").default([]),
+  include: z.object({ folder: z.string().min(1).max(200), uid: z.number().int().positive(), indexes: z.array(z.number().int().min(0)).max(50) }).optional(),
+  draftUid: z.number().int().positive().optional(),
+});
+type ComposeInput = z.infer<typeof ComposeBody>;
+const SendBody = ComposeBody.refine((b) => b.to.length + b.cc.length + b.bcc.length > 0, { message: "Add at least one recipient.", path: ["to"] });
+const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 
 /** Webmail. Its own sign-in (mailbox address + mailbox password), separate from SampMail accounts. */
 @Controller("webmail")
@@ -312,6 +376,9 @@ export class WebmailController {
 
   @Public() @Post("messages/:uid/move") @HttpCode(200)
   async move(@Headers("x-webmail-session") h: string | undefined, @Param("uid", ParseIntPipe) uid: number, @Body(new Zod(MoveBody)) b: z.infer<typeof MoveBody>) { return this.wm.move(await this.wm.session(h), b.folder, uid, b.to); }
+
+  @Public() @Post("drafts") @HttpCode(200)
+  async draft(@Headers("x-webmail-session") h: string | undefined, @Body(new Zod(ComposeBody)) b: ComposeInput) { return this.wm.saveDraft(await this.wm.session(h), b); }
 
   @Public() @Post("send") @HttpCode(200)
   async send(@Headers("x-webmail-session") h: string | undefined, @Body(new Zod(SendBody)) b: z.infer<typeof SendBody>) { return this.wm.send(await this.wm.session(h), b); }

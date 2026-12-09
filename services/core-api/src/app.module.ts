@@ -23,7 +23,7 @@ import { InboundController, InboundService } from "./mailer/inbound.js";
 import { SystemMail } from "./system/system-mail.js";
 import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { MailboxesController, MailboxesService } from "./mailboxes/mailboxes.js";
-import { WebmailController, WebmailService } from "./webmail/webmail.js";
+import { DEFAULT_ATTACHMENT_BYTES, WebmailController, WebmailService } from "./webmail/webmail.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
 
@@ -44,7 +44,7 @@ class MetaController {
   @Public() @Get()
   meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null };
   }
 }
 
