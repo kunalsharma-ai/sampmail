@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, Clock, FileText, Forward, Inbox as InboxIcon, PenLine, Reply, ReplyAll, Send, Sparkles, Star, Trash2, X, ShieldAlert, ChevronLeft } from "lucide-react";
+import { Archive, Clock, FileText, Forward, Inbox as InboxIcon, PenLine, Reply, ReplyAll, Send, Sparkles, Star, Trash2, X, ShieldAlert, ChevronLeft, Users } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { demoMail } from "@/lib/demo-data";
 import { SimBadge } from "@/components/InfoButton";
+import { SharedInbox } from "./SharedInbox";
 
 const FOLDERS = [
   { id: "inbox", label: "Inbox", icon: InboxIcon, count: 12 },
@@ -50,10 +51,23 @@ export function Inbox() {
               <f.icon size={16} /> <span className="flex-1 text-left">{f.label}</span>{f.count && <span className="text-[12px] muted">{f.count}</span>}
             </button>
           ))}
+          <div className="text-[12px] faint px-3 mt-3 mb-1">Shared mailboxes</div>
+          <button onClick={() => setFolder("shared")} aria-current={folder === "shared" ? "page" : undefined}
+            className="w-full flex items-center gap-2.5 px-3 h-10 rounded-[12px] border-0 cursor-pointer text-[14px]"
+            style={{ background: folder === "shared" ? "var(--surface-2)" : "transparent", fontWeight: folder === "shared" ? 650 : 500 }}>
+            <Users size={16} /> <span className="flex-1 text-left truncate">MFR Support</span><span className="text-[12px] muted">3</span>
+          </button>
         </nav>
 
+        {folder === "shared" ? (
+          <div className="grid gap-3 md:col-span-2">
+            <button className="btn btn-sm btn-ghost md:hidden justify-self-start" onClick={() => setFolder("inbox")}><ChevronLeft size={14} /> My inbox</button>
+            <SharedInbox />
+          </div>
+        ) : <>
+
         <section aria-label="Messages" className={`glass overflow-hidden flex flex-col ${mobileReading ? "hidden md:flex" : ""}`}>
-          <div className="md:hidden p-2"><select className="input" value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder">{FOLDERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}</select></div>
+          <div className="md:hidden p-2"><select className="input" value={folder} onChange={(e) => setFolder(e.target.value)} aria-label="Folder">{FOLDERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}<option value="shared">Shared: MFR Support</option></select></div>
           {list.length === 0 ? (
             <div className="flex-1 grid place-items-center p-8 text-center">
               <div><InboxIcon size={36} className="mx-auto faint" /><div className="font-bold mt-3">Nothing here</div><div className="text-[14px] muted">Messages you move to {FOLDERS.find((f) => f.id === folder)?.label} will appear here.</div></div>
@@ -106,6 +120,7 @@ export function Inbox() {
             </>
           ) : <div className="muted">Select a message to read it.</div>}
         </article>
+        </>}
       </div>
 
       {compose && (
