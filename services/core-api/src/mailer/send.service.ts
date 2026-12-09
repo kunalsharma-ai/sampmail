@@ -3,6 +3,7 @@ import { Db } from "../db/db.service.js";
 import { sha256 } from "../crypto/tokens.js";
 import { cleanSubject, htmlToText, render } from "./render.js";
 import { WebhookService } from "./webhooks.js";
+import { PlanService } from "../billing/plans.js";
 
 export interface KeyContext { keyId: string; orgId: string; moduleId: string; moduleSlug: string }
 
@@ -10,7 +11,7 @@ const OTP_DEFAULT_EXPIRY = 300;
 
 @Injectable()
 export class SendService {
-  constructor(private db: Db, private hooks: WebhookService) {}
+  constructor(private db: Db, private hooks: WebhookService, private plans: PlanService) {}
 
   /** Resolves a module API key. Revoked keys and keys used from a non-allowed IP are refused. */
   async authenticate(header: string | undefined, ip: string | null): Promise<KeyContext> {
@@ -27,7 +28,7 @@ export class SendService {
     return { keyId: k.id, orgId: k.org_id, moduleId: k.module_id, moduleSlug: k.slug };
   }
 
-  async send(ctx: KeyContext, b: { to: string; template?: string; content?: { subject: string; html: string; text?: string }; vars: Record<string, string>; idempotencyKey: string; expiresIn?: number }) {
+  async send(ctx: KeyContext, b: { to: string; template?: string; content?: { subject: string; html: string; text?: string }; vars: Record<string, string>; idempotencyKey: string; expiresIn?: number }, opts: { billed?: boolean } = {}) {
     return this.db.tx(async (c) => {
       // Lock the module row: serialises rate-limit counting and sees a pause immediately.
       const mod = (await c.query("SELECT id, paused_at, hourly_limit, daily_limit FROM mail_modules WHERE id = $1 FOR UPDATE", [ctx.moduleId])).rows[0];
@@ -36,6 +37,8 @@ export class SendService {
       if (dup) return { id: dup.id, status: dup.status, duplicate: true };
 
       if (mod.paused_at) throw new HttpException({ error: "module_paused", message: `Sending for ${ctx.moduleSlug} is paused by an administrator.` }, HttpStatus.SERVICE_UNAVAILABLE);
+      // Cloud: the plan's monthly allowance (SampMail's own emails, like password resets, aren't counted).
+      if (opts.billed !== false) await this.plans.takeSend(c, ctx.orgId);
 
       // Either a stored template filled with vars, or ready-made content from the module (for modules that build their own HTML).
       let r: { subject: string; html: string; text: string }, slug: string, kind: string | null = null;

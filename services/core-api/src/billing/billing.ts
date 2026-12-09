@@ -1,0 +1,267 @@
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, Param, ParseUUIDPipe, Post, Put, Req, ServiceUnavailableException } from "@nestjs/common";
+import type { Request } from "express";
+import type pg from "pg";
+import { z } from "zod";
+import { Db } from "../db/db.service.js";
+import { AuditService } from "../audit/audit.service.js";
+import { AccessService, CAN } from "../orgs/access.service.js";
+import { CONFIG, type Config } from "../config.js";
+import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
+import { Zod } from "../common/zod.js";
+import { financialYear, gst, prorate, rupees, SAC_CODE, validGstin } from "./money.js";
+import { PlanService, TRIAL_SENDS } from "./plans.js";
+
+/**
+ * SampMail Cloud billing: choosing a plan and seats, GST invoices, and what happens when they aren't paid.
+ * Invoices are paid by bank transfer for now (the platform team records the payment); online payment comes next.
+ */
+
+const DUE_DAYS = 7;
+const SUSPEND_AFTER_DAYS = 14;
+const dateIn = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+type Line = { description: string; sac: string; quantity: number; unit_paise: number; amount_paise: number };
+
+@Injectable()
+export class BillingService {
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService, @Inject(CONFIG) private config: Config) {}
+
+  private requireCloud() {
+    if (!this.plans.enabled) throw new NotFoundException({ error: "not_found", message: "Billing is part of SampMail Cloud only." });
+  }
+
+  async listPlans() {
+    this.requireCloud();
+    return (await this.db.query("SELECT id, name, price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve FROM plans ORDER BY sort")).rows;
+  }
+
+  async overview(user: AuthUser, orgId: string) {
+    this.requireCloud();
+    await this.access.require(user, orgId, CAN.manageBilling);
+    const s = await this.plans.subscription(this.db.pool, orgId);
+    const e = (await this.plans.entitlements(this.db.pool, orgId))!;
+    const usage = (await this.db.query(
+      `SELECT (SELECT count(*)::int FROM mailboxes WHERE org_id = $1) AS mailboxes,
+              (SELECT count(*)::int FROM shared_inboxes WHERE org_id = $1) AS shared_inboxes,
+              (SELECT count(*)::int FROM domains WHERE org_id = $1 AND verified_at IS NOT NULL) AS domains`, [orgId])).rows[0];
+    const profile = await this.db.one("SELECT legal_name, gstin, address, state_code, email FROM billing_profiles WHERE org_id = $1", [orgId]);
+    const overdue = await this.db.one("SELECT count(*)::int AS n, coalesce(sum(total_paise), 0)::bigint AS total FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [orgId]);
+    return {
+      subscription: {
+        plan: s.plan_id, planName: s.plan_name, status: e.status, seats: s.seats, trialEndsAt: s.trial_ends_at, periodStart: s.current_period_start, periodEnd: s.current_period_end,
+        cancelAtPeriodEnd: s.cancel_at_period_end, pendingPlan: s.pending_plan_id, pendingSeats: s.pending_seats, blocked: e.blocked,
+      },
+      usage: { ...usage, seats: s.seats, sends: await this.plans.sendsUsed(this.db.pool, orgId, e.periodStart), includedSends: e.includedSends, trialSends: TRIAL_SENDS },
+      profile: profile ?? null,
+      overdue: { invoices: overdue.n, totalPaise: Number(overdue.total) },
+      canInvoice: !!this.config.seller,
+      payment: { methods: ["bank_transfer"], bank: this.config.seller ? { payee: this.config.seller.legalName, email: this.config.seller.email, details: this.config.seller.bankDetails ?? null } : null },
+    };
+  }
+
+  async setProfile(user: AuthUser, orgId: string, b: { legalName: string; gstin?: string | null; address: string; stateCode: string; email: string }, ip: string | null) {
+    this.requireCloud();
+    await this.access.require(user, orgId, CAN.manageBilling);
+    if (b.gstin && b.gstin.slice(0, 2) !== b.stateCode) throw new BadRequestException({ error: "invalid_request", message: "The GSTIN's first two digits are its state code; they don't match the state you chose.", fields: [{ field: "stateCode", problem: `Your GSTIN is registered in state ${b.gstin.slice(0, 2)}.` }] });
+    await this.db.query(
+      `INSERT INTO billing_profiles (org_id, legal_name, gstin, address, state_code, email) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (org_id) DO UPDATE SET legal_name = $2, gstin = $3, address = $4, state_code = $5, email = $6, updated_at = now()`,
+      [orgId, b.legalName, b.gstin || null, b.address, b.stateCode, b.email]);
+    await this.audit.record({ orgId, actorId: user.id, action: "billing.profile_updated", target: b.legalName, ip });
+    return this.overview(user, orgId);
+  }
+
+  /** Issues a GST invoice inside the caller's transaction. */
+  private async issue(c: pg.PoolClient, orgId: string, lines: Line[], period: { start: Date; end: Date } | null) {
+    const seller = this.config.seller;
+    if (!seller) throw new ServiceUnavailableException({ error: "billing_unavailable", message: "Invoices can't be issued yet: SampMail's own billing details aren't configured. Contact support." });
+    const b = (await c.query("SELECT legal_name, gstin, address, state_code, email FROM billing_profiles WHERE org_id = $1", [orgId])).rows[0];
+    if (!b) throw new BadRequestException({ error: "billing_profile_needed", message: "Add your billing details (legal name, address, state) first; they go on the GST invoice." });
+    const subtotal = lines.reduce((a, l) => a + l.amount_paise, 0);
+    const tax = gst(subtotal, seller.stateCode, b.state_code);
+    const fy = financialYear(new Date());
+    const seq = (await c.query("INSERT INTO invoice_counters (fy, last) VALUES ($1, 1) ON CONFLICT (fy) DO UPDATE SET last = invoice_counters.last + 1 RETURNING last", [fy])).rows[0].last;
+    const number = `${seller.invoicePrefix}/${fy}/${String(seq).padStart(5, "0")}`;
+    const inv = (await c.query(
+      `INSERT INTO invoices (org_id, number, status, seller, buyer, lines, subtotal_paise, cgst_paise, sgst_paise, igst_paise, total_paise, period_start, period_end, due_at)
+       VALUES ($1,$2,'open',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + make_interval(days => $13)) RETURNING id, number, total_paise`,
+      [orgId, number, { legalName: seller.legalName, gstin: seller.gstin, address: seller.address, stateCode: seller.stateCode, email: seller.email, bankDetails: seller.bankDetails ?? null },
+        { legalName: b.legal_name, gstin: b.gstin, address: b.address, stateCode: b.state_code, email: b.email },
+        JSON.stringify(lines), subtotal, tax.cgst, tax.sgst, tax.igst, tax.total, period?.start ?? null, period?.end ?? null, DUE_DAYS])).rows[0];
+    return inv as { id: string; number: string; total_paise: string };
+  }
+
+  private planLine(p: { name: string; price_paise: number }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
+    return { description: `${p.name} plan, ${seats} user${seats === 1 ? "" : "s"} × ${rupees(p.price_paise)} per month, ${dateIn(start)} to ${dateIn(end)}${note}`, sac: SAC_CODE, quantity: seats, unit_paise: p.price_paise, amount_paise: amount ?? seats * p.price_paise };
+  }
+
+  async choose(user: AuthUser, orgId: string, b: { planId: string; seats: number }, ip: string | null) {
+    this.requireCloud();
+    await this.access.require(user, orgId, CAN.manageBilling);
+    const result = await this.db.tx(async (c) => {
+      const s = await this.plans.subscription(c, orgId, true);
+      const p = (await c.query("SELECT id, name, price_paise, self_serve FROM plans WHERE id = $1", [b.planId])).rows[0];
+      if (!p) throw new NotFoundException({ error: "not_found", message: "No such plan." });
+      if (!p.self_serve || p.price_paise === null) throw new BadRequestException({ error: "contact_sales", message: `${p.name} is set up with our team. Write to us and we'll prepare it.` });
+      const boxes = (await c.query("SELECT count(*)::int AS n FROM mailboxes WHERE org_id = $1", [orgId])).rows[0].n;
+      if (b.seats < boxes) throw new BadRequestException({ error: "too_few_seats", message: `You have ${boxes} mailboxes, so you need at least ${boxes} seats. Remove mailboxes first to go lower.`, fields: [{ field: "seats", problem: `At least ${boxes}.` }] });
+      const now = new Date();
+      const fresh = ["trialing", "expired", "cancelled"].includes(s.status);
+      if (fresh) {
+        const end = (await c.query("SELECT now() + interval '1 month' AS e")).rows[0].e as Date;
+        const inv = await this.issue(c, orgId, [this.planLine(p, b.seats, now, end)], { start: now, end });
+        await c.query(
+          `UPDATE subscriptions SET plan_id = $2, seats = $3, status = 'active', trial_ends_at = NULL, current_period_start = now(), current_period_end = $4,
+                  cancel_at_period_end = false, pending_plan_id = NULL, pending_seats = NULL, updated_at = now() WHERE org_id = $1`, [orgId, p.id, b.seats, end]);
+        return { change: "started", invoice: inv };
+      }
+      if (s.status !== "active") throw new ConflictException({ error: "overdue", message: "Pay the overdue invoice first; then you can change your plan." });
+      const oldMonthly = s.seats * s.price_paise, newMonthly = b.seats * p.price_paise;
+      if (newMonthly > oldMonthly) {
+        // Upgrades and extra seats apply now; the difference is charged for the rest of this period.
+        const diff = prorate(newMonthly - oldMonthly, s.current_period_start, s.current_period_end, now);
+        const inv = diff > 0 ? await this.issue(c, orgId, [{ ...this.planLine(p, b.seats, now, s.current_period_end, diff, ` (change from ${s.plan_name}, ${s.seats} user${s.seats === 1 ? "" : "s"}, for the rest of the period)`) }], { start: now, end: s.current_period_end }) : null;
+        await c.query("UPDATE subscriptions SET plan_id = $2, seats = $3, pending_plan_id = NULL, pending_seats = NULL, cancel_at_period_end = false, updated_at = now() WHERE org_id = $1", [orgId, p.id, b.seats]);
+        return { change: "upgraded", invoice: inv };
+      }
+      if (p.id === s.plan_id && b.seats === s.seats) {
+        await c.query("UPDATE subscriptions SET pending_plan_id = NULL, pending_seats = NULL, updated_at = now() WHERE org_id = $1", [orgId]);
+        return { change: "none", invoice: null };
+      }
+      // Downgrades and fewer seats wait for the end of the period that's already paid for.
+      await c.query("UPDATE subscriptions SET pending_plan_id = $2, pending_seats = $3, updated_at = now() WHERE org_id = $1", [orgId, p.id, b.seats]);
+      return { change: "scheduled", invoice: null };
+    });
+    await this.audit.record({ orgId, actorId: user.id, action: "billing.plan_changed", target: b.planId, detail: { seats: b.seats, change: result.change, invoice: result.invoice?.number ?? null }, ip });
+    return { ...(await this.overview(user, orgId)), change: result.change, invoice: result.invoice };
+  }
+
+  async cancel(user: AuthUser, orgId: string, cancel: boolean, ip: string | null) {
+    this.requireCloud();
+    await this.access.require(user, orgId, CAN.manageBilling);
+    const s = await this.plans.subscription(this.db.pool, orgId);
+    if (s.status !== "active" && s.status !== "past_due") throw new ConflictException({ error: "not_active", message: "There's no paid plan to cancel." });
+    await this.db.query("UPDATE subscriptions SET cancel_at_period_end = $2, updated_at = now() WHERE org_id = $1", [orgId, cancel]);
+    await this.audit.record({ orgId, actorId: user.id, action: cancel ? "billing.cancelled" : "billing.resumed", ip });
+    return this.overview(user, orgId);
+  }
+
+  async invoices(user: AuthUser, orgId: string) {
+    this.requireCloud();
+    await this.access.require(user, orgId, CAN.manageBilling);
+    return (await this.db.query("SELECT id, number, status, total_paise::int, issued_at, due_at, paid_at, period_start, period_end FROM invoices WHERE org_id = $1 ORDER BY issued_at DESC", [orgId])).rows;
+  }
+
+  async invoice(user: AuthUser, orgId: string, id: string) {
+    this.requireCloud();
+    await this.access.require(user, orgId, CAN.manageBilling);
+    const i = await this.db.one(
+      `SELECT id, number, status, seller, buyer, lines, subtotal_paise::int, cgst_paise::int, sgst_paise::int, igst_paise::int, total_paise::int,
+              period_start, period_end, issued_at, due_at, paid_at, payment_ref, void_reason FROM invoices WHERE id = $1 AND org_id = $2`, [id, orgId]);
+    if (!i) throw new NotFoundException({ error: "not_found", message: "Invoice not found." });
+    return i;
+  }
+
+  /** Platform team: a bank transfer arrived. Brings an overdue organisation back to active once nothing else is overdue. */
+  async markPaid(user: AuthUser, id: string, reference: string, ip: string | null) {
+    this.requirePlatform(user);
+    const r = await this.db.tx(async (c) => {
+      const i = (await c.query("SELECT id, org_id, number, status FROM invoices WHERE id = $1 FOR UPDATE", [id])).rows[0];
+      if (!i) throw new NotFoundException({ error: "not_found", message: "Invoice not found." });
+      if (i.status !== "open") throw new ConflictException({ error: "not_open", message: `Invoice ${i.number} is ${i.status}.` });
+      await c.query("UPDATE invoices SET status = 'paid', paid_at = now(), payment_ref = $2 WHERE id = $1", [id, reference]);
+      const still = (await c.query("SELECT 1 FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [i.org_id])).rowCount;
+      if (!still) await c.query("UPDATE subscriptions SET status = 'active', updated_at = now() WHERE org_id = $1 AND status IN ('past_due', 'suspended')", [i.org_id]);
+      return i;
+    });
+    await this.audit.record({ orgId: r.org_id, actorId: user.id, action: "billing.invoice_paid", target: r.number, detail: { reference }, ip });
+    return { paid: true, number: r.number };
+  }
+
+  async voidInvoice(user: AuthUser, id: string, reason: string, ip: string | null) {
+    this.requirePlatform(user);
+    const i = (await this.db.query("UPDATE invoices SET status = 'void', void_reason = $2 WHERE id = $1 AND status = 'open' RETURNING org_id, number", [id, reason])).rows[0];
+    if (!i) throw new ConflictException({ error: "not_open", message: "Only open invoices can be voided." });
+    await this.audit.record({ orgId: i.org_id, actorId: user.id, action: "billing.invoice_void", target: i.number, detail: { reason }, ip });
+    return { void: true, number: i.number };
+  }
+
+  async openInvoices(user: AuthUser) {
+    this.requirePlatform(user);
+    return (await this.db.query(
+      `SELECT i.id, i.number, i.total_paise::int, i.issued_at, i.due_at, o.name AS org_name, i.buyer->>'legalName' AS buyer
+         FROM invoices i JOIN organisations o ON o.id = i.org_id WHERE i.status = 'open' ORDER BY i.due_at`)).rows;
+  }
+
+  requirePlatform(user: AuthUser) {
+    this.requireCloud();
+    if (!this.config.platformAdmins?.includes(user.email.toLowerCase())) throw new ForbiddenException({ error: "forbidden", message: "Only SampMail's platform team can do this." });
+    if (!user.totpEnabled) throw new ForbiddenException({ error: "mfa_required", message: "Turn on two-step sign-in (MFA) for your account first; platform actions need it." });
+  }
+
+  /** Period ends, trials ending, overdue invoices. Run by the worker; safe to run on several servers. */
+  async tick(now = new Date()) {
+    if (!this.plans.enabled) return { rolled: 0 };
+    await this.db.query("UPDATE subscriptions SET status = 'expired', updated_at = now() WHERE status = 'trialing' AND trial_ends_at <= $1", [now]);
+    await this.db.query("UPDATE subscriptions SET status = 'cancelled', updated_at = now() WHERE status IN ('active', 'past_due') AND cancel_at_period_end AND current_period_end <= $1", [now]);
+    let rolled = 0;
+    const due = (await this.db.query("SELECT org_id FROM subscriptions WHERE status IN ('active', 'past_due', 'suspended') AND current_period_end <= $1 LIMIT 100", [now])).rows;
+    for (const { org_id } of due) {
+      try {
+        await this.db.tx(async (c) => {
+          const s = (await c.query(`SELECT s.*, p.name AS plan_name, p.price_paise FROM subscriptions s JOIN plans p ON p.id = coalesce(s.pending_plan_id, s.plan_id)
+                                     WHERE s.org_id = $1 AND s.current_period_end <= $2 FOR UPDATE OF s SKIP LOCKED`, [org_id, now])).rows[0];
+          if (!s) return;
+          const seats = s.pending_seats ?? s.seats;
+          const start: Date = s.current_period_end;
+          const end = (await c.query("SELECT $1::timestamptz + interval '1 month' AS e", [start])).rows[0].e as Date;
+          // A suspended organisation isn't billed for more time until it has paid what it owes.
+          if (s.status !== "suspended" && s.price_paise !== null) await this.issue(c, org_id, [this.planLine({ name: s.plan_name, price_paise: s.price_paise }, seats, start, end)], { start, end });
+          await c.query(`UPDATE subscriptions SET plan_id = coalesce(pending_plan_id, plan_id), seats = $2, pending_plan_id = NULL, pending_seats = NULL,
+                          current_period_start = $3, current_period_end = $4, updated_at = now() WHERE org_id = $1`, [org_id, seats, start, end]);
+          rolled++;
+        });
+      } catch (e) { new Logger("Billing").error(`Couldn't start the next period for ${org_id}: ${(e as Error).message}`); }
+    }
+    await this.db.query(
+      `UPDATE subscriptions s SET status = CASE WHEN EXISTS (SELECT 1 FROM invoices i WHERE i.org_id = s.org_id AND i.status = 'open' AND i.due_at < $1 - make_interval(days => $2)) THEN 'suspended' ELSE 'past_due' END,
+              updated_at = now()
+        WHERE s.status IN ('active', 'past_due') AND EXISTS (SELECT 1 FROM invoices i WHERE i.org_id = s.org_id AND i.status = 'open' AND i.due_at < $1)`, [now, SUSPEND_AFTER_DAYS]);
+    return { rolled };
+  }
+}
+
+@Injectable()
+export class BillingWorker implements OnModuleDestroy {
+  private timer: NodeJS.Timeout | null = null;
+  constructor(private billing: BillingService) {}
+  start(intervalMs = 60_000) { this.timer = setInterval(() => void this.billing.tick().catch((e) => new Logger("Billing").error(e)), intervalMs); }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+}
+
+const uuid = new ParseUUIDPipe();
+const ProfileBody = z.object({
+  legalName: z.string().trim().min(2, "Enter the name registered for GST or your company's legal name.").max(200),
+  gstin: z.string().trim().toUpperCase().refine((g) => g === "" || validGstin(g), "That isn't a valid GSTIN (check the last character).").nullable().optional(),
+  address: z.string().trim().min(10, "Enter the full billing address.").max(500),
+  stateCode: z.string().regex(/^[0-9]{2}$/, "Choose a state."),
+  email: z.email("Enter the email for invoices.").max(254).transform((s) => s.toLowerCase()),
+});
+const ChooseBody = z.object({ planId: z.string().min(1).max(40), seats: z.number().int().min(1).max(100_000) });
+const CancelBody = z.object({ cancel: z.boolean() });
+const PaidBody = z.object({ reference: z.string().trim().min(3, "Enter the bank reference (UTR) or receipt number.").max(120) });
+const VoidBody = z.object({ reason: z.string().trim().min(3).max(300) });
+
+@Controller()
+export class BillingController {
+  constructor(private billing: BillingService) {}
+  @Public() @Get("plans") plans() { return this.billing.listPlans(); }
+  @Get("orgs/:orgId/billing") overview(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string) { return this.billing.overview(u, o); }
+  @Put("orgs/:orgId/billing/profile") profile(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Body(new Zod(ProfileBody)) b: z.infer<typeof ProfileBody>, @Req() r: Request) { return this.billing.setProfile(u, o, b, clientIp(r)); }
+  @Post("orgs/:orgId/billing/subscription") @HttpCode(200) choose(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Body(new Zod(ChooseBody)) b: z.infer<typeof ChooseBody>, @Req() r: Request) { return this.billing.choose(u, o, b, clientIp(r)); }
+  @Post("orgs/:orgId/billing/cancel") @HttpCode(200) cancel(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Body(new Zod(CancelBody)) b: z.infer<typeof CancelBody>, @Req() r: Request) { return this.billing.cancel(u, o, b.cancel, clientIp(r)); }
+  @Get("orgs/:orgId/billing/invoices") invoices(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string) { return this.billing.invoices(u, o); }
+  @Get("orgs/:orgId/billing/invoices/:id") invoice(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string) { return this.billing.invoice(u, o, id); }
+  @Get("platform/invoices") open(@CurrentUser() u: AuthUser) { return this.billing.openInvoices(u); }
+  @Post("platform/invoices/:id/paid") @HttpCode(200) paid(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(PaidBody)) b: z.infer<typeof PaidBody>, @Req() r: Request) { return this.billing.markPaid(u, id, b.reference, clientIp(r)); }
+  @Post("platform/invoices/:id/void") @HttpCode(200) void(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(VoidBody)) b: z.infer<typeof VoidBody>, @Req() r: Request) { return this.billing.voidInvoice(u, id, b.reason, clientIp(r)); }
+}

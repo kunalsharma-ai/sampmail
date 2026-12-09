@@ -7,6 +7,7 @@ import type { PoolClient } from "pg";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { Db, type Queryable } from "../db/db.service.js";
+import { PlanService } from "../billing/plans.js";
 import { CONFIG, type Config } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
@@ -91,7 +92,7 @@ const COLS = "a.id, a.name, a.status, a.trigger_type, a.list_id, a.event_name, a
 
 @Injectable()
 export class AutomationService {
-  constructor(private db: Db, private access: AccessService, private audit: AuditService, private enroller: AutomationEnroller, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private enroller: AutomationEnroller, @Inject(CONFIG) private config: Config, private plans: PlanService) {}
 
   private async get(orgId: string, id: string) {
     const a = await this.db.one(`SELECT ${COLS}, l.name AS list_name, m.name AS module_name, m.from_email FROM automations a JOIN mail_modules m ON m.id = a.module_id LEFT JOIN contact_lists l ON l.id = a.list_id WHERE a.id = $1 AND a.org_id = $2`, [id, orgId]);
@@ -149,6 +150,7 @@ export class AutomationService {
 
   async create(user: AuthUser, orgId: string, b: AutomationInput, ip: string | null) {
     await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.plans.requireFeature(orgId, "automation");
     await this.check(orgId, b);
     const a = await this.db.one(`INSERT INTO automations (org_id, name, trigger_type, list_id, event_name, module_id, steps, once_per_contact, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [orgId, ...this.values(b), user.id]);
     await this.audit.record({ orgId, actorId: user.id, action: "automation.created", target: b.name, ip });
@@ -178,6 +180,7 @@ export class AutomationService {
     await this.access.require(user, orgId, CAN.manageCampaigns);
     const a = await this.get(orgId, id);
     if (status === "active") {
+      await this.plans.requireFeature(orgId, "automation");
       const toContacts = (a.steps as Step[]).some((s) => s.type === "email" && s.to === "contact");
       if (toContacts && !this.config.publicApiUrl) throw new ServiceUnavailableException({ error: "automation_unavailable", message: "Automations that email people can't start until the server's public address (PUBLIC_API_URL) is set, because every email needs a working unsubscribe link." });
       if (a.trigger_type === "list_joined" && !a.list_id) throw new BadRequestException({ error: "no_list", message: "Its list was deleted. Choose another list first." });
@@ -234,7 +237,7 @@ export class AutomationWorker implements OnModuleDestroy {
   private log = new Logger("AutomationWorker");
   private timer: NodeJS.Timeout | null = null;
   private running = false;
-  constructor(private db: Db, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private plans: PlanService) {}
 
   start(intervalMs = 5000) { this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs); }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
@@ -319,7 +322,7 @@ export class AutomationWorker implements OnModuleDestroy {
     const used = (await c.query(
       `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour, count(*)::int AS day
          FROM messages WHERE module_id = $1 AND created_at > now() - interval '1 day' AND status <> 'suppressed'`, [r.module_id])).rows[0];
-    if (mod.paused_at || used.hour >= mod.hourly_limit || used.day >= mod.daily_limit) {
+    if (mod.paused_at || used.hour >= mod.hourly_limit || used.day >= mod.daily_limit || await this.plans.sendRoom(c, r.org_id, "automation") <= 0) {
       await c.query("UPDATE automation_runs SET next_at = now() + make_interval(mins => $2), updated_at = now() WHERE id = $1", [id, NO_ROOM_RETRY_MIN]);
       return false;
     }

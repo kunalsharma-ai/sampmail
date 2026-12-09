@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Building2, CreditCard, Download, FileText, Palette, Plus, Users } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveBilling } from "./LiveBilling";
 
 type Tab = "plan" | "invoices" | "reseller";
 
@@ -30,6 +32,10 @@ const CLIENTS = [
 const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
 
 export function Billing() {
+  return LIVE ? <LiveBilling /> : <DemoBilling />;
+}
+
+function DemoBilling() {
   const { notify } = useStore();
   const [tab, setTab] = useState<Tab>("plan");
   const [brand, setBrand] = useState({ name: "Acme Mail", color: "#315CF5", domain: "mail.acmeit.in" });

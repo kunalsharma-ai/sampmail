@@ -26,6 +26,8 @@ import { MailboxesController, MailboxesService } from "./mailboxes/mailboxes.js"
 import { ListsController, ListsService } from "./campaigns/lists.js";
 import { DeliveryReportService, ReportsController } from "./reports/delivery.js";
 import { DesignsController, DesignsService } from "./designs/designs.js";
+import { BillingController, BillingService, BillingWorker } from "./billing/billing.js";
+import { PlanService } from "./billing/plans.js";
 import { ConversationsController, InboxesController, InboxesService, SharedInboundService, SharedRelayController } from "./inboxes/inboxes.js";
 import { AutomationController, AutomationEnroller, AutomationService, AutomationWorker, EventsController } from "./automation/automation.js";
 import { CampaignsController, CampaignsService, CampaignWorker, UnsubscribeController } from "./campaigns/campaigns.js";
@@ -50,7 +52,7 @@ class MetaController {
   @Public() @Get()
   meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud" };
   }
 }
 
@@ -67,12 +69,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker,
       ],
       exports: [CONFIG],
     };

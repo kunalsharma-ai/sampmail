@@ -6,6 +6,7 @@ import { convert as htmlToText } from "html-to-text";
 import type pg from "pg";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
+import { PlanService } from "../billing/plans.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { CONFIG, type Config } from "../config.js";
@@ -37,7 +38,7 @@ export function textToHtml(text: string): string {
 
 @Injectable()
 export class InboxesService {
-  constructor(private db: Db, private access: AccessService, private audit: AuditService) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService) {}
 
   private async inbox(user: AuthUser, orgId: string, id: string, roles = CAN.workInbox) {
     await this.access.require(user, orgId, roles);
@@ -69,6 +70,7 @@ export class InboxesService {
 
   async create(user: AuthUser, orgId: string, b: { domainId: string; localPart: string; name: string }, ip: string | null) {
     await this.access.require(user, orgId, CAN.manageMail);
+    await this.plans.requireFeature(orgId, "sharedInboxes");
     const d = await this.db.one("SELECT id, name, verified_at FROM domains WHERE id = $1 AND org_id = $2", [b.domainId, orgId]);
     if (!d) throw new NotFoundException({ error: "not_found", message: "Domain not found in this organisation." });
     if (!d.verified_at) throw new BadRequestException({ error: "domain_not_verified", message: `Prove you own ${d.name} (Domains → Check DNS now) before adding addresses on it.` });
@@ -151,6 +153,7 @@ export class InboxesService {
 
   /** Queues an email from the inbox and records it in the conversation. Shared by replies and new conversations. */
   private async send(c: pg.PoolClient, inbox: Record<string, any>, user: AuthUser, conv: { id: string; customer_email: string; subject: string }, b: { text: string; cc: string[] }, thread: { inReplyTo?: string; refs: string[]; quote?: { who: string; at: Date; text: string } }) {
+    await this.plans.requireFeature(inbox.org_id, "sharedInboxes", c);
     const limitHit = (await c.query("SELECT count(*)::int AS n FROM messages WHERE shared_inbox_id = $1 AND created_at > now() - interval '1 hour'", [inbox.id])).rows[0].n >= inbox.hourly_limit;
     if (limitHit) throw new HttpException({ error: "limit_reached", message: `${inbox.address} has sent its ${inbox.hourly_limit} emails for this hour. Try again shortly, or ask an admin to raise the limit.` }, HttpStatus.TOO_MANY_REQUESTS);
     const bounced = (await c.query("SELECT 1 FROM suppressions WHERE org_id = $1 AND email = $2 AND reason = 'hard_bounce'", [inbox.org_id, conv.customer_email])).rows[0];

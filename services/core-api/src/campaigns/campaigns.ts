@@ -11,6 +11,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
+import { PlanService } from "../billing/plans.js";
 import { SendService } from "../mailer/send.service.js";
 import { cleanSubject, fill, htmlToText, variablesIn } from "../mailer/render.js";
 
@@ -48,7 +49,7 @@ const COLS = "k.id, k.name, k.module_id, k.list_id, k.subject, k.html, k.text_bo
 
 @Injectable()
 export class CampaignsService {
-  constructor(private db: Db, private access: AccessService, private audit: AuditService, private sender: SendService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private sender: SendService, @Inject(CONFIG) private config: Config, private plans: PlanService) {}
 
   private async get(orgId: string, id: string) {
     const k = await this.db.one(`SELECT ${COLS}, l.name AS list_name, m.name AS module_name, m.from_email, m.from_name, o.name AS org_name
@@ -94,6 +95,7 @@ export class CampaignsService {
 
   async create(user: AuthUser, orgId: string, b: CampaignInput, ip: string | null) {
     await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.plans.requireFeature(orgId, "campaigns");
     await this.check(orgId, b);
     const k = await this.db.one(
       `INSERT INTO campaigns (org_id, name, module_id, list_id, subject, html, text_body, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
@@ -148,6 +150,7 @@ export class CampaignsService {
     if (!this.config.publicApiUrl) throw new ServiceUnavailableException({ error: "campaigns_unavailable", message: "Campaigns can't be sent until the server's public address (PUBLIC_API_URL) is set, because every email needs a working unsubscribe link." });
     const k = await this.get(orgId, id);
     if (k.status !== "draft") throw new ConflictException({ error: "not_draft", message: "This campaign has already been scheduled or sent." });
+    await this.plans.requireFeature(orgId, "campaigns");
     if (!k.list_id) throw new BadRequestException({ error: "no_list", message: "Choose a list first." });
     const when = at ? new Date(at) : new Date();
     if (when.getTime() > Date.now() + 366 * 86_400_000) throw new BadRequestException({ error: "invalid_request", message: "Schedule it within a year.", fields: [{ field: "at", problem: "Too far ahead." }] });
@@ -198,7 +201,7 @@ export class CampaignWorker implements OnModuleDestroy {
   private log = new Logger("CampaignWorker");
   private timer: NodeJS.Timeout | null = null;
   private running = false;
-  constructor(private db: Db, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private plans: PlanService) {}
 
   start(intervalMs = 5000) {
     if (!this.config.publicApiUrl) { this.log.warn("PUBLIC_API_URL is not set: campaigns can't be sent."); return; }
@@ -230,7 +233,8 @@ export class CampaignWorker implements OnModuleDestroy {
       const used = (await c.query(
         `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour, count(*)::int AS day
            FROM messages WHERE module_id = $1 AND created_at > now() - interval '1 day' AND status <> 'suppressed'`, [k.module_id])).rows[0];
-      const room = Math.min(mod.hourly_limit - used.hour, mod.daily_limit - used.day, BATCH);
+      // Cloud: also within the plan's monthly allowance (locks the organisation's subscription while counting).
+      const room = Math.min(mod.hourly_limit - used.hour, mod.daily_limit - used.day, BATCH, await this.plans.sendRoom(c, k.org_id, "campaigns"));
       if (room <= 0) return 0;
       const people = k.list_id ? (await c.query(
         `SELECT ct.id, ct.email, ct.name, s.reason AS suppressed FROM list_members m JOIN contacts ct ON ct.id = m.contact_id

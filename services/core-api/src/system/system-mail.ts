@@ -47,7 +47,7 @@ export class SystemMail {
       return { sent: false, reason: "The module for SampMail's own email doesn't exist. Ask the administrator to check SYSTEM_MAIL_MODULE." };
     }
     try {
-      const r = await this.sender.send({ keyId: "", orgId: m.org_id, moduleId: m.id, moduleSlug: m.slug }, { to, content: { subject, ...body }, vars: {}, idempotencyKey, expiresIn });
+      const r = await this.sender.send({ keyId: "", orgId: m.org_id, moduleId: m.id, moduleSlug: m.slug }, { to, content: { subject, ...body }, vars: {}, idempotencyKey, expiresIn }, { billed: false });
       if (r.status === "suppressed") return { sent: false, reason: "This address is on the suppression list (it bounced or reported spam before)." };
       return { sent: true, messageId: r.id };
     } catch (e) {

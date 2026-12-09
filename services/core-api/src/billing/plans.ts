@@ -1,0 +1,111 @@
+import { HttpException, HttpStatus, Inject, Injectable } from "@nestjs/common";
+import type pg from "pg";
+import { Db } from "../db/db.service.js";
+import { CONFIG, type Config } from "../config.js";
+
+/**
+ * What an organisation's plan allows, and the checks that keep usage inside it. Only SampMail Cloud has plans:
+ * on Core every check passes, because Frequent Research's own modules aren't billed.
+ */
+
+export type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes";
+export const FEATURE_NAMES: Record<Feature, string> = { transactional: "Sending from your apps", campaigns: "Campaigns", automation: "Automation", sharedInboxes: "Shared inboxes" };
+export const TRIAL_DAYS = 14;
+export const TRIAL_SEATS = 5;
+/** Sends allowed while trying SampMail: enough to test properly, too few to be worth abusing. */
+export const TRIAL_SENDS = 1000;
+
+type Q = Pick<pg.PoolClient, "query">;
+export interface Entitlements {
+  plan: { id: string; name: string; features: Record<Feature, boolean>; mailbox_quota_mb: number };
+  status: string; seats: number; includedSends: number | null; periodStart: Date; periodEnd: Date;
+  /** Sending and creating are stopped (trial over, or unpaid for too long). */
+  blocked: string | null;
+}
+
+const paymentRequired = (error: string, message: string) => new HttpException({ error, message }, HttpStatus.PAYMENT_REQUIRED);
+
+@Injectable()
+export class PlanService {
+  constructor(private db: Db, @Inject(CONFIG) private config: Config) {}
+
+  get enabled() { return this.config.product === "cloud"; }
+
+  /** The organisation's subscription row, starting a trial of Business the first time it's needed. */
+  async subscription(q: Q, orgId: string, lock = false) {
+    await q.query(
+      `INSERT INTO subscriptions (org_id, plan_id, status, seats, trial_ends_at, current_period_start, current_period_end)
+       SELECT o.id, 'business', 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3)
+         FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS]);
+    return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, p.price_paise
+        FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.org_id = $1${lock ? " FOR UPDATE OF s" : ""}`, [orgId])).rows[0];
+  }
+
+  async entitlements(q: Q, orgId: string, lock = false): Promise<Entitlements | null> {
+    if (!this.enabled) return null;
+    const s = await this.subscription(q, orgId, lock);
+    const now = Date.now();
+    const trialOver = s.status === "trialing" && s.trial_ends_at.getTime() <= now;
+    const blocked = trialOver || s.status === "expired" ? "Your free trial has ended. Choose a plan in Billing to keep sending."
+      : s.status === "suspended" ? "Sending is paused because an invoice is more than 14 days overdue. Pay it in Billing to carry on."
+      : s.status === "cancelled" ? "This organisation's plan was cancelled. Choose a plan in Billing to start again."
+      : null;
+    return {
+      plan: { id: s.plan_id, name: s.plan_name, features: s.features, mailbox_quota_mb: s.mailbox_quota_mb },
+      status: trialOver ? "expired" : s.status, seats: s.seats,
+      includedSends: s.status === "trialing" ? TRIAL_SENDS : s.included_sends,
+      periodStart: s.current_period_start, periodEnd: s.current_period_end, blocked,
+    };
+  }
+
+  /** Emails sent through senders in the current billing period (suppressed ones were never sent). */
+  async sendsUsed(q: Q, orgId: string, since: Date) {
+    return (await q.query("SELECT count(*)::int AS n FROM messages WHERE org_id = $1 AND module_id IS NOT NULL AND created_at >= $2 AND status <> 'suppressed'", [orgId, since])).rows[0].n as number;
+  }
+
+  /** Throws unless the plan includes the feature and the organisation is in good standing. */
+  async requireFeature(orgId: string, f: Feature, q: Q = this.db.pool) {
+    const e = await this.entitlements(q, orgId);
+    if (!e) return;
+    if (e.blocked) throw paymentRequired("plan_blocked", e.blocked);
+    if (!e.plan.features[f]) throw paymentRequired("plan_feature", `${FEATURE_NAMES[f]} isn't part of the ${e.plan.name} plan. Upgrade in Billing to use it.`);
+  }
+
+  /**
+   * How many more emails the organisation may send in this period (Infinity: no cap). Locks the subscription row, so
+   * call it inside the transaction that inserts the messages: concurrent senders then can't both use the last few.
+   */
+  async sendRoom(c: Q, orgId: string, feature: Feature): Promise<number> {
+    const e = await this.entitlements(c, orgId, true);
+    if (!e) return Infinity;
+    if (e.blocked || !e.plan.features[feature]) return 0;
+    if (e.includedSends === null) return Infinity;
+    return Math.max(0, e.includedSends - await this.sendsUsed(c, orgId, e.periodStart));
+  }
+
+  /** For a single API send: throws a clear error when there's no room. */
+  async takeSend(c: Q, orgId: string) {
+    const e = await this.entitlements(c, orgId, true);
+    if (!e) return;
+    if (e.blocked) throw paymentRequired("plan_blocked", e.blocked);
+    if (!e.plan.features.transactional) throw paymentRequired("plan_feature", `${FEATURE_NAMES.transactional} isn't part of the ${e.plan.name} plan. Upgrade in Billing to use it.`);
+    if (e.includedSends !== null && await this.sendsUsed(c, orgId, e.periodStart) >= e.includedSends) {
+      throw new HttpException({ error: "plan_limit", message: `This organisation has sent the ${e.includedSends.toLocaleString("en-IN")} emails its ${e.status === "trialing" ? "trial" : "plan"} includes until ${e.periodEnd.toISOString().slice(0, 10)}. Upgrade in Billing to send more.` }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+  }
+
+  /** Mailboxes are seats: one per person. */
+  async requireSeat(orgId: string, q: Q = this.db.pool) {
+    const e = await this.entitlements(q, orgId);
+    if (!e) return;
+    if (e.blocked) throw paymentRequired("plan_blocked", e.blocked);
+    const used = (await q.query("SELECT count(*)::int AS n FROM mailboxes WHERE org_id = $1", [orgId])).rows[0].n;
+    if (used >= e.seats) throw paymentRequired("plan_seats", `All ${e.seats} mailboxes on your plan are in use. Add seats in Billing, or remove a mailbox you no longer need.`);
+  }
+
+  /** The largest mailbox the plan allows, in MB (Core: no limit beyond the API's own). */
+  async maxQuotaMb(orgId: string): Promise<number | null> {
+    const e = await this.entitlements(this.db.pool, orgId);
+    return e ? e.plan.mailbox_quota_mb : null;
+  }
+}

@@ -84,6 +84,17 @@ Addresses like support@ that the team answers together (`/v1/orgs/:org/inboxes`,
 - Conversations: open, waiting on customer (pending), closed, spam; assignee, tags, internal notes, attachments (up to 25 MB per message, always downloaded, never shown inline), the customer's earlier conversations.
 - Replies and new emails go through the delivery worker as the inbox (DKIM for its domain, its own `Message-ID`, `In-Reply-To`, `References`, optional Cc on the envelope too), quoting the customer's last message, with the signature. They count toward the inbox's hourly limit; addresses that hard-bounced before are refused. The delivery report counts them as "shared_inbox".
 
+## Billing (SampMail Cloud only)
+Plans, usage limits and GST invoices (`/v1/plans`, `/v1/orgs/:org/billing`). On SampMail Core (`SAMPMAIL_PRODUCT=core`) none of this applies: nothing is limited or invoiced.
+- Plans are rows in `plans` (migration 011). Starter ₹99 and Business ₹249 per user a month are **placeholder prices** (`price_confirmed = false`) until Frequent Research confirms them; Enterprise is by agreement. Prices are in paise.
+- A new organisation gets a 14-day Business trial with 5 seats and 1,000 app/campaign/automation emails. Afterwards it must choose a plan or sending, campaigns, automation, shared inboxes and new mailboxes stop (402 `plan_blocked`). Existing mail keeps working.
+- Limits: mailboxes ≤ seats (402 `plan_seats`), mailbox size ≤ the plan's quota (400 `plan_quota`), features per plan (402 `plan_feature`), and emails sent by modules, campaigns and automation per period (429 `plan_limit`; SampMail's own system mail and people's own mailboxes aren't counted). Campaigns and automation wait instead of failing when the allowance runs out.
+- Choosing a plan needs billing details (legal name, address, state, email, optional GSTIN with its check character verified; the GSTIN's state must match). Starting invoices the first month; upgrades are prorated and invoiced at once; downgrades and fewer seats start at the period end. Cancel takes effect at the period end.
+- Invoices: `SM/26-27/00001` style numbers per financial year (IST), SAC 998315, CGST+SGST 9%+9% when the buyer is in the seller's state, otherwise IGST 18%. Due in 7 days. Unpaid past the due date → past due; 14 days later → suspended (sending stops) until paid.
+- Payment today is by bank transfer: platform admins (`PLATFORM_ADMIN_EMAILS`, MFA required) record it with `POST /v1/platform/invoices/:id/paid {reference}` or cancel an invoice with `.../void {reason}`. Online payment through a gateway is not built yet.
+- A background job (every minute) ends trials, renews periods, applies scheduled changes and marks overdue invoices.
+- Seller details come from `SELLER_LEGAL_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_EMAIL`, `INVOICE_PREFIX` and `SELLER_BANK_DETAILS`; without them no invoices can be issued and the app says so.
+
 ## Template Studio
 Block-built email designs (`/v1/orgs/:org/designs`), kept with their version history. The web app renders blocks with `packages/email-builder`; the API stores and checks them.
 - Blocks are validated on save: known block types only, colours as #RRGGBB, links and picture addresses https:// or a `{{placeholder}}`, up to 60 blocks.
@@ -155,7 +166,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, webmail inside SampMail, Redis-backed sign-in throttling for multi-node deployments.
+Passkeys, SSO, online payment through a gateway, resellers, a super admin screen, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.
