@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Inj
 import { Db } from "../db/db.service.js";
 import { sha256 } from "../crypto/tokens.js";
 import { render } from "./render.js";
+import { WebhookService } from "./webhooks.js";
 
 export interface KeyContext { keyId: string; orgId: string; moduleId: string; moduleSlug: string }
 
@@ -9,7 +10,7 @@ const OTP_DEFAULT_EXPIRY = 300;
 
 @Injectable()
 export class SendService {
-  constructor(private db: Db) {}
+  constructor(private db: Db, private hooks: WebhookService) {}
 
   /** Resolves a module API key. Revoked keys and keys used from a non-allowed IP are refused. */
   async authenticate(header: string | undefined, ip: string | null): Promise<KeyContext> {
@@ -60,6 +61,7 @@ export class SendService {
       const m = msg.rows[0];
       await c.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [m.id, suppressed ? "suppressed" : "queued",
         suppressed ? `Not sent: the address is on the suppression list (${suppressed.reason}).` : `Accepted by the API${m.expires_at ? `; expires ${new Date(m.expires_at).toISOString()}` : ""}.`]);
+      if (suppressed) await this.hooks.enqueue(c, m.id, "message.suppressed", { reason: suppressed.reason });
       return { id: m.id, status: m.status, duplicate: false };
     });
   }

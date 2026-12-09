@@ -10,6 +10,8 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.disable("x-powered-by");
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   app.useBodyParser("json", { limit: "100kb" });
+  // Bounce and complaint reports from the relay arrive as raw email.
+  app.useBodyParser("raw", { type: ["message/rfc822", "text/plain"], limit: "2mb" });
   if (config.corsOrigins.length) {
     app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type"], maxAge: 600 });
   }

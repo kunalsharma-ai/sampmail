@@ -2,10 +2,14 @@ import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { migrate } from "./db/migrate.js";
 import { DeliveryWorker } from "./mailer/delivery.worker.js";
+import { WebhookService } from "./mailer/webhooks.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
 const app = await createApp(config, undefined, { trustProxy: process.env.TRUST_PROXY || false });
 await app.listen(config.port);
-if (process.env.RUN_DELIVERY_WORKER !== "false") app.get(DeliveryWorker).start();
+if (process.env.RUN_DELIVERY_WORKER !== "false") {
+  app.get(DeliveryWorker).start();
+  app.get(WebhookService).start();
+}
 console.log(`SampMail ${config.product} API listening on :${config.port}`);
