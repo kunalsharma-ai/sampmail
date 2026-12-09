@@ -1,6 +1,8 @@
 "use client";
 
 import { StoreProvider, useStore } from "@/lib/store";
+import { SessionProvider, useSession } from "@/lib/session";
+import { SignIn, MfaStep, CreateOrg } from "@/views/Auth";
 import { Shell } from "@/components/Shell";
 import { Home } from "@/views/Home";
 import { Inbox } from "@/views/Inbox";
@@ -52,16 +54,25 @@ function View() {
 
 function Root() {
   const { route } = useStore();
+  const session = useSession();
   // The public website and sign-up are outside the signed-in app shell.
   if (route === "site") return <PublicSite />;
-  if (route === "signup") return <Signup />;
+  if (route === "signup" && !session.live) return <Signup />;
+  if (session.live) {
+    if (session.stage === "loading") return <div className="min-h-dvh grid place-items-center muted" role="status">Loading…</div>;
+    if (session.stage === "signed-out") return <SignIn />;
+    if (session.stage === "mfa") return <MfaStep />;
+    if (!session.org) return <CreateOrg />;
+  }
   return <Shell><View /></Shell>;
 }
 
 export default function Page() {
   return (
     <StoreProvider>
-      <Root />
+      <SessionProvider>
+        <Root />
+      </SessionProvider>
     </StoreProvider>
   );
 }

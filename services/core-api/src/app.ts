@@ -10,6 +10,9 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.disable("x-powered-by");
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   app.useBodyParser("json", { limit: "100kb" });
+  if (config.corsOrigins.length) {
+    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type"], maxAge: 600 });
+  }
   app.setGlobalPrefix("v1", { exclude: ["health"] });
   app.enableShutdownHooks();
   return app;

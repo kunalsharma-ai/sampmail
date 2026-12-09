@@ -5,6 +5,8 @@ import { ChevronDown, Copy, Plus, RefreshCw } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { demoDomains, type CheckStatus } from "@/lib/demo-data";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveDomains } from "./LiveDomains";
 
 const STATUS: Record<CheckStatus, { label: string; tone: string }> = {
   pass: { label: "Working", tone: "tone-ok" },
@@ -13,7 +15,7 @@ const STATUS: Record<CheckStatus, { label: string; tone: string }> = {
   pending: { label: "Waiting for you", tone: "tone-info" },
 };
 
-const PLAIN: Record<string, string> = {
+export const PLAIN: Record<string, string> = {
   ownership: "Proves you own this domain.",
   mx: "Tells the world to deliver your incoming mail to SampMail.",
   spf: "Lists who may send email for your domain.",
@@ -27,9 +29,9 @@ const TROUBLE: Record<string, string> = {
   dmarc: "DMARC is in monitoring mode. That is safe, but it doesn't stop spoofing yet. After two weeks of clean reports, move to quarantine.",
 };
 
-const GUIDE: Record<string, string | undefined> = { spf: "spf", dkim: "dkim", dmarc: "dmarc", ownership: "domain", mx: "domain" };
+export const GUIDE: Record<string, string | undefined> = { spf: "spf", dkim: "dkim", dmarc: "dmarc", ownership: "domain", mx: "domain" };
 
-function Ring({ value }: { value: number }) {
+export function Ring({ value }: { value: number }) {
   const r = 30, c = 2 * Math.PI * r, color = value >= 85 ? "var(--ok)" : value >= 60 ? "var(--warn)" : "var(--danger)";
   return (
     <svg width="76" height="76" viewBox="0 0 76 76" role="img" aria-label={`Health ${value} out of 100`}>
@@ -40,7 +42,7 @@ function Ring({ value }: { value: number }) {
   );
 }
 
-export function Domains() {
+function DemoDomains() {
   const { prefs, notify } = useStore();
   const expert = atLeast(prefs.mode, "expert");
   const [sel, setSel] = useState(demoDomains[1].name);
@@ -129,4 +131,9 @@ export function Domains() {
       </div>
     </div>
   );
+}
+
+/** Real data when connected to the Core API; labelled simulated data otherwise. */
+export function Domains() {
+  return LIVE ? <LiveDomains /> : <DemoDomains />;
 }

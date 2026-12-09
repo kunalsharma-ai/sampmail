@@ -6,6 +6,7 @@ import { ChevronsLeft, ChevronsRight, LifeBuoy, Menu, Palette, Plus, Search, Sta
 import { atLeast, useStore, type Mode } from "@/lib/store";
 import { nav } from "@/lib/nav";
 import { demoOrg } from "@/lib/demo-data";
+import { useSession } from "@/lib/session";
 import { InfoButton } from "./InfoButton";
 import { GuidePanel } from "./GuidePanel";
 import { CommandPalette } from "./CommandPalette";
@@ -32,6 +33,7 @@ function Logo({ compact }: { compact?: boolean }) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { prefs, setPrefs, route, go, setPaletteOpen, toast, recent } = useStore();
+  const session = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const items = nav.filter((n) => atLeast(prefs.mode, n.mode));
@@ -72,10 +74,22 @@ export function Shell({ children }: { children: ReactNode }) {
         )}
       </div>
       {!collapsed && (
+        session.live && session.me ? (
+          <div className="glass p-3 mt-2 text-[13px] grid gap-1">
+            {session.me.organisations.length > 1 ? (
+              <select className="input h-8 py-0 text-[13px]" aria-label="Organisation" value={session.orgId ?? ""} onChange={(e) => session.selectOrg(e.target.value)}>
+                {session.me.organisations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+              </select>
+            ) : <div className="font-semibold">{session.org?.name}</div>}
+            <div className="faint">{session.me.name} · {session.org?.role}</div>
+            <button className="btn btn-sm btn-ghost justify-self-start -ml-2" onClick={session.logout}>Sign out</button>
+          </div>
+        ) : (
         <div className="glass p-3 mt-2 text-[13px]">
           <div className="font-semibold">{demoOrg.name}</div>
           <div className="faint">{demoOrg.user} · {demoOrg.role}</div>
         </div>
+        )
       )}
     </nav>
   );

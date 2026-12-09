@@ -16,7 +16,7 @@ const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway PostgreSQL database to run the e2e tests.");
 
 const config: Config = {
-  databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12,
+  databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: ["https://app.sampmail.example"],
   mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
 };
 const dns = new FakeDns();
@@ -51,6 +51,12 @@ test("health check reaches the database", async () => {
   const r = await fetch(base.replace("/v1", "") + "/health");
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { ok: true, service: "sampmail-core-api" });
+});
+
+test("CORS allows only the configured web app origin", async () => {
+  const pre = (origin: string) => fetch(base + "/me", { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
+  assert.equal((await pre("https://app.sampmail.example")).headers.get("access-control-allow-origin"), "https://app.sampmail.example");
+  assert.equal((await pre("https://evil.example")).headers.get("access-control-allow-origin"), null);
 });
 
 test("registration validates input and refuses duplicates", async () => {
