@@ -48,8 +48,7 @@ export class OrgsService {
     const myRole = await this.access.require(user, orgId, CAN.manageMembers);
     if (input.role === "owner" && myRole !== "owner") throw new ForbiddenException({ error: "forbidden", message: "Only an owner can add another owner." });
     const target = await this.db.one("SELECT id, email FROM users WHERE email = $1 AND disabled_at IS NULL", [input.email]);
-    // Email invitations for people without an account need SampMail's own mail transport; until then they must register first.
-    if (!target) throw new NotFoundException({ error: "no_account", message: "No SampMail account uses this email yet. Ask them to register, then add them." });
+    if (!target) throw new NotFoundException({ error: "no_account", message: "No SampMail account uses this email yet. Send them an invitation instead." });
     const r = await this.db.one("INSERT INTO memberships (org_id, user_id, role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING user_id", [orgId, target.id, input.role]);
     if (!r) throw new ConflictException({ error: "already_member", message: "This person is already a member." });
     await this.audit.record({ orgId, actorId: user.id, action: "member.added", target: target.email, detail: { role: input.role }, ip });
@@ -70,7 +69,8 @@ export class OrgsService {
   }
 
   async removeMember(user: AuthUser, orgId: string, userId: string, ip: string | null) {
-    const myRole = await this.access.require(user, orgId, CAN.manageMembers);
+    // Anyone can leave an organisation; removing someone else needs an owner or admin.
+    const myRole = await this.access.require(user, orgId, userId === user.id ? CAN.view : CAN.manageMembers);
     return this.db.tx(async (c) => {
       const cur = (await c.query("SELECT m.role, u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND m.user_id = $2 FOR UPDATE", [orgId, userId])).rows[0];
       if (!cur) throw new NotFoundException({ error: "not_found", message: "This person isn't a member." });

@@ -76,7 +76,7 @@ export class IdentityService {
   }
 
   /** Checks a TOTP code and records the step so the same code can't be used twice. */
-  private async checkCode(userId: string, code: string): Promise<boolean> {
+  async checkCode(userId: string, code: string): Promise<boolean> {
     return this.db.tx(async (c) => {
       const u = (await c.query("SELECT totp_secret_enc, totp_last_step FROM users WHERE id = $1 FOR UPDATE", [userId])).rows[0];
       if (!u?.totp_secret_enc) return false;

@@ -50,6 +50,13 @@ With live mode on, **Transactional Emails** in the web app manages modules for r
 - The log never returns message bodies, and digits in OTP-template subjects are masked, so one-time codes aren't visible to people reading logs.
 - Browser test: `apps/cloud-web/e2e/live-modules.mjs`.
 
+## Password reset and invitations
+SampMail's own emails go through an ordinary module, so they're DKIM-signed, retried and logged like everything else. Create an organisation and module for them (for example `sampmail-ops/system`, sending from `no-reply@` a verified domain), then set `SYSTEM_MAIL_MODULE` and `WEB_APP_URL`.
+- `POST /v1/auth/password-reset {email}` always answers the same way, whether or not the account exists; at most 3 emails per account per hour. Links work once, for 30 minutes. Accounts with MFA must also enter a code (5 wrong codes end the link). A reset signs out every device and emails a notice.
+- `POST /v1/orgs/:org/invitations {email, role}` (owners and admins; only owners invite owners). Links work once, for 7 days, only for that email. Inviting again replaces the earlier link. Without email set up, the inviter gets the link to pass on. `GET`/`DELETE` list and withdraw.
+- `POST /v1/invitations/lookup {token}` (public) and `POST /v1/invitations/accept {token}` (signed in as the invited email). Tokens travel in request bodies and in the link's `#fragment`, never in a URL path or query, so they stay out of server logs.
+- Members can leave an organisation themselves (the last owner can't).
+
 ## Bounces, complaints and webhooks
 - With `BOUNCE_DOMAIN` set, each message's return address is `bounces+<message-id>@BOUNCE_DOMAIN`, so a bounce identifies exactly one message.
 - The relay posts bounce reports (DSN) and spam complaints (ARF feedback loops) to `/v1/relay/inbound`. "No such mailbox" bounces and complaints add the address to the suppression list; spam-policy rejections (5.7.x) don't, because the address is fine.
@@ -83,7 +90,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, password reset and email invitations, mailboxes, web screens for the module mailer, Redis-backed sign-in throttling for multi-node deployments.
+Passkeys, SSO, mailboxes (IMAP/webmail), Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.
