@@ -32,12 +32,15 @@ function checkToken(secret: Buffer, token: string): string | null {
 }
 
 /** The email one contact gets. A campaign without its own unsubscribe link gets a footer with one. */
-export function personalise(c: { subject: string; html: string; text_body: string; list_name: string; org_name: string }, p: { email: string; name: string }, unsubscribeUrl: string) {
-  const vars = { name: p.name, first_name: p.name.split(/\s+/)[0] ?? "", email: p.email, unsubscribe_url: unsubscribeUrl };
-  const own = variablesIn(c.html).includes("unsubscribe_url");
+export function personalise(c: { subject: string; html: string; text_body: string; list_name?: string | null; org_name: string }, p: { email: string; name: string }, unsubscribeUrl: string | null,
+  opts: { vars?: Record<string, string>; reason?: string } = {}) {
+  const vars = { ...opts.vars, name: p.name, first_name: p.name.split(/\s+/)[0] ?? "", email: p.email, unsubscribe_url: unsubscribeUrl ?? "" };
+  const reason = opts.reason ?? `you're on ${c.org_name}'s “${c.list_name ?? ""}” list`;
+  // No unsubscribe link (staff notifications): no footer either.
+  const own = !unsubscribeUrl || variablesIn(c.html).includes("unsubscribe_url");
   const html = fill(c.html, vars, true) + (own ? "" :
-    `<p style="font-size:12px;line-height:1.5;color:#6b7280;margin-top:32px">You're getting this because you're on ${esc(c.org_name)}'s “${esc(c.list_name)}” list. <a href="${esc(unsubscribeUrl)}" style="color:#6b7280">Unsubscribe</a></p>`);
-  const text = fill(c.text_body, vars, false) + (variablesIn(c.text_body).includes("unsubscribe_url") ? "" : `\n\n--\nYou're getting this because you're on ${c.org_name}'s "${c.list_name}" list. Unsubscribe: ${unsubscribeUrl}`);
+    `<p style="font-size:12px;line-height:1.5;color:#6b7280;margin-top:32px">You're getting this because ${esc(reason)}. <a href="${esc(unsubscribeUrl!)}" style="color:#6b7280">Unsubscribe</a></p>`);
+  const text = fill(c.text_body, vars, false) + (!unsubscribeUrl || variablesIn(c.text_body).includes("unsubscribe_url") ? "" : `\n\n--\nYou're getting this because ${reason.replace(/[“”]/g, '"')}. Unsubscribe: ${unsubscribeUrl}`);
   return { subject: cleanSubject(fill(c.subject, vars, false)), html, text };
 }
 
@@ -297,18 +300,27 @@ export class UnsubscribeController {
     const id = checkToken(this.config.secretKey, token);
     if (!id) return null;
     return this.db.one(
-      `SELECT x.id, x.org_id, x.to_email, x.contact_id, k.list_id, l.name AS list_name, o.name AS org_name, m.status AS member_status
-         FROM messages x JOIN campaigns k ON k.id = x.campaign_id JOIN organisations o ON o.id = x.org_id
-         LEFT JOIN contact_lists l ON l.id = k.list_id LEFT JOIN list_members m ON m.list_id = k.list_id AND m.contact_id = x.contact_id
-        WHERE x.id = $1`, [id]);
+      `SELECT x.id, x.org_id, x.to_email, x.contact_id, x.automation_id, a.name AS automation_name, a.trigger_type, l.id AS list_id, l.name AS list_name, o.name AS org_name, m.status AS member_status,
+              (SELECT 1 FROM automation_optouts ao WHERE ao.automation_id = a.id AND ao.email = x.to_email) AS opted_out
+         FROM messages x JOIN organisations o ON o.id = x.org_id
+         LEFT JOIN campaigns k ON k.id = x.campaign_id LEFT JOIN automations a ON a.id = x.automation_id
+         LEFT JOIN contact_lists l ON l.id = COALESCE(k.list_id, a.list_id) LEFT JOIN list_members m ON m.list_id = l.id AND m.contact_id = x.contact_id
+        WHERE x.id = $1 AND (x.campaign_id IS NOT NULL OR x.automation_id IS NOT NULL) AND x.unsubscribe_url IS NOT NULL`, [id]);
+  }
+
+  /** What the person is unsubscribing from, in words. */
+  private what(m: { list_name: string | null; org_name: string; trigger_type: string | null; automation_name: string | null }) {
+    if (m.list_name) return `${esc(m.org_name)}'s “${esc(m.list_name)}” list`;
+    if (m.trigger_type === "event") return `these emails (“${esc(m.automation_name ?? "")}”) from ${esc(m.org_name)}`;
+    return `emails from ${esc(m.org_name)}`;
   }
 
   @Public() @Get(":token")
   async ask(@Param("token") token: string, @Res() res: Response) {
     const m = await this.find(token);
     if (!m) return this.page(res, 404, "Link not recognised", "<p>This unsubscribe link isn't valid. If you copied it, check it's complete.</p>");
-    const what = m.list_name ? `${esc(m.org_name)}'s “${esc(m.list_name)}” list` : `emails from ${esc(m.org_name)}`;
-    if (m.member_status === "unsubscribed") return this.page(res, 200, "You're already unsubscribed", `<p>${esc(m.to_email)} won't get emails from ${what} any more.</p>`);
+    const what = this.what(m);
+    if (m.member_status === "unsubscribed" || m.opted_out) return this.page(res, 200, "You're already unsubscribed", `<p>${esc(m.to_email)} won't get emails from ${what} any more.</p>`);
     return this.page(res, 200, "Unsubscribe?", `<p>Stop sending ${what} to <b>${esc(m.to_email)}</b>?</p><form method="post"><button type="submit">Unsubscribe</button></form>`);
   }
 
@@ -317,13 +329,23 @@ export class UnsubscribeController {
     const m = await this.find(token);
     if (!m) return this.page(res, 404, "Link not recognised", "<p>This unsubscribe link isn't valid. If you copied it, check it's complete.</p>");
     await this.db.tx(async (c) => {
-      // The list was deleted: stop all campaign mail to the address instead.
-      const changed = m.list_id && m.contact_id
-        ? (await c.query("UPDATE list_members SET status = 'unsubscribed', unsubscribed_at = now() WHERE list_id = $1 AND contact_id = $2 AND status = 'subscribed' RETURNING 1", [m.list_id, m.contact_id])).rowCount
-        : (await c.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1,$2,'unsubscribe') ON CONFLICT DO NOTHING RETURNING 1", [m.org_id, m.to_email])).rowCount;
+      let changed: number | null;
+      if (m.list_id && m.contact_id) {
+        changed = (await c.query("UPDATE list_members SET status = 'unsubscribed', unsubscribed_at = now() WHERE list_id = $1 AND contact_id = $2 AND status = 'subscribed' RETURNING 1", [m.list_id, m.contact_id])).rowCount;
+      } else if (m.automation_id && m.trigger_type === "event") {
+        // Event automations (an app's lifecycle emails): stop this automation for the person, nothing else.
+        changed = (await c.query("INSERT INTO automation_optouts (automation_id, email) VALUES ($1,$2) ON CONFLICT DO NOTHING RETURNING 1", [m.automation_id, m.to_email])).rowCount;
+      } else {
+        // The list was deleted: stop all campaign mail to the address instead.
+        changed = (await c.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1,$2,'unsubscribe') ON CONFLICT DO NOTHING RETURNING 1", [m.org_id, m.to_email])).rowCount;
+      }
+      if (m.automation_id) {
+        const runs = (await c.query("UPDATE automation_runs SET status = 'stopped', stop_reason = 'Unsubscribed.', updated_at = now() WHERE automation_id = $1 AND email = $2 AND status = 'active' RETURNING id", [m.automation_id, m.to_email])).rows;
+        for (const r of runs) await c.query("INSERT INTO automation_events (run_id, type, detail) VALUES ($1,'stopped','Unsubscribed through the link in an email.')", [r.id]);
+      }
       if (changed) await c.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,'unsubscribed',$2)", [m.id, m.list_name ? `Unsubscribed from “${m.list_name}”.` : "Unsubscribed."]);
     });
-    const what = m.list_name ? `${esc(m.org_name)}'s “${esc(m.list_name)}” list` : `emails from ${esc(m.org_name)}`;
+    const what = this.what(m);
     return this.page(res, 200, "You're unsubscribed", `<p>${esc(m.to_email)} won't get emails from ${what} any more.</p>`);
   }
 }

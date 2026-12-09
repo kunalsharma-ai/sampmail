@@ -14,7 +14,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   const big = Math.ceil(((config.webmail?.maxAttachmentBytes ?? 7 * 1048576) * 4) / 3) + 2_000_000;
   if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts"], json({ limit: big }));
   // Contact imports and campaign content are bigger than ordinary requests.
-  app.use(/^\/v1\/orgs\/[^/]+\/(lists\/[^/]+\/import|campaigns(\/[^/]+)?)$/, json({ limit: "6mb" }));
+  app.use(/^\/v1\/orgs\/[^/]+\/(lists\/[^/]+\/import|campaigns(\/[^/]+)?|automations(\/[^/]+)?)$/, json({ limit: "6mb" }));
   // One-click unsubscribe (RFC 8058) posts a form body.
   app.use("/v1/unsubscribe", urlencoded({ extended: false, limit: "10kb" }));
   app.useBodyParser("json", { limit: "100kb" });

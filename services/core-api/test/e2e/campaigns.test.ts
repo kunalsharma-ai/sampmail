@@ -133,7 +133,7 @@ test("sending: within the sender's limits, personalised, with one-click unsubscr
   const rawHead = toAnita.raw.toString().split(/\r\n\r\n/)[0].replace(/\r\n[ \t]+/g, " ");
   const lu = /^List-Unsubscribe: (.*)$/mi.exec(rawHead)?.[1].trim() ?? ""; const lup = /^List-Unsubscribe-Post: (.*)$/mi.exec(rawHead)?.[1].trim() ?? "";
   assert.match(lu, /^<?http:\/\/127\.0\.0\.1:1\/v1\/unsubscribe\/[0-9a-f-]{36}\.[\w-]{22}>?$/); assert.equal(lup, "List-Unsubscribe=One-Click");
-  assert.match(String(m.html), /Frequent Research's “Panel members” list/); assert.match(m.text ?? "", /Unsubscribe: http/);
+  assert.match(String(m.html), /Frequent Research(&#39;|')s “Panel members” list/); assert.match(m.text ?? "", /Unsubscribe: http/);
   S.unsubPath = lu.replace(/^<?http:\/\/127\.0\.0\.1:1/, "").replace(/>$/, "");
 });
 

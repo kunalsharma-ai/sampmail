@@ -95,3 +95,9 @@ Date: 2026-12-09
 - Results per campaign: emails made, waiting, accepted by relay, bounced, marked as spam, unsubscribed, not sent. No open or click tracking.
 - Tests: 29 unit, 63 e2e (6 new campaign tests, including the limit-paced send, the unsubscribe link and cancelling mid-send). Browser test `live-campaigns.mjs` passed: CSV import, test send, send to 4 people, all 4 accepted by the SMTP server with DKIM and one-click unsubscribe headers, unsubscribed through the link, list updated.
 - Not yet: segments and custom fields, rich editor (template studio), A/B subject tests, a postal address footer setting, open/click tracking (deliberately off for now).
+
+## Part 13 — automation (same day)
+- Automations start when someone joins a list or when an app posts an event to `/v1/events` with its module API key. Steps: emails to the person or to the team, waits, and checks (still subscribed, or a data field value). Once per person by default, history per person, stop by hand, pause to edit.
+- Unsubscribe links in automation emails stop the person: off the list for list automations, or out of that automation only for app events. Shares sender limits and skips suppressed addresses; waits when out of room.
+- Web app: live Automation screen (builder with reorderable steps, switch on/pause, people and their step-by-step history, start-from-your-app example, start for one person).
+- Tests: 29 unit, 68 e2e (5 new automation tests). Browser test `live-automation.mjs` passed: welcome + team emails on list join, event automation started by the API key and by hand, data placeholders and the country check, all emails received by the SMTP server.
