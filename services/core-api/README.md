@@ -44,6 +44,12 @@ curl -X POST $API/v1/send -H "Authorization: Bearer smk_…" -H "content-type: a
 - The delivery worker hands mail to the SMTP relay, DKIM-signed with the domain's key. `accepted` means the relay took it; temporary errors retry at 1, 5, 15, 30, 60, 120, 240 and 480 minutes; "user unknown" rejections fail and suppress the address.
 - Keys can be limited to IP ranges; only a hash is stored.
 
+## Managing modules from the web app
+With live mode on, **Transactional Emails** in the web app manages modules for real: create modules, issue and revoke API keys (shown once), edit templates with a sandboxed preview, set the webhook (secret shown once) and see its deliveries, search the message log by recipient and status with each message's event timeline, send a real test email, pause and resume, and edit the suppression list.
+- API additions: `GET /orgs/:org/modules/:id/messages?status=&q=&before=`, `GET /orgs/:org/modules/:id/messages/:messageId`, `POST /orgs/:org/modules/:id/test-send` (owner, admin or developer; audited; same limits, suppression and pause as `/v1/send`).
+- The log never returns message bodies, and digits in OTP-template subjects are masked, so one-time codes aren't visible to people reading logs.
+- Browser test: `apps/cloud-web/e2e/live-modules.mjs`.
+
 ## Bounces, complaints and webhooks
 - With `BOUNCE_DOMAIN` set, each message's return address is `bounces+<message-id>@BOUNCE_DOMAIN`, so a bounce identifies exactly one message.
 - The relay posts bounce reports (DSN) and spam complaints (ARF feedback loops) to `/v1/relay/inbound`. "No such mailbox" bounces and complaints add the address to the suppression list; spam-policy rejections (5.7.x) don't, because the address is fine.

@@ -6,6 +6,8 @@ import { atLeast, useStore } from "@/lib/store";
 import { demoAgents, demoEvents, demoHourly, eventTone, type MailAgent } from "@/lib/demo-transactional";
 import { demoDomains } from "@/lib/demo-data";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveModules } from "./LiveModules";
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
@@ -217,7 +219,7 @@ From:      ${sender}`,
   );
 }
 
-export function Transactional() {
+function DemoTransactional() {
   const { prefs } = useStore();
   const pro = atLeast(prefs.mode, "professional");
   const expert = atLeast(prefs.mode, "expert");
@@ -307,4 +309,8 @@ export function Transactional() {
       {wizard && <AgentWizard onClose={() => setWizard(false)} onCreate={(a) => setAgents((x) => [a, ...x])} />}
     </div>
   );
+}
+
+export function Transactional() {
+  return LIVE ? <LiveModules /> : <DemoTransactional />;
 }

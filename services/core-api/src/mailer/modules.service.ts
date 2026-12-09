@@ -6,7 +6,7 @@ import { newToken, sha256 } from "../crypto/tokens.js";
 import type { AuthUser } from "../common/auth.js";
 import { render, variablesIn } from "./render.js";
 
-const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limit, m.daily_limit, m.paused_at, m.created_at";
+const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limit, m.daily_limit, m.paused_at, m.created_at, m.webhook_url";
 
 @Injectable()
 export class ModulesService {
@@ -29,7 +29,7 @@ export class ModulesService {
     const m = await this.db.one(
       `INSERT INTO mail_modules (org_id, slug, name, from_email, from_name, domain_id, hourly_limit, daily_limit)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (org_id, slug) DO NOTHING
-       RETURNING id, slug, name, from_email, from_name, hourly_limit, daily_limit, paused_at, created_at`,
+       RETURNING id, slug, name, from_email, from_name, hourly_limit, daily_limit, paused_at, created_at, webhook_url`,
       [orgId, b.slug, b.name, b.fromEmail, b.fromName, d.id, b.hourlyLimit, b.dailyLimit]);
     if (!m) throw new ConflictException({ error: "slug_taken", message: `A module called “${b.slug}” already exists.` });
     await this.audit.record({ orgId, actorId: user.id, action: "module.created", target: b.slug, detail: { from: b.fromEmail, hourlyLimit: b.hourlyLimit, dailyLimit: b.dailyLimit }, ip });
@@ -53,7 +53,7 @@ export class ModulesService {
     const u = await this.db.one(
       `UPDATE mail_modules SET hourly_limit = $2, daily_limit = $3, from_name = COALESCE($4, from_name),
          paused_at = CASE WHEN $5::boolean IS NULL THEN paused_at WHEN $5 THEN COALESCE(paused_at, now()) ELSE NULL END
-       WHERE id = $1 RETURNING id, slug, name, from_email, from_name, hourly_limit, daily_limit, paused_at, created_at`,
+       WHERE id = $1 RETURNING id, slug, name, from_email, from_name, hourly_limit, daily_limit, paused_at, created_at, webhook_url`,
       [moduleId, hourly, daily, b.fromName ?? null, b.paused ?? null]);
     const action = b.paused === true ? "module.paused" : b.paused === false ? "module.resumed" : "module.updated";
     await this.audit.record({ orgId, actorId: user.id, action, target: m.slug, detail: b, ip });
@@ -108,10 +108,29 @@ export class ModulesService {
     return { ...render(t, vars), missing: (t.variables as string[]).filter((v) => !(v in vars)) };
   }
 
-  async messages(user: AuthUser, orgId: string, moduleId: string) {
+  /** Newest first, 100 at a time. Filter by status and/or recipient; page with `before` (created_at of the last row). */
+  async messages(user: AuthUser, orgId: string, moduleId: string, f: { status?: string; q?: string; before?: string } = {}) {
     await this.module(user, orgId, moduleId);
+    const where = ["x.module_id = $1"], args: unknown[] = [moduleId];
+    if (f.status) { args.push(f.status); where.push(`x.status = $${args.length}`); }
+    if (f.q) { args.push(`%${f.q.replace(/[\\%_]/g, (c) => "\\" + c)}%`); where.push(`x.to_email ILIKE $${args.length}`); }
+    if (f.before) { args.push(f.before); where.push(`x.created_at < $${args.length}`); }
     return (await this.db.query(
-      "SELECT id, template_slug, to_email, subject, status, attempts, relay_response, created_at FROM messages WHERE module_id = $1 ORDER BY created_at DESC LIMIT 100", [moduleId])).rows;
+      `SELECT x.id, x.template_slug, x.to_email, CASE WHEN t.kind = 'otp' THEN regexp_replace(x.subject, '[0-9]{4,}', '••••••', 'g') ELSE x.subject END AS subject, x.status, x.attempts, x.relay_response, x.created_at
+         FROM messages x LEFT JOIN mail_templates t ON t.module_id = x.module_id AND t.slug = x.template_slug
+        WHERE ${where.join(" AND ")} ORDER BY x.created_at DESC LIMIT 100`, args)).rows;
+  }
+
+  /** One message with its event timeline. The body isn't returned and codes in OTP subjects are masked: people reading logs shouldn't see one-time codes. */
+  async message(user: AuthUser, orgId: string, moduleId: string, messageId: string) {
+    await this.module(user, orgId, moduleId);
+    const m = await this.db.one(
+      `SELECT x.id, x.template_slug, x.to_email, CASE WHEN t.kind = 'otp' THEN regexp_replace(x.subject, '[0-9]{4,}', '••••••', 'g') ELSE x.subject END AS subject, x.status, x.attempts, x.relay_response, x.expires_at, x.next_attempt_at, x.created_at
+         FROM messages x LEFT JOIN mail_templates t ON t.module_id = x.module_id AND t.slug = x.template_slug
+        WHERE x.id = $1 AND x.module_id = $2`, [messageId, moduleId]);
+    if (!m) throw new NotFoundException({ error: "not_found", message: "Message not found for this module." });
+    const events = (await this.db.query("SELECT type, detail, at FROM message_events WHERE message_id = $1 ORDER BY id", [messageId])).rows;
+    return { ...m, events };
   }
 
   async suppressions(user: AuthUser, orgId: string) {

@@ -22,7 +22,7 @@ export class ApiError extends Error {
   field(name: string) { return this.fields.find((f) => f.field === name)?.problem; }
 }
 
-export async function api<T = any>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
+export async function api<T = any>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   const token = tokenStore.get();
   let res: Response;
   try {
@@ -49,3 +49,11 @@ export interface DnsCheck { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx"; s
 export interface DnsRecord { purpose: DnsCheck["id"]; type: "TXT" | "MX"; host: string; value: string; priority?: number }
 export interface Domain { id: string; name: string; verified: boolean; verifiedAt: string | null; createdAt: string; records: DnsRecord[]; lastCheck: DnsCheck[] | null; lastCheckedAt: string | null }
 export interface Session { id: string; state: string; user_agent: string | null; ip: string | null; created_at: string; last_seen_at: string; current: boolean }
+export interface MailModule { id: string; slug: string; name: string; from_email: string; from_name: string; hourly_limit: number; daily_limit: number; paused_at: string | null; created_at: string; webhook_url: string | null; sent_24h?: number; waiting?: number }
+export interface ApiKey { id: string; name: string; last4: string; allowed_ips: string[]; created_at: string; last_used_at: string | null; revoked_at: string | null }
+export interface MailTemplate { slug: string; kind: "transactional" | "otp"; subject: string; html: string; text: string; variables: string[]; updated_at: string }
+export type MessageStatus = "queued" | "sending" | "deferred" | "accepted" | "failed" | "expired" | "suppressed" | "bounced" | "complained";
+export interface MessageRow { id: string; template_slug: string; to_email: string; subject: string; status: MessageStatus; attempts: number; relay_response: string | null; created_at: string }
+export interface MessageDetail extends MessageRow { expires_at: string | null; next_attempt_at: string | null; events: { type: string; detail: string | null; at: string }[] }
+export interface WebhookDelivery { id: string; event: string; message_id: string; status: string; attempts: number; last_response: string | null; created_at: string }
+export interface Suppression { email: string; reason: string; created_at: string }

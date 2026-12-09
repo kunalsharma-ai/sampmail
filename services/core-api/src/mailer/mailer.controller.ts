@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { z } from "zod";
 import { Zod } from "../common/zod.js";
@@ -8,6 +8,7 @@ import { SendService } from "./send.service.js";
 import { WebhookService } from "./webhooks.js";
 import { AuditService } from "../audit/audit.service.js";
 import { CAN } from "../orgs/access.service.js";
+import { randomUUID } from "node:crypto";
 
 const uuid = new ParseUUIDPipe();
 const slug = (max: number) => z.string().trim().toLowerCase().regex(new RegExp(`^[a-z0-9][a-z0-9-]{1,${max}}$`), "Use lowercase letters, numbers and dashes.");
@@ -28,11 +29,28 @@ const SendBody = z.object({
   expires_in: z.number().int().min(30).max(86_400).optional(),
 }).refine((b) => !!b.template !== !!b.content, { message: "Send either a template name or content (subject and html), not both.", path: ["template"] });
 const SuppressBody = z.object({ email });
+const STATUSES = ["queued", "sending", "deferred", "accepted", "failed", "expired", "suppressed", "bounced", "complained"] as const;
+const MessageQuery = z.object({
+  status: z.enum(STATUSES).optional(),
+  q: z.string().trim().max(254).optional().transform((v) => v || undefined),
+  before: z.iso.datetime({ offset: true }).optional(),
+});
+const TestSendBody = z.object({ to: email, template: slug(60).optional(), content: Content.optional(), vars: Vars })
+  .refine((b) => !!b.template !== !!b.content, { message: "Send either a template name or content (subject and html), not both.", path: ["template"] });
 const WebhookBody = z.object({ url: z.string().trim().max(2000) });
 
 @Controller("orgs/:orgId")
 export class ModulesController {
-  constructor(private mods: ModulesService, private hooks: WebhookService, private audit: AuditService) {}
+  constructor(private mods: ModulesService, private hooks: WebhookService, private audit: AuditService, private sender: SendService) {}
+
+  /** Send one real message from the web app, through the same checks as the API (limits, suppression, pause). */
+  @Post("modules/:id/test-send") @HttpCode(202)
+  async testSend(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Body(new Zod(TestSendBody)) b: z.infer<typeof TestSendBody>, @Req() r: Request) {
+    const m = await this.mods.module(u, o, id, CAN.manageDomains);
+    const res = await this.sender.send({ keyId: "", orgId: o, moduleId: id, moduleSlug: m.slug }, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: `test-${randomUUID()}` });
+    await this.audit.record({ orgId: o, actorId: u.id, action: "module.test_sent", target: m.slug, detail: { to: b.to, template: b.template ?? "(content)", message: res.id }, ip: clientIp(r) });
+    return res;
+  }
 
   @Put("modules/:id/webhook")
   async setWebhook(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Body(new Zod(WebhookBody)) b: z.infer<typeof WebhookBody>, @Req() r: Request) {
@@ -71,7 +89,8 @@ export class ModulesController {
   @Post("modules/:id/templates/:slug/preview") @HttpCode(200) preview(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Param("slug") s: string, @Body(new Zod(PreviewBody)) b: z.infer<typeof PreviewBody>) {
     return this.mods.preview(u, o, id, s, b.vars);
   }
-  @Get("modules/:id/messages") messages(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string) { return this.mods.messages(u, o, id); }
+  @Get("modules/:id/messages") messages(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Query(new Zod(MessageQuery)) q: z.infer<typeof MessageQuery>) { return this.mods.messages(u, o, id, q); }
+  @Get("modules/:id/messages/:messageId") message(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Param("messageId", uuid) mid: string) { return this.mods.message(u, o, id, mid); }
 
   @Get("suppressions") suppressions(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string) { return this.mods.suppressions(u, o); }
   @Post("suppressions") suppress(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Body(new Zod(SuppressBody)) b: z.infer<typeof SuppressBody>, @Req() r: Request) { return this.mods.suppress(u, o, b.email, clientIp(r)); }
