@@ -162,3 +162,8 @@ Date: 2026-12-09
 - Also fixed: someone signed in with a passkey could not set up an authenticator app ("MFA already on").
 - Tests: 121 e2e (5 new, against a test OpenID provider: setup rules, joining, invitations, Entra-style claims, other domains, tampered tokens, replays, enforcement); browser test `live-sso.mjs` passed.
 - Not yet: SAML (some older providers only speak SAML), and SCIM user provisioning. SSO isn't tied to a plan yet; that's a pricing decision.
+
+## Part 23 — Running on several servers (same day)
+- Sign-in limits are shared through Redis (`REDIS_URL`) across API servers: wrong passwords per account and per network, wrong mailbox passwords, guessed API keys, and floods of sign-ups, reset requests and SSO/passkey starts. If Redis is down, each server limits on its own and sign-in keeps working; `/health` shows it.
+- Background work stays in PostgreSQL queues claimed with `SKIP LOCKED` rather than BullMQ: jobs are saved in the same transaction as the email or event they belong to, so there's one source of truth and nothing is lost between two stores. A two-server test raced both delivery workers over 60 emails: each went out exactly once.
+- Tests: 126 e2e (5 new, two API servers on one database and Redis); CI now runs Redis too.

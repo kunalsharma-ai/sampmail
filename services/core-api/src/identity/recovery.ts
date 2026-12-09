@@ -8,6 +8,7 @@ import { clientIp, Public } from "../common/auth.js";
 import { hashPassword, passwordProblem } from "../crypto/password.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
 import { layout, SystemMail } from "../system/system-mail.js";
+import { Throttle } from "../common/throttle.js";
 import { IdentityService } from "./identity.service.js";
 
 const RESET_MINUTES = 30;
@@ -18,13 +19,14 @@ const BAD_LINK = { error: "invalid_token", message: "This reset link has expired
 
 @Injectable()
 export class RecoveryService {
-  constructor(private db: Db, private audit: AuditService, private mail: SystemMail, private ids: IdentityService) {}
+  constructor(private db: Db, private audit: AuditService, private mail: SystemMail, private ids: IdentityService, private throttle: Throttle) {}
 
   /** Always gives the same answer, so it can't be used to find out which emails have accounts. */
   async request(email: string, ip: string | null) {
     if (!this.mail.configured) {
       throw new HttpException({ error: "email_unavailable", message: "Password reset by email isn't set up on this server yet. Ask your SampMail administrator for help." }, HttpStatus.SERVICE_UNAVAILABLE);
     }
+    if (ip) await this.throttle.limit(`reset-ip:${ip}`, 20, 60 * 60_000);
     const u = await this.db.one("SELECT id, email, name FROM users WHERE email = $1 AND disabled_at IS NULL", [email]);
     if (!u) return SAME_ANSWER;
     const recent = await this.db.one("SELECT count(*)::int AS n FROM password_resets WHERE user_id = $1 AND created_at > now() - interval '1 hour'", [u.id]);

@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Db } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -8,19 +8,18 @@ import { newTotpSecret, otpauthUri, verifyTotp } from "../crypto/totp.js";
 import { open, seal } from "../crypto/secretbox.js";
 import type { AuthUser } from "../common/auth.js";
 import { ssoBlocks } from "./sso-policy.js";
+import { Throttle } from "../common/throttle.js";
 
 export interface Ctx { ip: string | null; userAgent: string | null }
 
 const MFA_PENDING_MINUTES = 5;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 15 * 60_000;
+const MAX_FAILURES_PER_IP = 100;
 
 @Injectable()
 export class IdentityService {
-  /** Failed sign-ins per email in the current window. Per-process; moves to Redis when the API runs on several nodes. */
-  private failures = new Map<string, { count: number; since: number }>();
-
-  constructor(private db: Db, private audit: AuditService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private audit: AuditService, @Inject(CONFIG) private config: Config, private throttle: Throttle) {}
 
   async createSession(userId: string, state: "active" | "mfa_pending", ctx: Ctx, method: "password" | "passkey" | "sso" = "password") {
     const token = newToken("sms");
@@ -33,6 +32,7 @@ export class IdentityService {
   }
 
   async register(input: { email: string; name: string; password: string }, ctx: Ctx) {
+    if (ctx.ip) await this.throttle.limit(`register-ip:${ctx.ip}`, 30, 60 * 60_000, "Too many new accounts from your network. Try again in an hour.");
     const passwordHash = await hashPassword(input.password);
     const user = await this.db.one(
       "INSERT INTO users (email, name, password_hash) VALUES ($1,$2,$3) ON CONFLICT (email) DO NOTHING RETURNING id, email, name",
@@ -43,24 +43,17 @@ export class IdentityService {
     return { user, token: await this.createSession(user.id, "active", ctx) };
   }
 
-  private throttle(email: string) {
-    const f = this.failures.get(email);
-    if (f && Date.now() - f.since < FAILURE_WINDOW_MS && f.count >= MAX_FAILURES) {
-      throw new HttpException({ error: "too_many_attempts", message: "Too many wrong attempts. Wait 15 minutes or reset your password." }, HttpStatus.TOO_MANY_REQUESTS);
-    }
-  }
-
   private async fail(email: string, ctx: Ctx, userId?: string) {
-    const f = this.failures.get(email);
-    const fresh = !f || Date.now() - f.since >= FAILURE_WINDOW_MS;
-    const next = fresh ? { count: 1, since: Date.now() } : { count: f.count + 1, since: f.since };
-    this.failures.set(email, next);
-    if (next.count === MAX_FAILURES) await this.audit.record({ actorId: userId ?? null, action: "auth.locked_out", target: email, detail: { failures: next.count }, ip: ctx.ip });
+    const n = await this.throttle.hit(`login:${email}`, FAILURE_WINDOW_MS);
+    if (ctx.ip) await this.throttle.hit(`login-ip:${ctx.ip}`, FAILURE_WINDOW_MS);
+    if (n === MAX_FAILURES) await this.audit.record({ actorId: userId ?? null, action: "auth.locked_out", target: email, detail: { failures: n }, ip: ctx.ip });
   }
 
   async login(input: { email: string; password: string }, ctx: Ctx) {
     const email = input.email.toLowerCase();
-    this.throttle(email);
+    await this.throttle.check(`login:${email}`, MAX_FAILURES, "Too many wrong attempts. Wait 15 minutes or reset your password.");
+    // One network trying many accounts.
+    if (ctx.ip) await this.throttle.check(`login-ip:${ctx.ip}`, MAX_FAILURES_PER_IP, "Too many wrong sign-ins from your network. Wait 15 minutes and try again.");
     const u = await this.db.one("SELECT id, email, name, password_hash, totp_enabled FROM users WHERE email = $1 AND disabled_at IS NULL", [email]);
     // Hash even when the account doesn't exist, so timing doesn't reveal which emails are registered.
     const ok = u ? await verifyPassword(input.password, u.password_hash) : (await hashPassword(input.password), false);
@@ -68,7 +61,7 @@ export class IdentityService {
       await this.fail(email, ctx, u?.id);
       throw new UnauthorizedException({ error: "bad_credentials", message: "Email or password is wrong." });
     }
-    this.failures.delete(email);
+    await this.throttle.clear(`login:${email}`);
     await this.requireNoSso(u.id, u.email);
     if (u.totp_enabled) {
       return { mfaRequired: true, token: await this.createSession(u.id, "mfa_pending", ctx) };

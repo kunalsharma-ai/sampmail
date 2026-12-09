@@ -11,6 +11,7 @@ import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
+import { Throttle } from "../common/throttle.js";
 import { CONFIG, type Config } from "../config.js";
 import { Zod } from "../common/zod.js";
 import { clientIp, Public } from "../common/auth.js";
@@ -34,8 +35,7 @@ const addrList = (a: AddressObject | AddressObject[] | undefined) =>
 
 @Injectable()
 export class WebmailService {
-  private failures = new Map<string, { count: number; since: number }>();
-  constructor(private db: Db, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private throttle: Throttle) {}
 
   private get cfg() {
     if (!this.config.webmail) throw new ServiceUnavailableException({ error: "webmail_unavailable", message: "Webmail isn't set up on this server yet. Use a mail app for now." });
@@ -67,25 +67,21 @@ export class WebmailService {
 
   async login(address: string, password: string, ip: string | null, userAgent: string | null) {
     this.cfg;
-    const f = this.failures.get(address);
-    if (f && Date.now() - f.since < FAILURE_WINDOW_MS && f.count >= MAX_FAILURES) {
-      throw new HttpException({ error: "too_many_attempts", message: "Too many wrong attempts. Wait 15 minutes, or ask your administrator for a new mailbox password." }, HttpStatus.TOO_MANY_REQUESTS);
-    }
-    const fail = () => {
-      const fresh = !f || Date.now() - f.since >= FAILURE_WINDOW_MS;
-      this.failures.set(address, fresh ? { count: 1, since: Date.now() } : { count: f!.count + 1, since: f!.since });
+    await this.throttle.check(`webmail:${address}`, MAX_FAILURES, "Too many wrong attempts. Wait 15 minutes, or ask your administrator for a new mailbox password.");
+    const fail = async () => {
+      await this.throttle.hit(`webmail:${address}`, FAILURE_WINDOW_MS);
       return new UnauthorizedException({ error: "bad_credentials", message: "Email address or mailbox password is wrong." });
     };
     const mb = await this.db.one("SELECT id, name FROM mailboxes WHERE address = $1 AND status = 'active'", [address]);
-    if (!mb) throw fail();
+    if (!mb) throw await fail();
     // The mail server is the judge of the password.
     const c = this.imap(address, password);
     try { await c.connect(); }
     catch (e) {
-      if ((e as { authenticationFailed?: boolean }).authenticationFailed) throw fail();
+      if ((e as { authenticationFailed?: boolean }).authenticationFailed) throw await fail();
       throw new ServiceUnavailableException({ error: "imap_unavailable", message: "Can't reach the mail server right now. Try again in a minute." });
     } finally { await c.logout().catch(() => c.close()); }
-    this.failures.delete(address);
+    await this.throttle.clear(`webmail:${address}`);
 
     const token = newToken("smw");
     await this.db.query(

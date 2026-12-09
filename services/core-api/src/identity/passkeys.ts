@@ -10,6 +10,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { AllowMfaPending, clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
+import { Throttle } from "../common/throttle.js";
 import { IdentityService } from "./identity.service.js";
 
 /**
@@ -24,7 +25,7 @@ type Purpose = "register" | "signin" | "mfa";
 
 @Injectable()
 export class PasskeyService {
-  constructor(private db: Db, private audit: AuditService, private ids: IdentityService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private audit: AuditService, private ids: IdentityService, @Inject(CONFIG) private config: Config, private throttle: Throttle) {}
 
   /** The web app origin making the request, if it's one of ours, and the relying party ID that goes with it. */
   private site(req: Request) {
@@ -101,6 +102,7 @@ export class PasskeyService {
   /** Usernameless sign-in (purpose signin), or the second step for a half-signed-in session (purpose mfa). */
   async authOptions(req: Request, user: AuthUser | null) {
     const site = this.site(req);
+    if (!user) await this.throttle.limit(`passkey-ip:${clientIp(req) ?? "unknown"}`, 120, 10 * 60_000);
     const mine = user ? (await this.db.query("SELECT credential_id, transports FROM passkeys WHERE user_id = $1 AND rp_id = $2", [user.id, site.rpID])).rows : [];
     if (user && !mine.length) throw new BadRequestException({ error: "no_passkey", message: "You haven't added a passkey for this address. Use your authenticator code." });
     const options = await generateAuthenticationOptions({

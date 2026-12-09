@@ -5,6 +5,7 @@ import { CONFIG, type Config } from "./config.js";
 import { DbModule } from "./db/db.module.js";
 import { Db } from "./db/db.service.js";
 import { Public, SessionGuard } from "./common/auth.js";
+import { MemoryThrottle, RedisThrottle, Throttle } from "./common/throttle.js";
 import { AuditService } from "./audit/audit.service.js";
 import { IdentityService } from "./identity/identity.service.js";
 import { IdentityController } from "./identity/identity.controller.js";
@@ -42,11 +43,12 @@ import { InvitationsController, InvitationsService } from "./orgs/invitations.js
 
 @Controller("health")
 class HealthController {
-  constructor(private db: Db) {}
+  constructor(private db: Db, private throttle: Throttle) {}
   @Public() @Get()
   async health() {
     await this.db.query("SELECT 1");
-    return { ok: true, service: "sampmail-core-api" };
+    // Redis trouble doesn't stop the API (throttling falls back to this server), so it's reported, not fatal.
+    return { ok: true, service: "sampmail-core-api", throttle: this.throttle.kind, redis: this.throttle.kind === "redis" ? (await this.throttle.healthy() ? "ok" : "unreachable") : null };
   }
 }
 
@@ -78,6 +80,7 @@ export class AppModule {
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
+        { provide: Throttle, useFactory: () => (config.redisUrl ? new RedisThrottle(config.redisUrl) : new MemoryThrottle()) },
         { provide: APP_GUARD, useClass: SessionGuard },
         AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService, PasskeyService, SsoService,
       ],

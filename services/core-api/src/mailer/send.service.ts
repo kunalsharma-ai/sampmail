@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { Throttle } from "../common/throttle.js";
 import { Db } from "../db/db.service.js";
 import { sha256 } from "../crypto/tokens.js";
 import { cleanSubject, htmlToText, render } from "./render.js";
@@ -9,20 +10,27 @@ export interface KeyContext { keyId: string; orgId: string; moduleId: string; mo
 
 const OTP_DEFAULT_EXPIRY = 300;
 
+const MAX_BAD_KEYS_PER_IP = 50;
+
 @Injectable()
 export class SendService {
-  constructor(private db: Db, private hooks: WebhookService, private plans: PlanService) {}
+  constructor(private db: Db, private hooks: WebhookService, private plans: PlanService, private throttle: Throttle) {}
 
   /** Resolves a module API key. Revoked keys and keys used from a non-allowed IP are refused. */
   async authenticate(header: string | undefined, ip: string | null): Promise<KeyContext> {
     const m = /^Bearer (smk_\S+)$/.exec(header ?? "");
+    // Someone guessing keys: stop answering their network for a while.
+    await this.throttle.check(`key-ip:${ip ?? "unknown"}`, MAX_BAD_KEYS_PER_IP, "Too many invalid API keys from your network. Wait 15 minutes.");
     if (!m) throw new UnauthorizedException({ error: "unauthenticated", message: "Send a module API key as: Authorization: Bearer smk_…" });
     const k = await this.db.one(
       `SELECT k.id, k.org_id, k.module_id, md.slug,
               (cardinality(k.allowed_ips) = 0 OR ($2::inet IS NOT NULL AND $2::inet <<= ANY(k.allowed_ips))) AS ip_ok
          FROM api_keys k JOIN mail_modules md ON md.id = k.module_id
         WHERE k.key_hash = $1 AND k.revoked_at IS NULL`, [sha256(m[1]), ip]);
-    if (!k) throw new UnauthorizedException({ error: "unauthenticated", message: "This API key isn't valid or has been revoked." });
+    if (!k) {
+      await this.throttle.hit(`key-ip:${ip ?? "unknown"}`, 15 * 60_000);
+      throw new UnauthorizedException({ error: "unauthenticated", message: "This API key isn't valid or has been revoked." });
+    }
     if (!k.ip_ok) throw new ForbiddenException({ error: "ip_not_allowed", message: `This key can't be used from ${ip}. Add the address to the key's allowed list.` });
     await this.db.query("UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [k.id]);
     return { keyId: k.id, orgId: k.org_id, moduleId: k.module_id, moduleSlug: k.slug };
