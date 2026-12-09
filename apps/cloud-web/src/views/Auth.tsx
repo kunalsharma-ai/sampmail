@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useBrand } from "@/lib/brand";
 import { Building2, KeyRound, Mail } from "lucide-react";
 import { ApiError, api, serverMeta } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 export function Card({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+  const brand = useBrand();
   return (
     <div className="min-h-dvh grid place-items-center p-4">
       <div className="sm-aurora" aria-hidden="true"><i /></div>
       <main className="glass glass-panel w-full max-w-[440px] p-6 sm:p-8 grid gap-4 fade-in">
         <div className="flex items-center gap-3">
           <div className="dim-icon" style={{ width: 40, height: 40, ["--c1" as string]: "#315CF5", ["--c2" as string]: "#00CFE8" }}><Mail size={20} /></div>
-          <b className="display text-[22px]">SampMail</b>
+          <b className="display text-[22px]">{brand?.name ?? "SampMail"}</b>
         </div>
         <div><h1 className="text-[26px] font-extrabold">{title}</h1><p className="muted text-[14px] mt-1">{sub}</p></div>
         {children}
@@ -46,6 +48,7 @@ export const Problem = ({ err }: { err: ApiError | null }) =>
   err && !err.fields.length ? <div role="alert" className="p-3 rounded-[12px] text-[14px] tone-danger" style={{ background: "var(--surface)" }}>{err.message}</div> : null;
 
 export function SignIn({ initialEmail = "", initialMode = "in", note }: { initialEmail?: string; initialMode?: "in" | "up"; note?: ReactNode } = {}) {
+  const brand = useBrand();
   const { login, register } = useSession();
   const [mode, setMode] = useState<"in" | "up" | "forgot">(initialMode);
   const [f, setF] = useState({ name: "", email: initialEmail, password: "" });
@@ -82,7 +85,10 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
         <button className="btn btn-primary justify-center" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
       {mode === "in" && canReset && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
-      <button className="btn btn-ghost justify-center" onClick={() => setMode(mode === "in" ? "up" : "in")}>{mode === "in" ? "New to SampMail? Create an account" : "Already have an account? Sign in"}</button>
+      {brand && initialMode === "in"
+        // On a reseller's own address, accounts come from the reseller's invitations rather than self sign-up.
+        ? <p className="text-[13px] muted text-center m-0">New here? Ask <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a> for an invitation.</p>
+        : <button className="btn btn-ghost justify-center" onClick={() => setMode(mode === "in" ? "up" : "in")}>{mode === "in" ? `New to ${brand?.name ?? "SampMail"}? Create an account` : "Already have an account? Sign in"}</button>}
     </Card>
   );
 }

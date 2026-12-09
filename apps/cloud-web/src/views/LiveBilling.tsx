@@ -6,6 +6,8 @@ import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, ApiError, serverMeta } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
+import { inr } from "@/lib/money";
+import { LiveReseller } from "./LiveReseller";
 
 /** Live billing (SampMail Cloud): plan and usage, GST invoices, billing details. */
 
@@ -14,6 +16,7 @@ interface Plan { id: string; name: string; price_paise: number | null; price_con
 interface Overview {
   subscription: { plan: string; planName: string; status: "trialing" | "active" | "past_due" | "suspended" | "expired" | "cancelled"; seats: number; trialEndsAt: string | null; periodStart: string; periodEnd: string; cancelAtPeriodEnd: boolean; pendingPlan: string | null; pendingSeats: number | null; blocked: string | null };
   usage: { mailboxes: number; shared_inboxes: number; domains: number; seats: number; sends: number; includedSends: number | null };
+  managedBy: { name: string; supportEmail: string } | null;
   profile: { legal_name: string; gstin: string | null; address: string; state_code: string; email: string } | null;
   overdue: { invoices: number; totalPaise: number };
   canInvoice: boolean;
@@ -27,14 +30,14 @@ interface Invoice extends InvoiceRow { seller: Party; buyer: Party; lines: { des
 const FEATURES: [Feature, string][] = [["transactional", "Sending from your apps (API and SMTP)"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"]];
 export const STATES: [string, string][] = [["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"], ["05", "Uttarakhand"], ["06", "Haryana"], ["07", "Delhi"], ["08", "Rajasthan"], ["09", "Uttar Pradesh"], ["10", "Bihar"], ["11", "Sikkim"], ["12", "Arunachal Pradesh"], ["13", "Nagaland"], ["14", "Manipur"], ["15", "Mizoram"], ["16", "Tripura"], ["17", "Meghalaya"], ["18", "Assam"], ["19", "West Bengal"], ["20", "Jharkhand"], ["21", "Odisha"], ["22", "Chhattisgarh"], ["23", "Madhya Pradesh"], ["24", "Gujarat"], ["26", "Dadra and Nagar Haveli and Daman and Diu"], ["27", "Maharashtra"], ["29", "Karnataka"], ["30", "Goa"], ["31", "Lakshadweep"], ["32", "Kerala"], ["33", "Tamil Nadu"], ["34", "Puducherry"], ["35", "Andaman and Nicobar Islands"], ["36", "Telangana"], ["37", "Andhra Pradesh"], ["38", "Ladakh"], ["97", "Other Territory"], ["96", "Outside India"]];
 const STATUS: Record<Overview["subscription"]["status"], [string, string]> = { trialing: ["Free trial", "tone-info"], active: ["Active", "tone-ok"], past_due: ["Payment overdue", "tone-warn"], suspended: ["Suspended", "tone-danger"], expired: ["Trial ended", "tone-danger"], cancelled: ["Cancelled", "tone-danger"] };
-export const inr = (paise: number) => "₹" + (paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
+export { inr };
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const errText = (e: unknown) => (e as ApiError).message ?? "Something went wrong.";
 
 export function LiveBilling() {
   const { orgId, org } = useSession();
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [tab, setTab] = useState<"plan" | "invoices" | "details">("plan");
+  const [tab, setTab] = useState<"plan" | "invoices" | "details" | "reseller">("plan");
   const [o, setO] = useState<Overview | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -44,6 +47,10 @@ export function LiveBilling() {
   }, [orgId]);
   useEffect(() => { serverMeta().then((m) => setEnabled(m.product === "cloud")).catch(() => setEnabled(false)); }, []);
   useEffect(() => { if (enabled && canBill) void load(); }, [enabled, canBill, load]);
+
+  const tabs: [typeof tab, string][] = [["plan", "Plan and usage"]];
+  if (!o?.managedBy) tabs.push(["invoices", "Invoices"], ["details", "Billing details"]);
+  if (o && !o.managedBy && ["owner", "admin"].includes(org?.role ?? "")) tabs.push(["reseller", "Reseller"]);
 
   if (enabled === false) return <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2"><h1 className="text-[26px] font-extrabold">Billing</h1><p className="muted m-0">This is SampMail Core, run by Frequent Research for its own products, so there are no plans or invoices here.</p></div>;
   if (!canBill) return <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2"><h1 className="text-[26px] font-extrabold">Billing</h1><p className="muted m-0">Only owners, admins and billing members can see the plan and invoices.</p></div>;
@@ -58,11 +65,12 @@ export function LiveBilling() {
       {o?.subscription.blocked && <div role="alert" className="glass p-4 mt-4 tone-danger flex gap-2"><CircleAlert size={18} className="shrink-0" />{o.subscription.blocked}</div>}
       {o && !o.subscription.blocked && o.overdue.invoices > 0 && <div role="alert" className="glass p-4 mt-4 tone-warn flex gap-2"><CircleAlert size={18} className="shrink-0" />{o.overdue.invoices} invoice{o.overdue.invoices === 1 ? " is" : "s are"} overdue ({inr(o.overdue.totalPaise)}). Sending stops 14 days after the due date.</div>}
       <div className="tabs mt-5" role="tablist" aria-label="Billing sections">
-        {([["plan", "Plan and usage"], ["invoices", "Invoices"], ["details", "Billing details"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+        {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {o && tab === "plan" && <PlanTab o={o} plans={plans} onChanged={(x) => { setO(x); if (x.invoice) setTab("invoices"); }} goDetails={() => setTab("details")} />}
       {o && tab === "invoices" && <Invoices o={o} />}
       {o && tab === "details" && <Details o={o} onSaved={setO} />}
+      {o && tab === "reseller" && <LiveReseller />}
     </div>
   );
 }
@@ -114,12 +122,13 @@ function PlanTab({ o, plans, onChanged, goDetails }: { o: Overview; plans: Plan[
           <div className="display text-[28px] font-extrabold">{s.planName}{s.status === "trialing" ? " (trial)" : ""}</div>
           <div className="text-[14px] muted">
             {s.status === "trialing" ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} left in your free trial (ends ${day(s.trialEndsAt!)}). Choose a plan to keep everything working.`
-              : paid ? `${s.seats} seat${s.seats === 1 ? "" : "s"}${current?.price_paise ? ` · ${inr(current.price_paise * s.seats)} a month plus GST` : ""} · this period ${day(s.periodStart)} to ${day(s.periodEnd)}`
-              : "Choose a plan below to start again."}
+              : paid ? `${s.seats} seat${s.seats === 1 ? "" : "s"}${current?.price_paise && !o.managedBy ? ` · ${inr(current.price_paise * s.seats)} a month plus GST` : ""} · this period ${day(s.periodStart)} to ${day(s.periodEnd)}`
+              : o.managedBy ? "" : "Choose a plan below to start again."}
           </div>
           {s.pendingPlan && <div className="text-[13px] tone-warn">From {day(s.periodEnd)}: {plans.find((p) => p.id === s.pendingPlan)?.name}, {s.pendingSeats} seats.</div>}
           {s.cancelAtPeriodEnd && <div className="text-[13px] tone-warn">Ends on {day(s.periodEnd)}. <button className="btn btn-sm" onClick={() => void cancel(false)}>Keep my plan</button></div>}
-          {paid && !s.cancelAtPeriodEnd && <button className="btn btn-sm justify-self-start" onClick={() => void cancel(true)}>Cancel at period end</button>}
+          {o.managedBy && <div className="text-[14px]">Your plan is provided by <b>{o.managedBy.name}</b>. To change it or add seats, write to <a href={`mailto:${o.managedBy.supportEmail}`}>{o.managedBy.supportEmail}</a>.</div>}
+          {paid && !s.cancelAtPeriodEnd && !o.managedBy && <button className="btn btn-sm justify-self-start" onClick={() => void cancel(true)}>Cancel at period end</button>}
         </section>
         <section className="glass p-5 grid gap-4 content-start" aria-label="Usage">
           <b>This period</b>
@@ -129,7 +138,7 @@ function PlanTab({ o, plans, onChanged, goDetails }: { o: Overview; plans: Plan[
         </section>
       </div>
 
-      <section className="grid gap-3 md:grid-cols-3" aria-label="Plans">
+      {!o.managedBy && <section className="grid gap-3 md:grid-cols-3" aria-label="Plans">
         {plans.map((p) => (
           <div key={p.id} className="glass p-5 grid gap-3 content-start" style={p.id === s.plan && s.status !== "trialing" ? { outline: "2px solid var(--accent)" } : undefined}>
             <div className="flex items-center gap-2"><b className="text-[18px] flex-1">{p.name}</b>{p.id === s.plan && <span className="chip">{s.status === "trialing" ? "Trying" : "Your plan"}</span>}</div>
@@ -145,7 +154,7 @@ function PlanTab({ o, plans, onChanged, goDetails }: { o: Overview; plans: Plan[
               : <a className="btn" href="mailto:sales@sampmail.example?subject=SampMail%20Enterprise">Contact us</a>}
           </div>
         ))}
-      </section>
+      </section>}
 
       {pick && (
         <form className="glass p-5 grid gap-3 max-w-[560px]" onSubmit={choose} aria-label={`Choose ${pick.name}`}>

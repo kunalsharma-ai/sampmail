@@ -135,7 +135,13 @@ export class IdentityService {
 
   async me(user: AuthUser) {
     const orgs = await this.db.query(
-      "SELECT o.id, o.name, o.slug, m.role FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.user_id = $1 ORDER BY o.name", [user.id]);
+      `SELECT o.id, o.name, o.slug, m.role, NULL AS managed_by FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.user_id = $1
+       UNION ALL
+       -- Clients of resellers this person runs, unless they're also a member of the client.
+       SELECT c.id, c.name, c.slug, 'admin', r.brand_name FROM memberships m JOIN resellers r ON r.org_id = m.org_id
+         JOIN organisations c ON c.reseller_org_id = m.org_id
+        WHERE m.user_id = $1 AND m.role IN ('owner', 'admin') AND NOT EXISTS (SELECT 1 FROM memberships x WHERE x.org_id = c.id AND x.user_id = $1)
+       ORDER BY 2`, [user.id]);
     return { id: user.id, email: user.email, name: user.name, mfaEnabled: user.totpEnabled, organisations: orgs.rows };
   }
 }

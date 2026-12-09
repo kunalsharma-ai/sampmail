@@ -95,6 +95,16 @@ Plans, usage limits and GST invoices (`/v1/plans`, `/v1/orgs/:org/billing`). On 
 - A background job (every minute) ends trials, renews periods, applies scheduled changes and marks overdue invoices.
 - Seller details come from `SELLER_LEGAL_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_EMAIL`, `INVOICE_PREFIX` and `SELLER_BANK_DETAILS`; without them no invoices can be issued and the app says so.
 
+## Resellers (SampMail Cloud only)
+Partners who sell SampMail under their own brand (`/v1/orgs/:org/reseller`).
+- An organisation's owner applies with a brand name, colour, support email and optionally its own web address (e.g. `mail.partner.in`). Platform admins approve or suspend with `POST /v1/platform/resellers/:org/status {status}` (MFA required); `GET /v1/platform/resellers` lists applications.
+- An approved reseller on an active paid plan creates client organisations (`POST /reseller/clients {name, ownerEmail, planId, seats, clientPricePaise?}`). The owner gets an invitation naming the reseller's brand. The reseller's owners and admins act as admins inside every client (they appear in `GET /v1/me` with `managed_by`), without being listed as the client's members.
+- Wholesale prices per seat per month are in `plans.reseller_price_paise`: Starter ₹79, Business ₹199, both **placeholders**. Enterprise isn't resold.
+- A client's period follows its reseller's. Adding a client or raising its plan/seats is invoiced to the reseller at once for the rest of the period; lowering waits for the period end. Each month the reseller's invoice has its own plan plus one line per active client. Clients never get SampMail invoices and can't change their plan (409 `managed_by_reseller`).
+- `PUT /reseller/clients/:id {status: "suspended"}` pauses a client (sending and new mailboxes stop; it's still billed). If the reseller is suspended by the platform team, or its own subscription is suspended, cancelled or expired, its clients stop too, with a message naming the reseller's support email.
+- `clientPricePaise` is only the reseller's own record, for the margin shown in the app.
+- `GET /v1/brand?host=…` (public) returns the brand of the active reseller using that web address, or `{ brand: null }`. The web app uses it to show the brand name and colour and to replace self sign-up with "ask for an invitation". Pointing the reseller's address at the web app (DNS and TLS) is a hosting step.
+
 ## Template Studio
 Block-built email designs (`/v1/orgs/:org/designs`), kept with their version history. The web app renders blocks with `packages/email-builder`; the API stores and checks them.
 - Blocks are validated on save: known block types only, colours as #RRGGBB, links and picture addresses https:// or a `{{placeholder}}`, up to 60 blocks.
@@ -166,7 +176,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, online payment through a gateway, resellers, a super admin screen, Redis-backed sign-in throttling for multi-node deployments.
+Passkeys, SSO, online payment through a gateway, a super admin screen, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.

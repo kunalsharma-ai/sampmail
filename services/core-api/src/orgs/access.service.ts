@@ -30,7 +30,11 @@ export class AccessService {
    * Organisations that require MFA refuse members who haven't turned it on.
    */
   async require(user: AuthUser, orgId: string, allowed: Role[]): Promise<Role> {
-    const m = await this.db.one("SELECT m.role, o.require_mfa FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.org_id = $1 AND m.user_id = $2", [orgId, user.id]);
+    const m = await this.db.one("SELECT m.role, o.require_mfa FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.org_id = $1 AND m.user_id = $2", [orgId, user.id])
+      // A reseller's owners and admins look after its clients' organisations as admins.
+      ?? await this.db.one(
+        `SELECT 'admin' AS role, o.require_mfa FROM organisations o JOIN resellers r ON r.org_id = o.reseller_org_id
+           JOIN memberships rm ON rm.org_id = o.reseller_org_id AND rm.user_id = $2 AND rm.role IN ('owner', 'admin') WHERE o.id = $1`, [orgId, user.id]);
     if (!m) throw new NotFoundException({ error: "not_found", message: "Organisation not found." });
     if (m.require_mfa && !user.totpEnabled) throw new ForbiddenException({ error: "mfa_required_by_org", message: "This organisation requires MFA. Turn it on in your security settings first." });
     if (!allowed.includes(m.role)) throw new ForbiddenException({ error: "forbidden", message: `Your role (${m.role}) can't do this. Ask an owner or admin.` });
