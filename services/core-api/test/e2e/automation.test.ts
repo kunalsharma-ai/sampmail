@@ -140,7 +140,8 @@ test("event automation: apps start it with an API key; data in placeholders and 
   assert.equal(e1.status, 202); assert.equal(e1.body.started, 1);
   await call("POST", "/events", S.key, { event: "user.registered", email: "john@p.example", name: "John", data: { panel_id: "P-1002", country: "US" } });
   await settle();
-  assert.deepEqual(received.filter((r) => r.to === "priya@p.example").map((r) => r.subject), ["Your panel ID is P-1001", "Rewards in India"]);
+  // Sorted: the test SMTP server records messages after parsing them, so arrival order isn't fixed.
+  assert.deepEqual(received.filter((r) => r.to === "priya@p.example").map((r) => r.subject).sort(), ["Rewards in India", "Your panel ID is P-1001"]);
   assert.deepEqual(received.filter((r) => r.to === "john@p.example").map((r) => r.subject), ["Your panel ID is P-1002"]);
   const runs = (await call("GET", `/orgs/${S.org}/automations/${S.ev}/runs`, S.admin)).body;
   assert.equal(runs.find((r: any) => r.email === "john@p.example").stop_reason, "country wasn't “IN”.");
