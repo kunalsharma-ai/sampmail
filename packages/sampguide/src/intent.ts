@@ -36,7 +36,7 @@ export const intentActions: IntentAction[] = [
     phrases: ["campaign", "newsletter", "bulk email", "mass email", "send to multiple people", "marketing"] },
   { id: "ai-employee", label: "Create an AI assistant", description: "AI employee for a mailbox", route: "create", mode: "simple",
     phrases: ["ai assistant", "ai employee", "agent", "automatic replies with ai", "bot"] },
-  { id: "server", label: "Create a mail server", description: "Dedicated or self-hosted server", route: "create", mode: "expert",
+  { id: "server", label: "Create a mail server", description: "Dedicated or self-hosted server", route: "servers", mode: "expert",
     phrases: ["mail server", "dedicated server", "deploy server", "vps", "postfix", "own server"] },
   { id: "storage", label: "Increase mailbox storage", description: "Quota and storage add-ons", route: "settings", mode: "simple",
     phrases: ["storage", "quota", "mailbox full", "increase storage", "more space"] },

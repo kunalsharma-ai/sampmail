@@ -37,7 +37,8 @@ export const tours: TourDef[] = [
   {
     id: "deploy-server", title: "Deploy a mail server",
     steps: [
-      { route: "create", target: "create-infra", title: "Infrastructure", body: "Servers and inbound APIs are in Expert mode. The 10-step server wizard arrives with real provisioning in Phase 3." },
+      { route: "servers", target: "sv-flow", title: "See how mail flows", body: "Each box is a part of your mail system. Select one to see its health in plain language." },
+      { route: "servers", target: "sv-create", title: "Create a server", body: "Ten simple questions. SampMail recommends a size, checks access, IPs and port 25, and refuses to deploy if any check fails." },
     ],
   },
   {

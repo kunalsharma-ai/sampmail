@@ -165,7 +165,7 @@ export const guides: GuideEntry[] = [
     result: "A running, monitored server. It only shows as deployed after every validation passes.",
     safety: "New IP addresses need gradual warm-up. Sending large volumes on day one damages reputation.",
     advanced: "Postfix + Dovecot + Rspamd + ClamAV, ACME TLS, MTA-STS, TLS-RPT, Ansible-managed configuration with versioning and rollback.",
-    startRoute: "create",
+    startRoute: "servers",
     tourId: "deploy-server",
     difficulty: "Technical",
   },

@@ -50,7 +50,7 @@ const GROUPS: Group[] = [
     id: "infra", title: "Infrastructure and developer", blurb: "Technical building blocks for developers and administrators.",
     items: [
       { id: "inbound", label: "Inbound email API", desc: "Receive mail as webhooks", icon: Webhook, creates: "Configuration", mode: "expert", phase: 5 },
-      { id: "server", label: "Mail server", desc: "Dedicated or self-hosted", icon: Server, creates: "Configuration", mode: "expert", phase: 3, guide: "mail-server" },
+      { id: "server", label: "Mail server", desc: "Dedicated or self-hosted", icon: Server, creates: "Configuration", mode: "expert", phase: 3, guide: "mail-server", route: "servers" },
       { id: "custom", label: "Custom email configuration", desc: "Advanced routing and policies", icon: Inbox, creates: "Configuration", mode: "expert", phase: 3 },
     ],
   },
