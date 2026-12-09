@@ -87,3 +87,11 @@ Date: 2026-12-09
 - Attach files when writing (up to 20 files, 7 MB in total by default, configurable), forward with the original attachments, save drafts (with Bcc) and finish them later from Drafts; sending a draft removes it. HTML-only mail now has a text version for quoting.
 - Tests: 27 unit, 57 e2e (the webmail flow now covers forwarding attachments, size and format checks, and the draft lifecycle against real Dovecot). Browser test `live-webmail.mjs` also attaches a PDF to a reply and forwards an invoice through a saved draft; both arrived at the SMTP server with their files.
 - Not yet: rich-text writing, automatic draft saving.
+
+## Part 12 — campaigns (same day)
+- Contact lists with consent: add a person or import a CSV (header detection, quoted fields, `;`/tab files, invalid rows reported with line numbers, duplicates merged), consent source recorded per membership, unsubscribed people can't be re-subscribed by imports or staff.
+- Campaigns: drafts with placeholders and a live preview, test send, send now or schedule, unschedule, cancel, duplicate. Sending goes through a module, so it's DKIM-signed and shares the module's hourly and daily limits with transactional mail; suppressed addresses are skipped.
+- One-click unsubscribe (RFC 8058 `List-Unsubscribe` + `List-Unsubscribe-Post`) with signed links; opening the link only asks, the button or the mail app's POST unsubscribes. Needs `PUBLIC_API_URL`.
+- Results per campaign: emails made, waiting, accepted by relay, bounced, marked as spam, unsubscribed, not sent. No open or click tracking.
+- Tests: 29 unit, 63 e2e (6 new campaign tests, including the limit-paced send, the unsubscribe link and cancelling mid-send). Browser test `live-campaigns.mjs` passed: CSV import, test send, send to 4 people, all 4 accepted by the SMTP server with DKIM and one-click unsubscribe headers, unsubscribed through the link, list updated.
+- Not yet: segments and custom fields, rich editor (template studio), A/B subject tests, a postal address footer setting, open/click tracking (deliberately off for now).

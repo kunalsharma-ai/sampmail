@@ -29,7 +29,7 @@ const SendBody = z.object({
   expires_in: z.number().int().min(30).max(86_400).optional(),
 }).refine((b) => !!b.template !== !!b.content, { message: "Send either a template name or content (subject and html), not both.", path: ["template"] });
 const SuppressBody = z.object({ email });
-const STATUSES = ["queued", "sending", "deferred", "accepted", "failed", "expired", "suppressed", "bounced", "complained"] as const;
+const STATUSES = ["queued", "sending", "deferred", "accepted", "failed", "expired", "suppressed", "bounced", "complained", "cancelled"] as const;
 const MessageQuery = z.object({
   status: z.enum(STATUSES).optional(),
   q: z.string().trim().max(254).optional().transform((v) => v || undefined),

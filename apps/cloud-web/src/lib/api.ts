@@ -52,12 +52,12 @@ export interface Session { id: string; state: string; user_agent: string | null;
 export interface MailModule { id: string; slug: string; name: string; from_email: string; from_name: string; hourly_limit: number; daily_limit: number; paused_at: string | null; created_at: string; webhook_url: string | null; sent_24h?: number; waiting?: number }
 export interface ApiKey { id: string; name: string; last4: string; allowed_ips: string[]; created_at: string; last_used_at: string | null; revoked_at: string | null }
 export interface MailTemplate { slug: string; kind: "transactional" | "otp"; subject: string; html: string; text: string; variables: string[]; updated_at: string }
-export type MessageStatus = "queued" | "sending" | "deferred" | "accepted" | "failed" | "expired" | "suppressed" | "bounced" | "complained";
+export type MessageStatus = "queued" | "sending" | "deferred" | "accepted" | "failed" | "expired" | "suppressed" | "bounced" | "complained" | "cancelled";
 export interface MessageRow { id: string; template_slug: string; to_email: string; subject: string; status: MessageStatus; attempts: number; relay_response: string | null; created_at: string }
 export interface MessageDetail extends MessageRow { expires_at: string | null; next_attempt_at: string | null; events: { type: string; detail: string | null; at: string }[] }
 export interface WebhookDelivery { id: string; event: string; message_id: string; status: string; attempts: number; last_response: string | null; created_at: string }
 export interface Suppression { email: string; reason: string; created_at: string }
-export interface ServerMeta { product: "core" | "cloud"; smtpSubmission: { host: string | null; port: number; starttls: boolean } | null; passwordResetByEmail: boolean; mailboxes: { imapHost: string; smtpHost: string } | null; webmail: boolean; webmailAttachmentLimit: number | null }
+export interface ServerMeta { product: "core" | "cloud"; smtpSubmission: { host: string | null; port: number; starttls: boolean } | null; passwordResetByEmail: boolean; mailboxes: { imapHost: string; smtpHost: string } | null; webmail: boolean; webmailAttachmentLimit: number | null; campaigns: boolean }
 let metaPromise: Promise<ServerMeta> | null = null;
 /** Public facts about this server (cached for the page's lifetime). */
 export const serverMeta = () => (metaPromise ??= api<ServerMeta>("GET", "/meta").catch((e) => { metaPromise = null; throw e; }));

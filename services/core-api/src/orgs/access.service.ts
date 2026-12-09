@@ -13,6 +13,8 @@ export const CAN = {
   manageDomains: ["owner", "admin", "developer"] as Role[],
   readAudit: ["owner", "admin"] as Role[],
   manageMail: ["owner", "admin"] as Role[],
+  /** Contact lists and campaigns: marketing work, so ordinary members can do it too; billing can't. */
+  manageCampaigns: ["owner", "admin", "developer", "member"] as Role[],
 };
 
 @Injectable()

@@ -8,7 +8,7 @@ import { RETRY_MINUTES } from "./retry.js";
 import { WebhookService, type HookEvent } from "./webhooks.js";
 export { RETRY_MINUTES };
 
-interface Claimed { id: string; org_id: string; to_email: string; subject: string; html: string; text_body: string; attempts: number; expires_at: Date | null;
+interface Claimed { id: string; org_id: string; to_email: string; subject: string; html: string; text_body: string; attempts: number; expires_at: Date | null; unsubscribe_url: string | null;
   from_email: string; from_name: string; domain: string; dkim_selector: string; dkim_private_enc: string }
 
 /**
@@ -66,7 +66,7 @@ export class DeliveryWorker implements OnModuleDestroy {
 
   private async deliver(id: string) {
     const m = (await this.db.query<Claimed>(
-      `SELECT x.id, x.org_id, x.to_email, x.subject, x.html, x.text_body, x.attempts, x.expires_at,
+      `SELECT x.id, x.org_id, x.to_email, x.subject, x.html, x.text_body, x.attempts, x.expires_at, x.unsubscribe_url,
               md.from_email, md.from_name, d.name AS domain, d.dkim_selector, d.dkim_private_enc
          FROM messages x JOIN mail_modules md ON md.id = x.module_id JOIN domains d ON d.id = md.domain_id WHERE x.id = $1`, [id])).rows[0];
 
@@ -79,7 +79,11 @@ export class DeliveryWorker implements OnModuleDestroy {
     try {
       const info = await this.transport!.sendMail({
         from: { name: m.from_name, address: m.from_email }, to: m.to_email, subject: m.subject, html: m.html, text: m.text_body,
-        headers: { "X-SampMail-Message-Id": m.id },
+        headers: {
+          "X-SampMail-Message-Id": m.id,
+          // Campaign mail: one-click unsubscribe (RFC 8058), which Gmail and Yahoo require for bulk senders.
+          ...(m.unsubscribe_url ? { "List-Unsubscribe": `<${m.unsubscribe_url}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {}),
+        },
         // Per-message return address, so a later bounce report identifies exactly this message.
         ...(this.config.bounceDomain ? { envelope: { from: `bounces+${m.id}@${this.config.bounceDomain}`, to: m.to_email } } : {}),
         dkim: { domainName: m.domain, keySelector: m.dkim_selector, privateKey: open(this.config.secretKey, m.dkim_private_enc, `dkim:${m.domain}`) },

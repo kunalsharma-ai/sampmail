@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, CircleAlert, CircleX, Monitor, Moon, Pause, Play, Plus, Smartphone, Users } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveCampaigns } from "./LiveCampaigns";
 
 const fmt = (n: number) => n.toLocaleString("en-IN");
 
@@ -157,6 +159,10 @@ function Builder({ onExit }: { onExit: () => void }) {
 }
 
 export function Campaigns() {
+  return LIVE ? <LiveCampaigns /> : <DemoCampaigns />;
+}
+
+function DemoCampaigns() {
   const [building, setBuilding] = useState(false);
   const [list, setList] = useState(CAMPAIGNS);
   if (building) return <Builder onExit={() => setBuilding(false)} />;
