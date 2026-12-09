@@ -105,6 +105,16 @@ Partners who sell SampMail under their own brand (`/v1/orgs/:org/reseller`).
 - `clientPricePaise` is only the reseller's own record, for the margin shown in the app.
 - `GET /v1/brand?host=…` (public) returns the brand of the active reseller using that web address, or `{ brand: null }`. The web app uses it to show the brand name and colour and to replace self sign-up with "ask for an invitation". Pointing the reseller's address at the web app (DNS and TLS) is a hosting step.
 
+## Super admin (Cloud and Core)
+For SampMail's own platform team: people whose email is in `PLATFORM_ADMIN_EMAILS` and who use MFA (`/v1/platform/…`; `GET /v1/me` has `platformAdmin`). Every action is in the audit log.
+- `GET overview`: organisations, people (and how many use MFA), mailboxes, domains, senders; emails in the last 24 hours with bounce and spam-report rates, the waiting queue and its oldest email, 7 days per day, the busiest organisations. On Cloud also monthly recurring revenue (direct customers at list price, resellers' clients at wholesale), trials, unpaid and overdue invoices, payments in the last 30 days, resellers waiting for approval.
+- `GET orgs?q=&page=` searches by name, short name, domain or a member's email; `GET orgs/:id` shows members, domains, senders, usage, invoices and recent activity.
+- `POST orgs/:id/suspension {suspend, reason}`: a suspended organisation's people can still sign in and read mail, but nothing is sent: API and SMTP sends, campaigns, automation and shared inbox replies are refused with the reason, queued emails are held (sent after restoring, unless they expire), and its mailboxes drop out of `mail_sender_logins`, so Postfix refuses their outgoing mail.
+- Cloud: `PUT orgs/:id/plan {planId: "enterprise", seats}` for plans by agreement (no self-serve invoice), `POST orgs/:id/trial {days}` to extend a trial.
+- `GET users?q=`, `POST users/:id/disabled {disable}`: disabling signs the person out everywhere and blocks sign-in (you can't disable yourself).
+- Cloud: `GET plans`, `PUT plans/:id` to set list and reseller prices, mark them confirmed (customers stop seeing "to be confirmed"), mailbox size, monthly emails and features. New prices apply to new choices at once and to existing customers from their next renewal; issued invoices don't change.
+- Invoices (`/v1/platform/invoices`) and resellers (`/v1/platform/resellers`) are described above.
+
 ## Template Studio
 Block-built email designs (`/v1/orgs/:org/designs`), kept with their version history. The web app renders blocks with `packages/email-builder`; the API stores and checks them.
 - Blocks are validated on save: known block types only, colours as #RRGGBB, links and picture addresses https:// or a `{{placeholder}}`, up to 60 blocks.
@@ -176,7 +186,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, online payment through a gateway, a super admin screen, Redis-backed sign-in throttling for multi-node deployments.
+Passkeys, SSO, online payment through a gateway, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Ban, Boxes, Cloud, Cpu, Flag, Lock, Pause, Play, Send, Server, ShieldAlert, Users } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveAdmin } from "./LiveAdmin";
 
 type Platform = "cloud" | "core";
 
@@ -37,6 +39,10 @@ const MODULES: Mod[] = [
 const OTHER_MODULES = ["SampleAudience", "Sampcode", "SampCrew", "MADP"];
 
 export function Admin() {
+  return LIVE ? <LiveAdmin /> : <DemoAdmin />;
+}
+
+function DemoAdmin() {
   const { prefs, notify } = useStore();
   const expert = atLeast(prefs.mode, "expert");
   const [platform, setPlatform] = useState<Platform>("core");
