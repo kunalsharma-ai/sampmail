@@ -5,6 +5,8 @@ import { Bot, Check, ChevronLeft, ChevronRight, FileUp, Lock, OctagonX, Pencil, 
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
 import { AiKnowledge } from "./AiKnowledge";
+import { LIVE } from "@/lib/api";
+import { LiveAi } from "./LiveAi";
 
 const ROLES = [
   "AI Sales Executive", "AI Bidding Executive", "AI HR Executive", "AI Finance Assistant", "AI Project Manager", "AI Panel Manager",
@@ -119,6 +121,10 @@ function CreateWizard({ onClose }: { onClose: () => void }) {
 }
 
 export function AiCentre() {
+  return LIVE ? <LiveAi /> : <DemoAiCentre />;
+}
+
+function DemoAiCentre() {
   const { prefs, notify } = useStore();
   const expert = atLeast(prefs.mode, "expert");
   const [wiz, setWiz] = useState(false);

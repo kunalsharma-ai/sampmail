@@ -115,6 +115,13 @@ For SampMail's own platform team: people whose email is in `PLATFORM_ADMIN_EMAIL
 - Cloud: `GET plans`, `PUT plans/:id` to set list and reseller prices, mark them confirmed (customers stop seeing "to be confirmed"), mailbox size, monthly emails and features. New prices apply to new choices at once and to existing customers from their next renewal; issued invoices don't change.
 - Invoices (`/v1/platform/invoices`) and resellers (`/v1/platform/resellers`) are described above.
 
+## AI Centre (own models only)
+Writing help through SampMail's own model server: vLLM's OpenAI-compatible API at `AI_BASE_URL` (see docs/infrastructure/ai-server.md). Addresses of hosted AI services (OpenAI, Anthropic, Google, Azure OpenAI, Groq, Together, Mistral, Cohere, OpenRouter, AWS…) are refused at start-up, as the master spec requires. Without `AI_BASE_URL` the AI Centre says the model server isn't connected; nothing pretends.
+- `POST /v1/orgs/:org/ai/write {task, text?, tone?, language?, instructions?, conversationId?, useKnowledge?}`: tasks `draft` (from notes), `rewrite`, `shorten`, `subjects` (five options), and for shared inbox conversations `summarise` and `reply`. Email text goes to the model between tags with an instruction to treat it as material, not instructions; internal notes are never sent. Answers are suggestions shown to a person; nothing here sends email.
+- Replies use the knowledge base: the customer's latest message is searched (PostgreSQL full-text search, no GPU needed) and articles that match about as well as the best one are given to the model; the answer lists them as `sources`.
+- `GET/POST/PUT/DELETE /v1/orgs/:org/kb/articles` (search with `?q=`): any member reads; owner, admin, developer and member write; up to 2,000 articles.
+- Each request is counted in `ai_requests` (task, model, tokens, time, success); what was asked or answered isn't stored. `AI_MONTHLY_REQUESTS_PER_ORG` (default 2,000) caps each organisation per month (429 `ai_limit`). Owners and admins can turn AI off (`PUT /ai/settings {enabled}`). A model server that fails or exceeds `AI_TIMEOUT_MS` gives 502 `ai_unavailable` with a plain message.
+
 ## Template Studio
 Block-built email designs (`/v1/orgs/:org/designs`), kept with their version history. The web app renders blocks with `packages/email-builder`; the API stores and checks them.
 - Blocks are validated on save: known block types only, colours as #RRGGBB, links and picture addresses https:// or a `{{placeholder}}`, up to 60 blocks.
