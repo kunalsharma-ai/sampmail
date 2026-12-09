@@ -1,6 +1,6 @@
 import {
   Activity, Bot, BookOpen, Building2, ChartColumn, Code2, CreditCard, Globe, Home, Inbox, Layers,
-  LifeBuoy, Mail, Megaphone, Plus, Server, Settings, ShieldCheck, Sparkles, Workflow, Zap, type LucideIcon,
+  LayoutTemplate, LifeBuoy, Mail, Megaphone, Plus, Server, Settings, ShieldCheck, Sparkles, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Mode, Route } from "./store";
 
@@ -25,11 +25,14 @@ export const nav: NavItem[] = [
   { label: "Mail Servers", icon: Server, route: "servers", mode: "expert", ready: true },
   { label: "Transactional Emails", icon: Zap, route: "transactional", mode: "professional", ready: true },
   { label: "Campaigns", icon: Megaphone, route: "campaigns", mode: "professional", ready: true },
+  { label: "Templates", icon: LayoutTemplate, route: "templates", mode: "professional", ready: true },
   { label: "Automation", icon: Workflow, route: "automation", mode: "professional", ready: true },
   { label: "AI Centre", icon: Sparkles, route: "ai", mode: "professional", ready: true },
-  { label: "Delivery Intelligence", icon: Activity, route: "delivery", mode: "professional", phase: 5 },
+  { label: "Delivery Intelligence", icon: Activity, route: "delivery", mode: "professional", ready: true },
   { label: "Developer Centre", icon: Code2, route: "developer", mode: "expert", phase: 5 },
-  { label: "Security", icon: ShieldCheck, route: "security", mode: "expert", phase: 2 },
+  { label: "Security", icon: ShieldCheck, route: "security", mode: "professional", ready: true },
+  { label: "Billing", icon: CreditCard, route: "billing", mode: "professional", ready: true },
+  { label: "Super Admin", icon: Layers, route: "admin", mode: "expert", ready: true },
   { label: "Help Centre", icon: LifeBuoy, route: "help", mode: "simple", ready: true },
   { label: "Public website", icon: Building2, route: "site", mode: "simple", ready: true },
   { label: "Settings", icon: Settings, route: "settings", mode: "simple", ready: true },

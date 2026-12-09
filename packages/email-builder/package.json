@@ -1,0 +1,9 @@
+{
+  "name": "@sampmail/email-builder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Block model and email-client-safe HTML/plain-text renderer for SampMail templates",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "node --experimental-strip-types --test src/*.test.ts" }
+}

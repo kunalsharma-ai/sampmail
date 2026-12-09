@@ -4,7 +4,7 @@ import type { NextConfig } from "next";
 // The production app (Phase 2+) drops `output: "export"` and talks to the NestJS API.
 const config: NextConfig = {
   output: "export",
-  transpilePackages: ["@sampmail/fluent-4d", "@sampmail/sampguide"],
+  transpilePackages: ["@sampmail/fluent-4d", "@sampmail/sampguide", "@sampmail/email-builder"],
   images: { unoptimized: true },
 };
 

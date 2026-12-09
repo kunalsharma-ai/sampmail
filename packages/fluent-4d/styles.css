@@ -109,6 +109,7 @@
 
 /* ---------- base ---------- */
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
+svg { flex-shrink: 0; }
 html, body { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
@@ -214,7 +215,7 @@ a { color: var(--accent-2); }
 
 /* tabs */
 .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
-.tab { padding: 6px 14px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.tab { white-space: nowrap; padding: 6px 14px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
 .tab[aria-selected="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow); }
 
 /* dimensional icon tile */
