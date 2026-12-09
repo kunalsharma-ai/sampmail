@@ -76,6 +76,14 @@ Emails that go out by themselves (`/v1/orgs/:org/automations`). Each automation 
 - Emails share the module's hourly and daily limits; when there's no room, or the module is paused, the step waits 5 minutes and tries again.
 - Pause to edit; people already in it carry on from the same step number. Each person's history is kept (`/runs/:id`), and a team member can stop someone.
 
+## Template Studio
+Block-built email designs (`/v1/orgs/:org/designs`), kept with their version history. The web app renders blocks with `packages/email-builder`; the API stores and checks them.
+- Blocks are validated on save: known block types only, colours as #RRGGBB, links and picture addresses https:// or a `{{placeholder}}`, up to 60 blocks.
+- `PUT /designs/:id` needs `baseVersion`, the version the editor started from. If someone saved in between, the answer is 409 `changed` naming who, so nobody overwrites another person's work. Saving without changes adds no version.
+- `GET /designs/:id/versions/:v`, `POST /designs/:id/versions/:v/restore` (saved as a new version), `POST /designs/:id/duplicate`. The latest 100 versions are kept.
+- Any member reads; owner, admin, developer and member edit. Saves, creations and deletions are in the audit log.
+- Using a design happens through the existing endpoints, from the editor: a test send (`modules/:id/test-send` with the rendered content and sample data), a campaign draft (`campaigns`, which only fills `{{first_name}}`, `{{name}}`, `{{email}}`, `{{unsubscribe_url}}`), or an app template (`PUT modules/:id/templates/:slug`; a design with an OTP block becomes an `otp` template). Campaigns and app templates are copies: later edits to the design don't change them.
+
 ## Delivery report
 `GET /v1/orgs/:org/reports/delivery?days=1..90&moduleId=&tz=Asia/Kolkata` (any member). Built from SampMail's own message records:
 - Totals by outcome, handed over (the relay accepted it; bounces and spam reports arrive afterwards), bounce rate ((bounced + failed) / attempted) and spam-report rate (complaints / handed over).
