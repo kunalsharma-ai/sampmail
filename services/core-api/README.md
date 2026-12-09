@@ -50,6 +50,14 @@ With live mode on, **Transactional Emails** in the web app manages modules for r
 - The log never returns message bodies, and digits in OTP-template subjects are masked, so one-time codes aren't visible to people reading logs.
 - Browser test: `apps/cloud-web/e2e/live-modules.mjs`.
 
+## Mailboxes and aliases
+Owners and admins create mailboxes (`/v1/orgs/:org/mailboxes`) and aliases (`/v1/orgs/:org/aliases`) on verified domains; everyone in the organisation can see them.
+- Passwords are stored as `{SHA512-CRYPT}` with 100,000 rounds, the format Dovecot checks itself. A generated password (20 characters, no look-alikes) is shown once; a typed one is never echoed back.
+- Suspending a mailbox stops sign-in and delivery immediately; deleting stops them and leaves stored mail on the server for the hosting team.
+- `postmaster@`, `abuse@`, `mailer-daemon@` and `bounces@` can't be mailboxes but can be aliases. Addresses are unique across mailboxes and aliases.
+- Postfix and Dovecot read four views (`mail_domains`, `mail_users`, `mail_alias_map`, `mail_sender_logins`) with a read-only database user: see `docs/infrastructure/mail-servers.md`. The test suite signs in to a real Dovecot through them when Dovecot is installed.
+- `MAIL_IMAP_HOST` and `MAIL_SMTP_HOST` are shown to people as their mail app settings.
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).
@@ -97,7 +105,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, mailboxes (IMAP/webmail), Redis-backed sign-in throttling for multi-node deployments.
+Passkeys, SSO, webmail inside SampMail, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.

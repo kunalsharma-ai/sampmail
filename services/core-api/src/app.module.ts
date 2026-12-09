@@ -22,6 +22,7 @@ import { WebhookService } from "./mailer/webhooks.js";
 import { InboundController, InboundService } from "./mailer/inbound.js";
 import { SystemMail } from "./system/system-mail.js";
 import { SmtpSubmission } from "./mailer/smtp-submission.js";
+import { MailboxesController, MailboxesService } from "./mailboxes/mailboxes.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
 
@@ -42,7 +43,7 @@ class MetaController {
   @Public() @Get()
   meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null };
   }
 }
 
@@ -59,12 +60,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService,
       ],
       exports: [CONFIG],
     };

@@ -12,6 +12,7 @@ export const CAN = {
   manageSettings: ["owner", "admin"] as Role[],
   manageDomains: ["owner", "admin", "developer"] as Role[],
   readAudit: ["owner", "admin"] as Role[],
+  manageMail: ["owner", "admin"] as Role[],
 };
 
 @Injectable()

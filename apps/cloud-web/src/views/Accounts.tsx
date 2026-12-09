@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Ban, Download, FileUp, KeyRound, Plus, RotateCcw, Search, Upload, Users, X } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveAccounts } from "./LiveAccounts";
 
 type Status = "Active" | "Suspended" | "Invited";
 interface Box { addr: string; name: string; type: "Person" | "Shared" | "Alias"; dept: string; used: number; quota: number; mfa: boolean; status: Status; last: string; delegates?: string[] }
@@ -26,7 +28,7 @@ const CSV_SAMPLE = [
   { name: "Sana Khan", addr: "sana@frequentresarch.com", dept: "HR", ok: false, note: "Domain frequentresarch.com isn't connected. Typo?" },
 ];
 
-export function Accounts() {
+function DemoAccounts() {
   const { prefs, notify, go } = useStore();
   const expert = atLeast(prefs.mode, "expert");
   const [boxes, setBoxes] = useState(BOXES);
@@ -131,4 +133,8 @@ export function Accounts() {
       )}
     </div>
   );
+}
+
+export function Accounts() {
+  return LIVE ? <LiveAccounts /> : <DemoAccounts />;
 }
