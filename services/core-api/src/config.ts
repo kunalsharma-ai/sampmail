@@ -28,7 +28,7 @@ export interface Config {
   /** Where people's mail apps connect for mailboxes (run by the hosting team's Dovecot and Postfix). Shown in the web app. */
   mailClient?: { imapHost: string; smtpHost: string } | null;
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
-  webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean } | null;
+  webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number } | null;
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
@@ -80,6 +80,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         imap: { host: env.WEBMAIL_IMAP_HOST, port: Number(env.WEBMAIL_IMAP_PORT ?? 993), tls: tls("WEBMAIL_IMAP_TLS", "tls") },
         smtp: { host: env.WEBMAIL_SMTP_HOST, port: Number(env.WEBMAIL_SMTP_PORT ?? 587), tls: tls("WEBMAIL_SMTP_TLS", "starttls") },
         rejectUnauthorized: env.WEBMAIL_TLS_INSECURE !== "true",
+        // Files attached to one message, before encoding. 7 MB stays under Postfix's default 10 MB message_size_limit once base64-encoded.
+        maxAttachmentBytes: Math.round(Number(env.WEBMAIL_MAX_ATTACHMENT_MB ?? 7) * 1024 * 1024),
       };
     })() : null,
     smtpSubmission: env.SMTP_SUBMISSION_PORT ? (() => {

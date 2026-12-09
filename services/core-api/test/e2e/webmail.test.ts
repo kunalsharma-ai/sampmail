@@ -39,7 +39,7 @@ before(async () => {
     mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, webmail,
   });
-  const app = await createApp(cfg({ imap: { host: "127.0.0.1", port: dovecot?.port ?? 1, tls: "none" }, smtp: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" }, rejectUnauthorized: true }), dns);
+  const app = await createApp(cfg({ imap: { host: "127.0.0.1", port: dovecot?.port ?? 1, tls: "none" }, smtp: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" }, rejectUnauthorized: true, maxAttachmentBytes: 200_000 }), dns);
   await app.listen(0, "127.0.0.1"); base = (await app.getUrl()).replace("[::1]", "127.0.0.1") + "/v1"; closers.push(() => app.close());
   const app2 = await createApp(cfg(null), dns);
   await app2.listen(0, "127.0.0.1"); bare = (await app2.getUrl()).replace("[::1]", "127.0.0.1") + "/v1"; closers.push(() => app2.close());
@@ -62,7 +62,7 @@ test("without webmail set up, the API says so", async () => {
   assert.equal(r.status, 503); assert.equal(r.body.error, "webmail_unavailable");
 });
 
-test("webmail: sign in with the mailbox password, read, flag, move, reply, sent copy", { skip: !hasDovecot && "Dovecot not installed" }, async () => {
+test("webmail: sign in with the mailbox password, read, flag, move, reply, sent copy, attachments, drafts", { skip: !hasDovecot && "Dovecot not installed" }, async () => {
   const owner = (await call("POST", "/auth/register", { body: { email: "owner@fr.example", name: "Kunal", password: "a long enough passphrase" } })).body.token;
   const org = (await call("POST", "/orgs", { token: owner, body: { name: "Frequent Research" } })).body.id;
   const d = (await call("POST", `/orgs/${org}/domains`, { token: owner, body: { name: "frequentresearch.example" } })).body;
@@ -102,7 +102,7 @@ test("webmail: sign in with the mailbox password, read, flag, move, reply, sent 
 
   const rep = list.messages[0];
   const msg = (await call("GET", `/webmail/messages/${rep.uid}?folder=INBOX`, { webmail: W })).body;
-  assert.match(msg.html, /<b>attached<\/b>/); assert.deepEqual(msg.attachments.map((a: any) => a.filename), ["r.csv"]);
+  assert.match(msg.html, /<b>attached<\/b>/); assert.match(msg.text, /attached/); assert.doesNotMatch(msg.text, /<b>/); assert.deepEqual(msg.attachments.map((a: any) => a.filename), ["r.csv"]);
   const att = await call("GET", `/webmail/messages/${rep.uid}/attachments/0?folder=INBOX`, { webmail: W });
   assert.equal(att.headers.get("content-type"), "application/octet-stream"); assert.match(att.headers.get("content-disposition") ?? "", /attachment; filename\*=UTF-8''r\.csv/);
   assert.equal(att.body.toString(), "a,b\r\n1,2");
@@ -125,6 +125,34 @@ test("webmail: sign in with the mailbox password, read, flag, move, reply, sent 
   assert.deepEqual((await call("GET", `/webmail/messages?folder=${sentFolder}`, { webmail: W })).body.messages.map((m: any) => m.subject), ["Re: Quarterly survey Bcc: x@evil.example"]);
   assert.equal((await call("GET", "/webmail/messages?folder=INBOX", { webmail: W })).body.messages.find((m: any) => m.uid === q.uid).answered, true);
   assert.equal((await call("POST", "/webmail/send", { webmail: W, body: { to: [], subject: "x", text: "x" } })).status, 400);
+
+  // Attachments: forwarding keeps the original's files; new files come as base64; limits are enforced.
+  const fwd = await call("POST", "/webmail/send", { webmail: W, body: { to: ["meera@client.example"], subject: "Fwd: Report", text: "See below.", include: { folder: "INBOX", uid: rep.uid, indexes: [0] }, attachments: [{ filename: "notes.txt", contentType: "text/plain", content: Buffer.from("hello notes").toString("base64") }] } });
+  assert.equal(fwd.status, 200, JSON.stringify(fwd.body));
+  const fraw = submitted.at(-1)!.raw;
+  assert.match(fraw, /filename="?r\.csv"?/); assert.match(fraw, /filename="?notes\.txt"?/); assert.match(fraw, new RegExp(Buffer.from("a,b\r\n1,2").toString("base64").slice(0, 8)));
+  const big = Buffer.alloc(250_000, 7).toString("base64"); // over this test's 200 KB limit, and over the normal 100 KB JSON limit
+  const tooBig = await call("POST", "/webmail/send", { webmail: W, body: { to: ["x@client.example"], subject: "big", text: "", attachments: [{ filename: "big.bin", content: big }] } });
+  assert.equal(tooBig.status, 413); assert.equal(tooBig.body.error, "attachments_too_large");
+  assert.equal((await call("POST", "/webmail/send", { webmail: W, body: { to: ["x@client.example"], subject: "b", text: "", attachments: [{ filename: "x", content: "not base64!" }] } })).status, 400);
+  assert.equal((await call("POST", "/webmail/send", { webmail: W, body: { to: ["x@client.example"], subject: "b", text: "", include: { folder: "INBOX", uid: rep.uid, indexes: [5] } } })).body.error, "attachment_gone");
+
+  // Drafts: save (Bcc kept), replace keeping its attachment, then send it, which removes it from Drafts.
+  const before = submitted.length;
+  const d1 = await call("POST", "/webmail/drafts", { webmail: W, body: { to: ["ravi@client.example"], cc: [], bcc: ["boss@client.example"], subject: "Draft one", text: "First go", attachments: [{ filename: "plan.txt", content: Buffer.from("the plan").toString("base64") }] } });
+  assert.equal(d1.status, 200, JSON.stringify(d1.body)); assert.equal(d1.body.folder, "Drafts"); assert.ok(d1.body.uid);
+  assert.equal(submitted.length, before, "saving a draft sends nothing");
+  const dm = (await call("GET", `/webmail/messages/${d1.body.uid}?folder=Drafts`, { webmail: W })).body;
+  assert.deepEqual(dm.bcc.map((a: any) => a.address), ["boss@client.example"]); assert.deepEqual(dm.attachments.map((a: any) => a.filename), ["plan.txt"]);
+  const d2 = await call("POST", "/webmail/drafts", { webmail: W, body: { to: ["ravi@client.example"], bcc: ["boss@client.example"], subject: "Draft two", text: "Second go", include: { folder: "Drafts", uid: d1.body.uid, indexes: [0] }, draftUid: d1.body.uid } });
+  assert.equal(d2.status, 200, JSON.stringify(d2.body));
+  const drafts = (await call("GET", "/webmail/messages?folder=Drafts", { webmail: W })).body;
+  assert.deepEqual(drafts.messages.map((m: any) => [m.subject, m.attachments]), [["Draft two", true]]);
+  const ds = await call("POST", "/webmail/send", { webmail: W, body: { to: ["ravi@client.example"], bcc: ["boss@client.example"], subject: "Draft two", text: "Second go", include: { folder: "Drafts", uid: d2.body.uid, indexes: [0] }, draftUid: d2.body.uid } });
+  assert.equal(ds.status, 200, JSON.stringify(ds.body));
+  const dout = submitted.at(-1)!;
+  assert.deepEqual(dout.to.sort(), ["boss@client.example", "ravi@client.example"]); assert.doesNotMatch(dout.raw, /^Bcc:/m); assert.match(dout.raw, /plan\.txt/);
+  assert.equal((await call("GET", "/webmail/messages?folder=Drafts", { webmail: W })).body.total, 0);
 
   // Delete: to Trash, then for good from Trash.
   const mv = (await call("POST", `/webmail/messages/${q.uid}/move`, { webmail: W, body: { folder: "INBOX", to: "trash" } })).body;

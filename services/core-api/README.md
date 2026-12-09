@@ -63,8 +63,9 @@ People read and send their mailbox's email in the web app ("My Email"). Set `WEB
 - `POST /v1/webmail/login {address, password}`: the mailbox must be active in SampMail, and Dovecot checking the password over IMAP is the sign-in. The answer is an `smw_` token, sent back in the `x-webmail-session` header (separate from SampMail sign-in). Sessions end after 2 hours idle or 12 hours, on close, or as soon as Dovecot refuses the password (changed, suspended or deleted mailbox).
 - The mailbox password is kept only encrypted with a key made from the server secret *and* the session token, and only the token's hash is stored, so the database plus the server key can't recover it.
 - Folders, message list (50 per page, newest first, search), read (marks read), attachments (always downloaded, never opened inline), flag/unread, delete to Trash then for good, send/reply/forward through SMTP with the mailbox's own login, a copy saved in Sent.
+- Writing: files attached as base64 (`attachments`, up to 20 files and `WEBMAIL_MAX_ATTACHMENT_MB`, default 7 MB), and `include` to keep attachments from a stored message without re-uploading them (forwarding, editing a draft). `POST /v1/webmail/drafts` saves to Drafts (Bcc kept) and replaces the previous version when given `draftUid`; sending with `draftUid` removes the draft.
 - The web app shows HTML mail in a sandboxed frame with no scripts, and removes internet pictures, backgrounds and styles until the reader chooses "Show pictures".
-- Not yet: attachments when writing, drafts, rich-text writing.
+- Not yet: rich-text writing, automatic draft saving.
 
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.

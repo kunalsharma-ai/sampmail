@@ -2,7 +2,8 @@
  * Browser test of My Email (webmail) against a running Core API with WEBMAIL_* set, a Dovecot that reads the
  * API's mail_users view (see services/core-api/test/dovecot.ts) and an SMTP server for sending (e2e/smtp-sink.mjs).
  * The test drops two messages straight into the mailbox over IMAP (IMAP_PORT), then reads, downloads, replies,
- * searches, flags and deletes through the web app, and checks the reply reached the SMTP sink (MAIL_DIR).
+ * attaches files, forwards with the original attachment through a saved draft, searches, flags and deletes through
+ * the web app, and checks what reached the SMTP sink (MAIL_DIR).
  *   WEB_URL=http://127.0.0.1:8766/ DATABASE_URL=postgres://… IMAP_PORT=… MAIL_DIR=/tmp/mail node e2e/live-webmail.mjs
  */
 import { createRequire } from "node:module";
@@ -103,18 +104,38 @@ if ((await p.inputValue("#c-to")) !== "meera@partner.example") fail("reply-all T
 if ((await p.inputValue("#c-cc")) !== "ops@partner.example") fail("reply-all Cc " + await p.inputValue("#c-cc"));
 if ((await p.inputValue("#c-subject")) !== "Re: Invoice 4471 for November") fail("reply subject");
 await p.fill("#c-body", "Thanks Meera, paying this week.\n\n" + await p.inputValue("#c-body"));
+await p.setInputFiles("#c-files", { name: "quote.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 quote for Meera") });
+await p.waitForSelector("role=button[name='Remove quote.pdf']");
 await shot("w4-reply");
 await p.click("role=dialog >> role=button[name='Send']"); await p.waitForSelector("text=Sent.");
 await p.waitForTimeout(500);
-const sent = existsSync(MAIL_DIR) ? readdirSync(MAIL_DIR).filter((f) => f.startsWith("meera@partner.example.")).map((f) => readFileSync(`${MAIL_DIR}/${f}`, "utf8")).find((s) => s.includes(`invoice-${RUN}@partner.example`)) : undefined;
+const sinkFor = (rcpt, marker) => existsSync(MAIL_DIR) ? readdirSync(MAIL_DIR).filter((f) => f.startsWith(`${rcpt}.`)).map((f) => readFileSync(`${MAIL_DIR}/${f}`, "utf8")).find((s) => s.includes(marker)) : undefined;
+const sent = sinkFor("meera@partner.example", `invoice-${RUN}@partner.example`);
 if (!sent) fail("reply didn't reach the SMTP server");
 if (!sent.includes(`X-Sink-User: ${ADDRESS}`)) fail("reply wasn't submitted with the mailbox login");
 if (!/^In-Reply-To: <invoice-/m.test(sent)) fail("reply has no In-Reply-To");
+if (!/filename="?quote\.pdf/.test(sent) || !sent.includes(Buffer.from("%PDF-1.4 quote for Meera").toString("base64"))) fail("reply is missing its attachment");
 await p.waitForSelector("role=button[name=/Meera Shah: Invoice 4471/] >> [aria-label=Replied]");
 
 // The copy in Sent.
 await p.click("role=navigation[name=Folders] >> text=Sent");
 await p.waitForSelector("text=Re: Invoice 4471 for November"); await shot("w5-sent");
+
+// Forward with the original attachment, saved as a draft first, then finished from Drafts.
+await p.click("role=navigation[name=Folders] >> text=Inbox"); await p.click("role=button[name=/Meera Shah: Invoice 4471/]");
+await p.click("role=region[name=Message] >> role=button[name=Forward]"); await p.waitForSelector("role=button[name='Remove invoice-4471.csv']");
+await p.fill("#c-to", "accounts@partner.example");
+await p.click("role=button[name='Save draft']"); await p.waitForSelector("text=Draft saved.");
+await p.click("role=dialog >> role=button[name=Close]");
+await p.click("role=navigation[name=Folders] >> text=Drafts"); await p.click("role=button[name=/Fwd: Invoice 4471/]");
+await p.click("role=button[name='Edit draft']"); await p.waitForSelector("role=button[name='Remove invoice-4471.csv']");
+if ((await p.inputValue("#c-to")) !== "accounts@partner.example") fail("draft lost its recipient");
+await shot("w5b-draft");
+await p.click("role=dialog >> role=button[name='Send']"); await p.waitForSelector("text=Sent.");
+await p.waitForSelector("text=No messages here.");
+await p.waitForTimeout(500);
+const fwd = sinkFor("accounts@partner.example", "Fwd: Invoice 4471");
+if (!fwd || !/filename="?invoice-4471\.csv/.test(fwd) || !fwd.includes(Buffer.from("item,amount").toString("base64").slice(0, 12))) fail("forward is missing the original attachment");
 
 // Search, flag, mark unread, delete to Trash and for good.
 await p.click("role=navigation[name=Folders] >> text=Inbox");
