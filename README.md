@@ -26,7 +26,6 @@ and otherwise runs as the clearly labelled Phase 1 prototype.
 apps/        cloud-web: the web app (live with the API, or the labelled prototype without it)
 services/    core-api: NestJS API, send API, SMTP submission and background workers
 packages/    fluent-4d (design system), sampguide (contextual help + intent search), email-builder
-infrastructure/, ai/   (Phase 2+)
 docs/        architecture, guides
 ```
 
