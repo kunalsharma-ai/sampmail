@@ -15,6 +15,7 @@ interface SessionCtx {
   login: (email: string, password: string) => Promise<void>;
   register: (name: string, email: string, password: string) => Promise<void>;
   verifyMfa: (code: string) => Promise<void>;
+  adopt: (token: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -58,6 +59,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await refresh();
   }, [refresh]);
 
+  /** Signs in with a session token the API handed over another way (a passkey). */
+  const adopt = useCallback(async (token: string) => { tokenStore.set(token); await refresh(); }, [refresh]);
+
   const verifyMfa = useCallback(async (code: string) => {
     await api("POST", "/auth/mfa/verify", { code });
     await refresh();
@@ -77,8 +81,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<SessionCtx>(() => ({
     live: LIVE, stage, me, orgId, org: me?.organisations.find((o) => o.id === orgId) ?? null,
-    selectOrg, login, register, verifyMfa, logout, refresh,
-  }), [stage, me, orgId, selectOrg, login, register, verifyMfa, logout, refresh]);
+    selectOrg, login, register, verifyMfa, logout, refresh, adopt,
+  }), [stage, me, orgId, selectOrg, login, register, verifyMfa, logout, refresh, adopt]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

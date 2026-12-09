@@ -43,7 +43,7 @@ export async function api<T = any>(method: "GET" | "POST" | "PUT" | "PATCH" | "D
   return data as T;
 }
 
-export interface Me { id: string; email: string; name: string; mfaEnabled: boolean; organisations: { id: string; name: string; slug: string; role: string; managed_by?: string | null }[]; platformAdmin?: boolean }
+export interface Me { id: string; email: string; name: string; mfaEnabled: boolean; organisations: { id: string; name: string; slug: string; role: string; managed_by?: string | null }[]; platformAdmin?: boolean; passkeys?: number; signedInWith?: "password" | "passkey" | "sso" }
 export type CheckStatus = "pass" | "warn" | "fail";
 export interface DnsCheck { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx"; status: CheckStatus; message: string; found: string[]; fix?: string }
 export interface DnsRecord { purpose: DnsCheck["id"]; type: "TXT" | "MX"; host: string; value: string; priority?: number }
