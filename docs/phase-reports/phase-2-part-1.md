@@ -68,3 +68,11 @@ Date: 2026-12-09
 - `GET /v1/meta` (public). The module Overview shows the SMTP settings; "Forgot your password?" only appears when the server can email resets.
 - Tests: 22 unit, 47 e2e (6 new with a real SMTP client, including a STARTTLS-only instance with a generated certificate). Browser tests live-flow, live-modules and live-accounts all pass.
 - Hosting note: open the submission port (587) on the API host or put an SMTP-aware TCP proxy in front.
+
+## Part 9 — mailboxes and aliases (same day)
+- Mailboxes (generated or typed passwords, storage quota, suspend, new password, delete) and aliases on verified domains; owners/admins manage, everyone in the organisation can see. All audited.
+- Passwords in Dovecot's `{SHA512-CRYPT}` format (own implementation, checked against the specification's vectors, `openssl passwd -6`, the system crypt(3) and `doveadm pw`).
+- Read-only views for Postfix and Dovecot plus a hosting guide (`docs/infrastructure/mail-servers.md`). A real Dovecot 2.3 signed in over IMAP through the views in the tests: new mailbox works, wrong password refused, reset takes effect, suspended refused. Postfix maps are documented but not run here.
+- Web app: live Email Accounts screen (mailboxes, aliases, mail app settings). Browser test `live-mailboxes.mjs` passes, no overflow on a phone.
+- Tests: 27 unit, 54 e2e.
+- Not yet: webmail inside SampMail (people use a mail app until then), per-plan mailbox limits.

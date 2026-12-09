@@ -1,0 +1,96 @@
+# Connecting Postfix and Dovecot to SampMail Core
+
+For the hosting team. SampMail Core keeps mailboxes, aliases and domains in PostgreSQL and exposes four read-only
+views. Postfix and Dovecot query those views directly, so a mailbox created in the web app works for IMAP and SMTP
+straight away, and a suspended one stops at once.
+
+| View | Used by | Columns |
+|---|---|---|
+| `mail_domains` | Postfix `virtual_mailbox_domains` | `domain` |
+| `mail_users` | Dovecot passdb + userdb, Postfix `virtual_mailbox_maps` | `username`, `password` (`{SHA512-CRYPT}$6$rounds=100000$…`), `domain`, `local_part`, `maildir` (`domain/local/`), `quota_rule` (`*:storage=5120M`) |
+| `mail_alias_map` | Postfix `virtual_alias_maps` | `address`, `destinations` (comma-separated) |
+| `mail_sender_logins` | Postfix `smtpd_sender_login_maps` | `address`, `login` |
+
+Only active mailboxes on verified domains appear.
+
+## 1. A read-only database user
+
+Run once as a database superuser, after the API's migrations:
+
+```sql
+CREATE ROLE sampmail_mail LOGIN PASSWORD 'choose-a-long-password';
+GRANT CONNECT ON DATABASE sampmail_core TO sampmail_mail;
+GRANT USAGE ON SCHEMA public TO sampmail_mail;
+GRANT SELECT ON mail_domains, mail_users, mail_alias_map, mail_sender_logins TO sampmail_mail;
+```
+
+It can read the four views and nothing else (no tables, no API keys, no DKIM keys).
+
+## 2. Dovecot (tested)
+
+`/etc/dovecot/dovecot-sql.conf.ext`:
+
+```
+driver = pgsql
+connect = host=DB_HOST port=5432 dbname=sampmail_core user=sampmail_mail password=…
+default_pass_scheme = SHA512-CRYPT
+password_query = SELECT username AS user, password FROM mail_users WHERE username = '%u'
+user_query = SELECT 'maildir:/var/vmail/' || maildir AS mail, 'vmail' AS uid, 'vmail' AS gid, quota_rule FROM mail_users WHERE username = '%u'
+iterate_query = SELECT username AS user FROM mail_users
+```
+
+`conf.d/10-auth.conf`: `!include auth-sql.conf.ext` (and disable `auth-system`). Keep `disable_plaintext_auth = yes` and
+TLS on 993.
+
+The API's test suite starts a real Dovecot 2.3 against these views and checks that a new mailbox signs in over IMAP,
+a wrong password is refused, a password reset takes effect, and a suspended mailbox is refused
+(`services/core-api/test/e2e/mailboxes.test.ts`; skipped where Dovecot isn't installed, such as CI).
+
+## 3. Postfix (not yet tested here)
+
+`/etc/postfix/pgsql/domains.cf`:
+```
+hosts = DB_HOST
+user = sampmail_mail
+password = …
+dbname = sampmail_core
+query = SELECT domain FROM mail_domains WHERE domain = '%s'
+```
+`mailboxes.cf`: same connection, `query = SELECT maildir FROM mail_users WHERE username = '%s'`
+`aliases.cf`: same connection, `query = SELECT destinations FROM mail_alias_map WHERE address = '%s'`
+`sender-logins.cf`: same connection, `query = SELECT login FROM mail_sender_logins WHERE address = '%s'`
+
+`main.cf`:
+```
+virtual_mailbox_domains = pgsql:/etc/postfix/pgsql/domains.cf
+virtual_mailbox_maps    = pgsql:/etc/postfix/pgsql/mailboxes.cf
+virtual_alias_maps      = pgsql:/etc/postfix/pgsql/aliases.cf
+virtual_transport       = lmtp:unix:private/dovecot-lmtp
+smtpd_sender_login_maps = pgsql:/etc/postfix/pgsql/sender-logins.cf
+smtpd_sasl_type = dovecot
+smtpd_sasl_path = private/auth
+# on the 587 submission service:
+#   -o smtpd_tls_security_level=encrypt -o smtpd_sasl_auth_enable=yes
+#   -o smtpd_sender_restrictions=reject_sender_login_mismatch
+#   -o smtpd_recipient_restrictions=permit_sasl_authenticated,reject
+```
+
+These queries are straightforward lookups on the views above, but Postfix itself hasn't been run against them in
+this build environment. Please test them with `postmap -q`:
+
+```
+postmap -q anita@yourdomain.com pgsql:/etc/postfix/pgsql/mailboxes.cf     # → yourdomain.com/anita/
+postmap -q support@yourdomain.com pgsql:/etc/postfix/pgsql/aliases.cf     # → anita@…,ravi@…
+```
+
+## 4. Tell the web app where people connect
+
+Set on the API: `MAIL_IMAP_HOST=imap.yourdomain.com` and `MAIL_SMTP_HOST=smtp.yourdomain.com`. The Email Accounts
+screen shows them under "Mail app settings" (IMAP 993 SSL/TLS, SMTP 587 STARTTLS).
+
+## Notes
+
+- Deleting a mailbox in SampMail stops sign-in and delivery immediately. The stored mail under `/var/vmail/<domain>/<local>/`
+  stays until you remove it, so it can be recovered or exported.
+- Quotas are passed to Dovecot as `quota_rule`; enable the `quota` plugin for them to be enforced.
+- `postmaster@` and `abuse@` can't be mailboxes, but can be aliases, and should be: mail providers expect them to reach a person.
