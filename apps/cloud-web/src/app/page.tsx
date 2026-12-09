@@ -15,6 +15,7 @@ import { Servers } from "@/views/Servers";
 import { Campaigns } from "@/views/Campaigns";
 import { Automation } from "@/views/Automation";
 import { AiCentre } from "@/views/AiCentre";
+import { PublicSite, Signup } from "@/views/PublicSite";
 
 function View() {
   const { route } = useStore();
@@ -35,10 +36,18 @@ function View() {
   }
 }
 
+function Root() {
+  const { route } = useStore();
+  // The public website and sign-up are outside the signed-in app shell.
+  if (route === "site") return <PublicSite />;
+  if (route === "signup") return <Signup />;
+  return <Shell><View /></Shell>;
+}
+
 export default function Page() {
   return (
     <StoreProvider>
-      <Shell><View /></Shell>
+      <Root />
     </StoreProvider>
   );
 }

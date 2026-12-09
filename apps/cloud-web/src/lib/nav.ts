@@ -31,6 +31,7 @@ export const nav: NavItem[] = [
   { label: "Developer Centre", icon: Code2, route: "developer", mode: "expert", phase: 5 },
   { label: "Security", icon: ShieldCheck, route: "security", mode: "expert", phase: 2 },
   { label: "Help Centre", icon: LifeBuoy, route: "help", mode: "simple", ready: true },
+  { label: "Public website", icon: Building2, route: "site", mode: "simple", ready: true },
   { label: "Settings", icon: Settings, route: "settings", mode: "simple", ready: true },
 ];
 
