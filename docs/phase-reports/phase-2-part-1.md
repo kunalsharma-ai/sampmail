@@ -141,3 +141,11 @@ Date: 2026-12-09
 - Web app: live Super Admin, shown only to the platform team: Overview, Organisations, People, Plans and prices, Invoices to record (bank payments with UTR, cancel), Resellers (approve, suspend).
 - Tests: 103 e2e (7 new super admin tests, including Core). Browser test `live-admin.mjs` passed: real sends in the overview, search by domain, suspend (send refused with the reason) and restore, trial extended, price confirmed, a bank payment recorded, a reseller approved, a person disabled (signed out) and enabled, and a non-admin refused.
 - Not yet: Postfix/Dovecot/Rspamd service health (those run on the hosting team's servers; the overview shows SampMail's own queue).
+
+## Part 20 — AI Centre on SampMail's own models (same day)
+- The API talks only to SampMail's own model server (vLLM's OpenAI-compatible API, `AI_BASE_URL`); hosted AI service addresses are refused at start-up. Hosting guide: docs/infrastructure/ai-server.md.
+- Writing help: write from notes, improve, shorten, subject lines; for shared inbox conversations, summaries and suggested replies grounded in the organisation's knowledge base (PostgreSQL full-text search, sources shown). Email text is passed as material, internal notes never leave SampMail, and every result is a suggestion a person edits and sends.
+- Requests are counted (not their content) with a monthly allowance per organisation; owners and admins can turn AI off; model server failures and timeouts are reported plainly.
+- Web app: live AI Centre (writing assistant, knowledge base, usage and settings) and "Suggest a reply" / "Summarise" in shared inbox conversations.
+- Tests: 110 e2e (7 new AI tests) against a stand-in model server; browser test `live-ai.mjs` passed: writing, subject lines, knowledge base search, a grounded suggested reply edited and sent (received by the SMTP server), summary, usage, AI off and on.
+- Not yet: the real model (GPU servers are still an open decision), so writing quality hasn't been judged; the prototype's "AI employees" aren't built.

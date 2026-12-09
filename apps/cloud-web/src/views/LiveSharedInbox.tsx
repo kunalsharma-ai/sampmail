@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Image as ImageIcon, Lock, Mail, MessageSquare, Paperclip, PenSquare, Plus, RefreshCw, Search, Send, Settings, Tag, Trash2, UserRound, Users, X } from "lucide-react";
+import { ArrowLeft, Image as ImageIcon, Lock, Mail, MessageSquare, Paperclip, PenSquare, Plus, RefreshCw, Search, Send, Settings, Sparkles, Tag, Trash2, UserRound, Users, X } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
-import { api, API_URL, ApiError, tokenStore, type Domain } from "@/lib/api";
+import { api, API_URL, ApiError, serverMeta, tokenStore, type Domain } from "@/lib/api";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 
 /** Live shared inboxes: support@-style addresses the team answers together. */
@@ -217,6 +217,22 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
   const [then, setThen] = useState<"pending" | "closed" | "open">("pending");
   const [tag, setTag] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ai, setAi] = useState(false);
+  const [aiBusy, setAiBusy] = useState<"reply" | "summarise" | null>(null);
+  const [summary, setSummary] = useState<string | null>(null);
+  const [sources, setSources] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => { serverMeta().then((m) => setAi(!!m.ai)).catch(() => setAi(false)); }, []);
+  useEffect(() => { setSummary(null); setSources([]); }, [id]);
+  // Suggestions only: the person reads and edits them before anything is sent.
+  const suggest = async (task: "reply" | "summarise") => {
+    if (task === "reply" && text.trim() && !window.confirm("Replace what you've written with a suggested reply?")) return;
+    setAiBusy(task);
+    try {
+      const r = await api<{ text: string; sources: { id: string; title: string }[] }>("POST", `/orgs/${orgId}/ai/write`, { task, conversationId: id, tone: "friendly" });
+      if (task === "reply") { setMode("reply"); setText(r.text); setSources(r.sources); } else setSummary(r.text);
+      setErr(null);
+    } catch (e) { setErr(errText(e)); } finally { setAiBusy(null); }
+  };
   const load = useCallback(async () => { try { setC(await api<Conv>("GET", `/orgs/${orgId}/conversations/${id}`)); setErr(null); } catch (e) { setErr(errText(e)); } }, [orgId, id]);
   useEffect(() => { setC(null); setText(""); }, [id]);
   useEffect(() => { void load(); }, [load, tick]);
@@ -280,6 +296,14 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
             <button type="button" role="tab" aria-selected={mode === "reply"} className="tab" onClick={() => setMode("reply")}>Reply to customer</button>
             <button type="button" role="tab" aria-selected={mode === "note"} className="tab" onClick={() => setMode("note")}>Internal note</button>
           </div>
+          {ai && mode === "reply" && (
+            <div className="flex gap-2 flex-wrap items-center">
+              <button type="button" className="btn btn-sm" disabled={!!aiBusy} onClick={() => void suggest("reply")}><Sparkles size={14} /> {aiBusy === "reply" ? "Writing…" : "Suggest a reply"}</button>
+              <button type="button" className="btn btn-sm" disabled={!!aiBusy} onClick={() => void suggest("summarise")}>{aiBusy === "summarise" ? "Summarising…" : "Summarise"}</button>
+              {sources.length > 0 && <span className="text-[12px] muted">Based on: {sources.map((x) => x.title).join(", ")}</span>}
+            </div>
+          )}
+          {summary && <div className="text-[13px] p-3 rounded-[10px] whitespace-pre-wrap" style={{ background: "var(--glass)" }} aria-label="Summary"><b className="block mb-1">Summary (AI, check before relying on it)</b>{summary}</div>}
           <textarea className="input min-h-[110px]" aria-label={mode === "note" ? "Internal note" : "Reply"} placeholder={mode === "note" ? "Only your team sees this." : `Reply to ${c.customer_email} as ${c.inbox_address}`} value={text} onChange={(e) => setText(e.target.value)} />
           {mode === "reply" && (
             <div className="flex gap-2 flex-wrap items-center">

@@ -35,8 +35,12 @@ export interface Config {
   seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null } | null;
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
   platformAdmins?: string[];
+  /** SampMail's own model server (vLLM's OpenAI-compatible API). Null: AI features are off and say so. */
+  ai?: { baseUrl: string; model: string; apiKey: string | null; timeoutMs: number; monthlyRequests: number } | null;
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
+
+const HOSTED_AI = /(^|\.)(openai\.com|anthropic\.com|googleapis\.com|openai\.azure\.com|cognitiveservices\.azure\.com|openrouter\.ai|together\.xyz|together\.ai|groq\.com|mistral\.ai|cohere\.ai|cohere\.com|fireworks\.ai|deepseek\.com|x\.ai|perplexity\.ai|replicate\.com|huggingface\.co|amazonaws\.com)$/i;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const need = (k: string) => {
@@ -107,6 +111,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       const prefix = env.INVOICE_PREFIX ?? "SM";
       if (!/^[A-Z0-9]{1,5}$/.test(prefix)) throw new Error("INVOICE_PREFIX must be 1-5 capital letters or digits (GST invoice numbers are at most 16 characters).");
       return { legalName: env.SELLER_LEGAL_NAME, gstin, address: need("SELLER_ADDRESS"), stateCode: gstin.slice(0, 2), email: need("SELLER_EMAIL"), invoicePrefix: prefix, bankDetails: env.SELLER_BANK_DETAILS?.replace(/\\n/g, "\n") || null };
+    })() : null,
+    ai: env.AI_BASE_URL ? (() => {
+      const url = new URL(env.AI_BASE_URL);
+      // The master spec forbids hosted AI services in production: only SampMail's own model servers.
+      if (HOSTED_AI.test(url.hostname)) throw new Error("AI_BASE_URL must point at SampMail's own model server (vLLM), not a hosted AI service.");
+      return { baseUrl: env.AI_BASE_URL.replace(/\/+$/, ""), model: need("AI_MODEL"), apiKey: env.AI_API_KEY || null, timeoutMs: Number(env.AI_TIMEOUT_MS ?? 60_000), monthlyRequests: Number(env.AI_MONTHLY_REQUESTS_PER_ORG ?? 2000) };
     })() : null,
     platformAdmins: (env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
