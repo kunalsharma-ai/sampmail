@@ -17,11 +17,11 @@ import { InfoButton } from "@/components/InfoButton";
 
 const TONE: Record<MessageStatus, string> = {
   queued: "tone-info", sending: "tone-info", deferred: "tone-warn", accepted: "tone-ok", failed: "tone-danger",
-  expired: "tone-warn", suppressed: "tone-warn", bounced: "tone-danger", complained: "tone-danger",
+  expired: "tone-warn", suppressed: "tone-warn", bounced: "tone-danger", complained: "tone-danger", cancelled: "",
 };
 const PLAIN_STATUS: Record<MessageStatus, string> = {
   queued: "Waiting to send", sending: "Sending", deferred: "Retrying later", accepted: "Accepted by relay", failed: "Failed",
-  expired: "Expired, not sent", suppressed: "Not sent (suppressed)", bounced: "Bounced", complained: "Marked as spam",
+  expired: "Expired, not sent", suppressed: "Not sent (suppressed)", bounced: "Bounced", complained: "Marked as spam", cancelled: "Cancelled, not sent",
 };
 const when = (s: string | null) => (s ? new Date(s).toLocaleString() : "never");
 const errText = (e: unknown) => (e as ApiError).message ?? "Something went wrong.";

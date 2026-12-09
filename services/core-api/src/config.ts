@@ -24,6 +24,8 @@ export interface Config {
   systemMail?: { orgSlug: string; moduleSlug: string } | null;
   /** Public URL of the web app, used in links inside those emails. */
   webAppUrl?: string | null;
+  /** Public URL of this API, for links that must reach it straight from an email (one-click unsubscribe). Unset: campaigns can't be sent. */
+  publicApiUrl?: string | null;
   /** SMTP submission for applications that can't call the HTTP API. Username: anything; password: a module API key. */
   /** Where people's mail apps connect for mailboxes (run by the hosting team's Dovecot and Postfix). Shown in the web app. */
   mailClient?: { imapHost: string; smtpHost: string } | null;
@@ -71,6 +73,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     webAppUrl: env.WEB_APP_URL ? (() => {
       const u = new URL(env.WEB_APP_URL);
       if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("WEB_APP_URL must use https.");
+      return u.toString().replace(/\/+$/, "");
+    })() : null,
+    publicApiUrl: env.PUBLIC_API_URL ? (() => {
+      const u = new URL(env.PUBLIC_API_URL);
+      if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("PUBLIC_API_URL must use https.");
       return u.toString().replace(/\/+$/, "");
     })() : null,
     mailClient: env.MAIL_IMAP_HOST && env.MAIL_SMTP_HOST ? { imapHost: env.MAIL_IMAP_HOST, smtpHost: env.MAIL_SMTP_HOST } : null,

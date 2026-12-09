@@ -23,6 +23,8 @@ import { InboundController, InboundService } from "./mailer/inbound.js";
 import { SystemMail } from "./system/system-mail.js";
 import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { MailboxesController, MailboxesService } from "./mailboxes/mailboxes.js";
+import { ListsController, ListsService } from "./campaigns/lists.js";
+import { CampaignsController, CampaignsService, CampaignWorker, UnsubscribeController } from "./campaigns/campaigns.js";
 import { DEFAULT_ATTACHMENT_BYTES, WebmailController, WebmailService } from "./webmail/webmail.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
@@ -44,7 +46,7 @@ class MetaController {
   @Public() @Get()
   meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl };
   }
 }
 
@@ -61,12 +63,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker,
       ],
       exports: [CONFIG],
     };

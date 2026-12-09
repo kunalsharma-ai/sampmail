@@ -58,6 +58,15 @@ Owners and admins create mailboxes (`/v1/orgs/:org/mailboxes`) and aliases (`/v1
 - Postfix and Dovecot read four views (`mail_domains`, `mail_users`, `mail_alias_map`, `mail_sender_logins`) with a read-only database user: see `docs/infrastructure/mail-servers.md`. The test suite signs in to a real Dovecot through them when Dovecot is installed.
 - `MAIL_IMAP_HOST` and `MAIL_SMTP_HOST` are shown to people as their mail app settings.
 
+## Campaigns
+Newsletters and announcements to contact lists, sent through a module (its verified sender, DKIM and limits). Needs `PUBLIC_API_URL`; `GET /v1/meta` reports `campaigns`.
+- Lists (`/v1/orgs/:org/lists`): add one person or import a CSV (email column, optional name or first/last name; up to 50,000 rows and 5 MB). Both require confirming consent, and each membership records where consent came from. People who unsubscribed stay unsubscribed: imports and staff can't sign them up again. Deleting a list deletes contacts that are in no other list.
+- Campaigns (`/v1/orgs/:org/campaigns`): drafts with `{{first_name}}`, `{{name}}`, `{{email}}` and `{{unsubscribe_url}}`; without the last one an unsubscribe footer is added. Test send, send now or schedule, unschedule, cancel (emails not yet handed over are not sent), duplicate. Only drafts can be edited or deleted.
+- Sending: a worker queues recipients in batches within the module's hourly and daily limits, which campaigns share with transactional mail; suppressed addresses are skipped. Each email has `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058 one-click).
+- Unsubscribe links (`/v1/unsubscribe/<message id>.<hmac>`): opening the link only asks, so link scanners can't unsubscribe people; the button or a mail app's one-click POST does.
+- Results: emails made, waiting, accepted by the relay, bounced, marked as spam, unsubscribed, not sent. Opens and clicks aren't tracked.
+- `CAN.manageCampaigns`: owners, admins, developers and members (not billing).
+
 ## Webmail
 People read and send their mailbox's email in the web app ("My Email"). Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` (with ports and TLS mode, see `.env.example`) to switch it on; `GET /v1/meta` reports `webmail: true`.
 - `POST /v1/webmail/login {address, password}`: the mailbox must be active in SampMail, and Dovecot checking the password over IMAP is the sign-in. The answer is an `smw_` token, sent back in the `x-webmail-session` header (separate from SampMail sign-in). Sessions end after 2 hours idle or 12 hours, on close, or as soon as Dovecot refuses the password (changed, suspended or deleted mailbox).
