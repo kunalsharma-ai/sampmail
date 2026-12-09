@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Check, CircleAlert, CircleX, Clock, Download, RotateCcw, Search } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveDelivery } from "./LiveDelivery";
 
 type Outcome = "delivered" | "deferred" | "bounced" | "expired" | "suppressed";
 interface Step { t: string; label: string; detail: string; state: "ok" | "warn" | "fail" | "wait" }
@@ -86,6 +88,10 @@ const FUNNEL: [string, number, string][] = [
 ];
 
 export function Delivery() {
+  return LIVE ? <LiveDelivery /> : <DemoDelivery />;
+}
+
+function DemoDelivery() {
   const { prefs, notify } = useStore();
   const expert = atLeast(prefs.mode, "expert");
   const [q, setQ] = useState("");

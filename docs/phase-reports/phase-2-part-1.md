@@ -101,3 +101,8 @@ Date: 2026-12-09
 - Unsubscribe links in automation emails stop the person: off the list for list automations, or out of that automation only for app events. Shares sender limits and skips suppressed addresses; waits when out of room.
 - Web app: live Automation screen (builder with reorderable steps, switch on/pause, people and their step-by-step history, start-from-your-app example, start for one person).
 - Tests: 29 unit, 68 e2e (5 new automation tests). Browser test `live-automation.mjs` passed: welcome + team emails on list join, event automation started by the API key and by hand, data placeholders and the country check, all emails received by the SMTP server.
+
+## Part 14 — delivery reports (same day)
+- `GET /v1/orgs/:org/reports/delivery`: totals, bounce and spam-report rates, per day in the reader's time zone, receiving domains, bounce reasons by status code, sources and suppressions, with warnings at the published 0.1%/0.3% spam and 2%/5% bounce lines (only after 100 emails handed over).
+- Web app: live Delivery Intelligence screen (period and sender filters, tiles, daily chart, domain table, reasons in plain language). Looking up a single email stays in Transactional Emails.
+- Tests: 72 e2e (4 new report tests). Browser test `live-delivery.mjs` passed: real sends through the relay plus recorded bounces and complaints, filters, 24-hour view, mobile.

@@ -76,6 +76,13 @@ Emails that go out by themselves (`/v1/orgs/:org/automations`). Each automation 
 - Emails share the module's hourly and daily limits; when there's no room, or the module is paused, the step waits 5 minutes and tries again.
 - Pause to edit; people already in it carry on from the same step number. Each person's history is kept (`/runs/:id`), and a team member can stop someone.
 
+## Delivery report
+`GET /v1/orgs/:org/reports/delivery?days=1..90&moduleId=&tz=Asia/Kolkata` (any member). Built from SampMail's own message records:
+- Totals by outcome, handed over (the relay accepted it; bounces and spam reports arrive afterwards), bounce rate ((bounced + failed) / attempted) and spam-report rate (complaints / handed over).
+- Per day in the reader's time zone, top 15 receiving domains, bounce/failure reasons grouped by enhanced status code with a recent example, where emails came from (apps, campaigns, automation) and the suppression list by reason.
+- Warnings once at least 100 emails were handed over: spam reports at 0.1% (warn) and 0.3% (danger, the line where Gmail and Yahoo start rejecting bulk mail), bounces at 2% and 5%, and a large waiting backlog.
+- Not measured: inbox vs spam placement, opens and clicks.
+
 ## Webmail
 People read and send their mailbox's email in the web app ("My Email"). Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` (with ports and TLS mode, see `.env.example`) to switch it on; `GET /v1/meta` reports `webmail: true`.
 - `POST /v1/webmail/login {address, password}`: the mailbox must be active in SampMail, and Dovecot checking the password over IMAP is the sign-in. The answer is an `smw_` token, sent back in the `x-webmail-session` header (separate from SampMail sign-in). Sessions end after 2 hours idle or 12 hours, on close, or as soon as Dovecot refuses the password (changed, suspended or deleted mailbox).
