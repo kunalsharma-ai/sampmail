@@ -1,0 +1,108 @@
+import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
+import nodemailer, { type Transporter } from "nodemailer";
+import { Db } from "../db/db.service.js";
+import { CONFIG, type Config } from "../config.js";
+import { open } from "../crypto/secretbox.js";
+
+/** Minutes to wait after each failed attempt. After the last one the message is marked failed. */
+export const RETRY_MINUTES = [1, 5, 15, 30, 60, 120, 240, 480];
+
+interface Claimed { id: string; org_id: string; to_email: string; subject: string; html: string; text_body: string; attempts: number; expires_at: Date | null;
+  from_email: string; from_name: string; domain: string; dkim_selector: string; dkim_private_enc: string }
+
+/**
+ * Hands queued messages to the SMTP relay (the hosting team's Postfix), DKIM-signed with the domain's key.
+ * "accepted" means the relay took the message; final delivery is reported later by the relay's bounce handling.
+ */
+@Injectable()
+export class DeliveryWorker implements OnModuleDestroy {
+  private log = new Logger("DeliveryWorker");
+  private transport: Transporter | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private running = false;
+
+  constructor(private db: Db, @Inject(CONFIG) private config: Config) {
+    const r = config.relay;
+    if (r) this.transport = nodemailer.createTransport({
+      host: r.host, port: r.port, secure: r.port === 465, requireTLS: r.tls === "require", ignoreTLS: r.tls === "none",
+      auth: r.user ? { user: r.user, pass: r.pass } : undefined, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000,
+    });
+  }
+
+  get configured() { return this.transport !== null; }
+
+  start(intervalMs = 2000) {
+    if (!this.transport) { this.log.warn("SMTP_RELAY_HOST is not set: messages stay queued until a relay is configured."); return; }
+    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+  }
+
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); this.transport?.close(); }
+
+  private event(id: string, type: string, detail: string) {
+    return this.db.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [id, type, detail]);
+  }
+
+  /** Processes one batch. Returns how many messages were handled. Safe to run on several workers at once. */
+  async tick(batch = 20): Promise<number> {
+    if (!this.transport || this.running) return 0;
+    this.running = true;
+    try {
+      const rows = (await this.db.query<Claimed>(
+        `UPDATE messages SET status = 'sending', attempts = attempts + 1, claimed_until = now() + interval '2 minutes'
+          WHERE id IN (
+            SELECT x.id FROM messages x JOIN mail_modules md ON md.id = x.module_id
+             WHERE md.paused_at IS NULL AND x.next_attempt_at <= now()
+               AND (x.status IN ('queued', 'deferred') OR (x.status = 'sending' AND x.claimed_until < now()))
+             ORDER BY x.next_attempt_at LIMIT $1 FOR UPDATE OF x SKIP LOCKED)
+          RETURNING id`, [batch])).rows;
+      for (const { id } of rows) await this.deliver(id);
+      return rows.length;
+    } finally {
+      this.running = false;
+    }
+  }
+
+  private async deliver(id: string) {
+    const m = (await this.db.query<Claimed>(
+      `SELECT x.id, x.org_id, x.to_email, x.subject, x.html, x.text_body, x.attempts, x.expires_at,
+              md.from_email, md.from_name, d.name AS domain, d.dkim_selector, d.dkim_private_enc
+         FROM messages x JOIN mail_modules md ON md.id = x.module_id JOIN domains d ON d.id = md.domain_id WHERE x.id = $1`, [id])).rows[0];
+
+    if (m.expires_at && m.expires_at.getTime() <= Date.now()) {
+      await this.db.query("UPDATE messages SET status = 'expired', claimed_until = NULL WHERE id = $1", [id]);
+      await this.event(id, "expired", "Not sent: it expired before it could be handed over. Sending an out-of-date code would only confuse the recipient.");
+      return;
+    }
+
+    try {
+      const info = await this.transport!.sendMail({
+        from: { name: m.from_name, address: m.from_email }, to: m.to_email, subject: m.subject, html: m.html, text: m.text_body,
+        headers: { "X-SampMail-Message-Id": m.id },
+        dkim: { domainName: m.domain, keySelector: m.dkim_selector, privateKey: open(this.config.secretKey, m.dkim_private_enc, `dkim:${m.domain}`) },
+      });
+      await this.db.query("UPDATE messages SET status = 'accepted', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, info.response]);
+      await this.event(id, "accepted", `Accepted by the relay: ${info.response}`);
+    } catch (e) {
+      const err = e as { responseCode?: number; response?: string; message: string };
+      const detail = err.response ?? err.message;
+      const permanent = typeof err.responseCode === "number" && err.responseCode >= 500;
+      if (permanent) {
+        await this.db.query("UPDATE messages SET status = 'failed', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, detail]);
+        await this.event(id, "failed", `Rejected permanently: ${detail}`);
+        if (/\b5\.1\.1\b|user unknown|no such user/i.test(detail)) {
+          await this.db.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1,$2,'hard_bounce') ON CONFLICT DO NOTHING", [m.org_id, m.to_email]);
+          await this.event(id, "suppressed", "The address doesn't exist, so it was added to the suppression list.");
+        }
+        return;
+      }
+      const wait = RETRY_MINUTES[m.attempts - 1];
+      if (wait === undefined) {
+        await this.db.query("UPDATE messages SET status = 'failed', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, detail]);
+        await this.event(id, "failed", `Gave up after ${m.attempts} attempts. Last error: ${detail}`);
+        return;
+      }
+      await this.db.query("UPDATE messages SET status = 'deferred', relay_response = $2, claimed_until = NULL, next_attempt_at = now() + make_interval(mins => $3) WHERE id = $1", [id, detail, wait]);
+      await this.event(id, "deferred", `Temporary problem (${detail}). Retrying in ${wait} minute${wait === 1 ? "" : "s"}.`);
+    }
+  }
+}

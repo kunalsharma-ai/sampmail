@@ -11,6 +11,8 @@ export interface Config {
   sessionHours: number;
   /** Web app origins allowed to call the API from a browser (exact match). Empty means none. */
   corsOrigins: string[];
+  /** SMTP relay (the hosting team's Postfix) that takes outgoing mail. Unset: mail stays queued. */
+  relay: { host: string; port: number; user?: string; pass?: string; tls: "require" | "opportunistic" | "none" } | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -34,6 +36,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       dmarcReportTo: need("MAIL_DMARC_REPORT_TO"),
     },
     sessionHours: Number(env.SESSION_HOURS ?? 12),
+    relay: env.SMTP_RELAY_HOST ? {
+      host: env.SMTP_RELAY_HOST,
+      port: Number(env.SMTP_RELAY_PORT ?? 587),
+      user: env.SMTP_RELAY_USER || undefined,
+      pass: env.SMTP_RELAY_PASS || undefined,
+      tls: (env.SMTP_RELAY_TLS ?? "require") as "require" | "opportunistic" | "none",
+    } : null,
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }

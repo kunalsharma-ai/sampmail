@@ -31,3 +31,10 @@ Date: 2026-12-09
 - Browser test `apps/cloud-web/e2e/live-flow.mjs` passed against a real API and PostgreSQL: register (including a validation error), create organisation, add and check a domain, turn on MFA (including a wrong code), sign out, sign in with a code. No unexpected console errors; no overflow at 390px.
 - The shared preview stays in simulated mode, since it can't reach an API.
 - Session tokens are kept in sessionStorage (cleared when the tab closes). Moving to HttpOnly cookies is planned once the web app and API share a domain.
+
+## Part 3 — Core module mailer (same day)
+- Modules with sender on a verified domain, hourly/daily limits, pause/resume; API keys (hashed, shown once, optional IP ranges, revocable); templates with `{{variables}}` (HTML-escaped, subject header-injection safe; OTP templates must contain `{{code}}`) and preview; suppression list.
+- `POST /v1/send` with idempotency keys, required-variable checks, rate limits, suppression and OTP expiry; `GET /v1/messages/:id` with event timeline.
+- Delivery worker: claims work with `SKIP LOCKED` (safe on several nodes), DKIM-signs with the domain key, hands to the configured SMTP relay, retries temporary errors, fails and suppresses "user unknown", drops expired OTPs, respects pauses. All actions audited.
+- Tested end to end against PostgreSQL and a real SMTP server: 10 mailer scenarios, including a cryptographic DKIM verification of the relayed message. Total: 15 unit and 22 e2e tests.
+- Not yet: bounce/complaint processing from the relay, webhooks back to modules, the web screens for the module mailer.
