@@ -10,6 +10,7 @@ import { Domains } from "@/views/Domains";
 import { Help } from "@/views/Help";
 import { Settings } from "@/views/Settings";
 import { Planned } from "@/views/Planned";
+import { Transactional } from "@/views/Transactional";
 
 function View() {
   const { route } = useStore();
@@ -21,6 +22,7 @@ function View() {
     case "domains": return <Domains />;
     case "help": return <Help />;
     case "settings": return <Settings />;
+    case "transactional": return <Transactional />;
     default: return <Planned route={route} />;
   }
 }

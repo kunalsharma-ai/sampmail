@@ -17,7 +17,7 @@ const ACTIONS: ActionCard[] = [
   { id: "compose", title: "Compose Email", desc: "Write and send a message", icon: PenLine, c1: "#875CFF", c2: "#315CF5", route: "inbox", mode: "simple" },
   { id: "inbox", title: "Open My Inbox", desc: `${demoStats.unread} unread messages`, icon: Inbox, c1: "#00CFE8", c2: "#00CFA6", route: "inbox", mode: "simple" },
   { id: "domain", title: "Add Domain", desc: "Use your own company domain", icon: Globe, c1: "#00CFA6", c2: "#315CF5", route: "domains", guide: "domain", mode: "simple" },
-  { id: "transactional", title: "Create Transactional Email", desc: "OTPs and alerts from your app", icon: Zap, c1: "#E7C58B", c2: "#FF7185", route: "create", guide: "transactional", mode: "simple" },
+  { id: "transactional", title: "Create Transactional Email", desc: "OTPs and alerts from your app", icon: Zap, c1: "#E7C58B", c2: "#FF7185", route: "transactional", guide: "transactional", mode: "simple" },
   { id: "campaign", title: "Create Email Campaign", desc: "Send to many people with consent", icon: Megaphone, c1: "#FF7185", c2: "#875CFF", route: "campaigns", mode: "simple" },
   { id: "automation", title: "Create Automation", desc: "Let routine emails run themselves", icon: Workflow, c1: "#315CF5", c2: "#875CFF", route: "automation", mode: "professional" },
   { id: "ai-employee", title: "Create AI Employee", desc: "A private AI assistant for a mailbox", icon: Bot, c1: "#875CFF", c2: "#00CFE8", route: "ai", guide: "ai-employee", mode: "simple" },

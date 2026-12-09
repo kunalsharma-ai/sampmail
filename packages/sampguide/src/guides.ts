@@ -71,7 +71,7 @@ export const guides: GuideEntry[] = [
     result: "Your application can automatically request email delivery through SampMail, with delivery events reported back.",
     safety: "Never send promotions through a transactional agent. Keep API keys in your server's secret store, never in website code.",
     advanced: "REST /v1/messages with idempotency keys, SMTP submission on 587 (STARTTLS) and 465 (TLS), signed webhooks, expiry-aware OTP queue, dedicated transactional IP pool.",
-    startRoute: "create",
+    startRoute: "transactional",
     tourId: "transactional",
     related: ["dkim", "domain"],
     difficulty: "Moderate",

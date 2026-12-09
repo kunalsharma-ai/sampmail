@@ -30,7 +30,7 @@ export const intentActions: IntentAction[] = [
     phrases: ["add domain", "connect domain", "verify domain", "my website domain", "dns", "mx record", "domain verification failing"] },
   { id: "dkim", label: "Set up DKIM, SPF and DMARC", description: "Email authentication records", route: "domains", mode: "professional",
     phrases: ["dkim", "spf", "dmarc", "authentication", "emails going to spam", "not delivered", "spam folder"] },
-  { id: "transactional", label: "Send automatic emails from my website", description: "OTP, password reset and notifications", route: "create", mode: "simple",
+  { id: "transactional", label: "Send automatic emails from my website", description: "OTP, password reset and notifications", route: "transactional", mode: "simple",
     phrases: ["otp", "send otp from website", "transactional", "password reset email", "connect my website", "automatic emails", "api", "smtp credentials", "notification email"] },
   { id: "campaign", label: "Send emails to many people", description: "Newsletters and campaigns", route: "create", mode: "simple",
     phrases: ["campaign", "newsletter", "bulk email", "mass email", "send to multiple people", "marketing"] },

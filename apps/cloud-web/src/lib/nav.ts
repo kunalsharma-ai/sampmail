@@ -23,7 +23,7 @@ export const nav: NavItem[] = [
   { label: "Email Accounts", icon: Mail, route: "accounts", mode: "professional", phase: 3 },
   { label: "Domains", icon: Globe, route: "domains", mode: "simple", ready: true },
   { label: "Mail Servers", icon: Server, route: "servers", mode: "expert", phase: 3 },
-  { label: "Transactional Emails", icon: Zap, route: "transactional", mode: "professional", phase: 5 },
+  { label: "Transactional Emails", icon: Zap, route: "transactional", mode: "professional", ready: true },
   { label: "Campaigns", icon: Megaphone, route: "campaigns", mode: "professional", phase: 6 },
   { label: "Automation", icon: Workflow, route: "automation", mode: "professional", phase: 6 },
   { label: "AI Centre", icon: Sparkles, route: "ai", mode: "professional", phase: 9 },

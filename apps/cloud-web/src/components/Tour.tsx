@@ -31,7 +31,7 @@ export const tours: TourDef[] = [
     id: "transactional", title: "Create a transactional email",
     steps: [
       { route: "create", target: "create-senders", title: "Application senders", body: "OTP and notification senders live here. They are sender identities, not mailboxes." },
-      { route: "create", target: "create-transactional", title: "Transactional sender", body: "This sets up a mail agent with its own credentials. The full flow arrives in Phase 5." },
+      { route: "transactional", target: "tx-create", title: "Create a mail agent", body: "A mail agent gives one application its own sender, credentials, limits and delivery reports. Press it to walk through the five steps." },
     ],
   },
   {
