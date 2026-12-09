@@ -32,7 +32,7 @@ export const intentActions: IntentAction[] = [
     phrases: ["dkim", "spf", "dmarc", "authentication", "emails going to spam", "not delivered", "spam folder"] },
   { id: "transactional", label: "Send automatic emails from my website", description: "OTP, password reset and notifications", route: "transactional", mode: "simple",
     phrases: ["otp", "send otp from website", "transactional", "password reset email", "connect my website", "automatic emails", "api", "smtp credentials", "notification email"] },
-  { id: "campaign", label: "Send emails to many people", description: "Newsletters and campaigns", route: "create", mode: "simple",
+  { id: "campaign", label: "Send emails to many people", description: "Newsletters and campaigns", route: "campaigns", mode: "simple",
     phrases: ["campaign", "newsletter", "bulk email", "mass email", "send to multiple people", "marketing"] },
   { id: "ai-employee", label: "Create an AI assistant", description: "AI employee for a mailbox", route: "create", mode: "simple",
     phrases: ["ai assistant", "ai employee", "agent", "automatic replies with ai", "bot"] },

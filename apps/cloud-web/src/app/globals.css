@@ -7,6 +7,7 @@
 .sm-flow { animation: sm-flow calc(1.6s / max(var(--motion), 0.001)) linear infinite; }
 @keyframes sm-flow { to { stroke-dashoffset: -18; } }
 [data-sm-motion="off"] .sm-flow, [data-sm-theme="performance"] .sm-flow { animation: none; }
+ul.pl-5, ol.pl-5 { list-style: revert; }
 @keyframes sm-float { to { transform: translateY(-8px); } }
 [data-sm-motion="off"] .sm-float, [data-sm-theme="performance"] .sm-float, [data-sm-theme="contrast"] .sm-float { animation: none; }
 @media (prefers-reduced-motion: reduce) { .sm-float, .sm-flow, .animate-spin { animation: none; } }

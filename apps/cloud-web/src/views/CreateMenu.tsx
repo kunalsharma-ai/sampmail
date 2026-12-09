@@ -41,9 +41,9 @@ const GROUPS: Group[] = [
       { id: "otp", label: "OTP sender", desc: "One-time codes that expire fast", icon: KeyRound, creates: "Sender identity", mode: "simple", phase: 5, guide: "transactional" , route: "transactional" },
       { id: "noreply", label: "No-reply sender", desc: "Outgoing only", icon: MailPlus, creates: "Sender identity", mode: "professional", phase: 5 , route: "transactional" },
       { id: "notify", label: "Automated notification sender", desc: "System and workflow alerts", icon: BellRing, creates: "Sender identity", mode: "professional", phase: 5 , route: "transactional" },
-      { id: "marketing", label: "Marketing sender", desc: "Campaigns, kept apart from transactional", icon: Megaphone, creates: "Sender identity", mode: "simple", phase: 6 },
-      { id: "newsletter", label: "Newsletter sender", desc: "Regular updates to subscribers", icon: Newspaper, creates: "Sender identity", mode: "professional", phase: 6 },
-      { id: "survey", label: "Survey invitation sender", desc: "Panel and survey invitations", icon: ClipboardList, creates: "Sender identity", mode: "professional", phase: 6 },
+      { id: "marketing", label: "Marketing sender", desc: "Campaigns, kept apart from transactional", icon: Megaphone, creates: "Sender identity", mode: "simple", phase: 6 , route: "campaigns" },
+      { id: "newsletter", label: "Newsletter sender", desc: "Regular updates to subscribers", icon: Newspaper, creates: "Sender identity", mode: "professional", phase: 6 , route: "campaigns" },
+      { id: "survey", label: "Survey invitation sender", desc: "Panel and survey invitations", icon: ClipboardList, creates: "Sender identity", mode: "professional", phase: 6 , route: "campaigns" },
     ],
   },
   {

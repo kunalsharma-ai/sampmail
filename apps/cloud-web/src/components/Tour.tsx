@@ -35,6 +35,12 @@ export const tours: TourDef[] = [
     ],
   },
   {
+    id: "campaign", title: "Create an email campaign",
+    steps: [
+      { route: "campaigns", target: "cp-create", title: "Start a campaign", body: "Four steps: audience, content, schedule and a pre-send check. Nothing goes out until it is approved." },
+    ],
+  },
+  {
     id: "deploy-server", title: "Deploy a mail server",
     steps: [
       { route: "servers", target: "sv-flow", title: "See how mail flows", body: "Each box is a part of your mail system. Select one to see its health in plain language." },
