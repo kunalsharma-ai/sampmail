@@ -50,6 +50,13 @@ With live mode on, **Transactional Emails** in the web app manages modules for r
 - The log never returns message bodies, and digits in OTP-template subjects are masked, so one-time codes aren't visible to people reading logs.
 - Browser test: `apps/cloud-web/e2e/live-modules.mjs`.
 
+## SMTP submission
+For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
+- Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).
+- Every recipient becomes a normal message on that module: same limits, suppression list, DKIM, retries, webhooks and log. The module's sender address is always used, whatever the client puts in From.
+- Limits and pauses answer 451 (clients retry later); the same Message-ID and recipient are never queued twice, so retries after a dropped connection are safe. Up to 50 recipients and 10 MB per message; attachments are refused for now (554).
+- `GET /v1/meta` tells the web app whether SMTP is on and where, and whether password reset by email is available.
+
 ## Password reset and invitations
 SampMail's own emails go through an ordinary module, so they're DKIM-signed, retried and logged like everything else. Create an organisation and module for them (for example `sampmail-ops/system`, sending from `no-reply@` a verified domain), then set `SYSTEM_MAIL_MODULE` and `WEB_APP_URL`.
 - `POST /v1/auth/password-reset {email}` always answers the same way, whether or not the account exists; at most 3 emails per account per hour. Links work once, for 30 minutes. Accounts with MFA must also enter a code (5 wrong codes end the link). A reset signs out every device and emails a notice.
