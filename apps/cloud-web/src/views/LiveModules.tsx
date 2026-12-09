@@ -5,7 +5,7 @@ import { Copy, Pause, Play, Plus, RefreshCw, Search, Send, Trash2, X } from "luc
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import {
-  api, ApiError, API_URL,
+  api, ApiError, API_URL, serverMeta, type ServerMeta,
   type ApiKey, type MailModule, type MailTemplate, type MessageDetail, type MessageRow, type MessageStatus, type Suppression, type WebhookDelivery,
 } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
@@ -186,6 +186,8 @@ function Overview({ m, canManage, onChange }: { m: MailModule; canManage: boolea
     try { onChange(await api<MailModule>("PATCH", `/orgs/${orgId}/modules/${m.id}`, body)); notify(msg); }
     catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
   };
+  const [meta, setMeta] = useState<ServerMeta | null>(null);
+  useEffect(() => { serverMeta().then(setMeta).catch(() => setMeta(null)); }, []);
   const sample = `curl -X POST ${API_URL || "https://core-api.yourdomain"}/v1/send \\\n  -H "Authorization: Bearer smk_…" -H "content-type: application/json" \\\n  -d '{"to":"user@example.com","template":"otp","vars":{"code":"482913"},"idempotency_key":"otp-<user>-<time>"}'`;
   return (
     <div className="grid gap-4">
@@ -212,6 +214,19 @@ function Overview({ m, canManage, onChange }: { m: MailModule; canManage: boolea
         <b className="text-[14px]">Sending from code</b>
         <div className="flex gap-2 items-start"><pre className="mono text-[12px] p-3 rounded-[12px] scroll-x flex-1 m-0" style={{ background: "var(--surface)" }}>{sample}</pre>
           <button className="icon-btn" aria-label="Copy example" onClick={() => copy(sample)}><Copy size={14} /></button></div>
+      </div>
+      <div className="grid gap-1">
+        <b className="text-[14px]">Sending by SMTP</b>
+        {meta?.smtpSubmission ? (
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[13px] m-0">
+            <dt className="muted">Server</dt><dd className="m-0 mono">{meta.smtpSubmission.host ?? "(ask your administrator)"}</dd>
+            <dt className="muted">Port</dt><dd className="m-0 mono">{meta.smtpSubmission.port}</dd>
+            <dt className="muted">Security</dt><dd className="m-0">{meta.smtpSubmission.starttls ? "STARTTLS (required before signing in)" : "None: this server is set up for local testing only"}</dd>
+            <dt className="muted">Username</dt><dd className="m-0">Anything, such as <span className="mono">{m.slug}</span></dd>
+            <dt className="muted">Password</dt><dd className="m-0">An API key of this module</dd>
+          </dl>
+        ) : <span className="text-[13px] muted">SMTP sending isn't switched on for this server. Use the HTTP API above.</span>}
+        <span className="text-[12px] faint">Mail always goes out from {m.from_email}. Attachments aren't supported yet; up to 50 recipients per message, each logged separately.</span>
       </div>
     </div>
   );

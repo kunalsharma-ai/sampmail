@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /** Configuration from environment variables. Fails fast on anything missing or unsafe. */
 export interface Config {
   databaseUrl: string;
@@ -23,6 +24,8 @@ export interface Config {
   systemMail?: { orgSlug: string; moduleSlug: string } | null;
   /** Public URL of the web app, used in links inside those emails. */
   webAppUrl?: string | null;
+  /** SMTP submission for applications that can't call the HTTP API. Username: anything; password: a module API key. */
+  smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -65,6 +68,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       const u = new URL(env.WEB_APP_URL);
       if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("WEB_APP_URL must use https.");
       return u.toString().replace(/\/+$/, "");
+    })() : null,
+    smtpSubmission: env.SMTP_SUBMISSION_PORT ? (() => {
+      const tls = env.SMTP_TLS_KEY_FILE && env.SMTP_TLS_CERT_FILE ? { key: readFileSync(env.SMTP_TLS_KEY_FILE), cert: readFileSync(env.SMTP_TLS_CERT_FILE) } : null;
+      const allowInsecure = env.SMTP_SUBMISSION_INSECURE === "true";
+      if (!tls && !allowInsecure) throw new Error("SMTP submission needs SMTP_TLS_KEY_FILE and SMTP_TLS_CERT_FILE, so API keys never cross the network in clear text.");
+      return { port: Number(env.SMTP_SUBMISSION_PORT), publicHost: env.SMTP_SUBMISSION_PUBLIC_HOST || null, tls, allowInsecure };
     })() : null,
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };

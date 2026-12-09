@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Building2, KeyRound, Mail } from "lucide-react";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, serverMeta } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
 export function Card({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
@@ -50,6 +50,8 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
   const [mode, setMode] = useState<"in" | "up" | "forgot">(initialMode);
   const [f, setF] = useState({ name: "", email: initialEmail, password: "" });
   const [sent, setSent] = useState<string | null>(null);
+  const [canReset, setCanReset] = useState(false);
+  useEffect(() => { serverMeta().then((m) => setCanReset(m.passwordResetByEmail)).catch(() => setCanReset(false)); }, []);
   const { busy, err, run } = useForm();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
@@ -79,7 +81,7 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
         <Problem err={err} />
         <button className="btn btn-primary justify-center" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
-      {mode === "in" && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
+      {mode === "in" && canReset && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
       <button className="btn btn-ghost justify-center" onClick={() => setMode(mode === "in" ? "up" : "in")}>{mode === "in" ? "New to SampMail? Create an account" : "Already have an account? Sign in"}</button>
     </Card>
   );

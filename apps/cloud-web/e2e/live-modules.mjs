@@ -39,7 +39,7 @@ if (process.env.DATABASE_URL) {
   const pg = require("pg"); const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
   await c.query("UPDATE domains SET verified_at = now() WHERE name = $1", [DOMAIN]); await c.end();
 }
-await p.click("text=Create module"); await p.waitForSelector("text=Sending >> nth=0"); await shot("m2-module-created");
+await p.click("text=Create module"); await p.waitForSelector("text=Sending >> nth=0"); await p.waitForSelector("text=Sending by SMTP"); await shot("m2-module-created");
 
 await p.click("role=tab[name='API keys']"); await p.fill("#key-name", "MFR production"); await p.click("text=Create key");
 await p.waitForSelector("text=New API key"); const key = await p.locator("code.mono").first().innerText();

@@ -1,4 +1,4 @@
-import { Controller, Get, Module, type DynamicModule } from "@nestjs/common";
+import { Controller, Get, Inject, Module, type DynamicModule } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { Resolver } from "node:dns/promises";
 import { CONFIG, type Config } from "./config.js";
@@ -21,6 +21,7 @@ import { ModulesController, SendController } from "./mailer/mailer.controller.js
 import { WebhookService } from "./mailer/webhooks.js";
 import { InboundController, InboundService } from "./mailer/inbound.js";
 import { SystemMail } from "./system/system-mail.js";
+import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
 
@@ -31,6 +32,17 @@ class HealthController {
   async health() {
     await this.db.query("SELECT 1");
     return { ok: true, service: "sampmail-core-api" };
+  }
+}
+
+/** What a signed-out client may know about this server: which product it is and how to reach SMTP submission. */
+@Controller("meta")
+class MetaController {
+  constructor(@Inject(CONFIG) private config: Config) {}
+  @Public() @Get()
+  meta() {
+    const s = this.config.smtpSubmission;
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl };
   }
 }
 
@@ -47,12 +59,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission,
       ],
       exports: [CONFIG],
     };

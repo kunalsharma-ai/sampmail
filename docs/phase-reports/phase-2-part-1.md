@@ -62,3 +62,9 @@ Date: 2026-12-09
 - Invitations: owners/admins invite by email with a role; 7-day one-use links bound to the invited email; re-invite replaces; withdraw; the list shows whether the email went out. Without email set up the inviter gets the link to pass on.
 - Web app: "Forgot your password?", reset page, invitation page (sign in or create the account with the email filled in, then accept), and a Team section in Settings (invite, roles, remove, leave, withdraw).
 - Tests: 22 unit, 41 e2e (8 new for resets, invitations and leaving). Browser test `live-accounts.mjs` passed: invite emailed → link opened → account created → joined as developer → forgot password → emailed link → new password → signed in; a used link is refused.
+
+## Part 8 — SMTP submission (same day)
+- SMTP submission server inside Core (`SMTP_SUBMISSION_PORT`): STARTTLS required before AUTH (a certificate is mandatory outside local tests), any username + module API key, each recipient queued through the same pipeline as the HTTP API. Limits/pauses return 451, duplicates by Message-ID are ignored, attachments refused for now.
+- `GET /v1/meta` (public). The module Overview shows the SMTP settings; "Forgot your password?" only appears when the server can email resets.
+- Tests: 22 unit, 47 e2e (6 new with a real SMTP client, including a STARTTLS-only instance with a generated certificate). Browser tests live-flow, live-modules and live-accounts all pass.
+- Hosting note: open the submission port (587) on the API host or put an SMTP-aware TCP proxy in front.
