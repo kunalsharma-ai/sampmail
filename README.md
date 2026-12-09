@@ -11,18 +11,21 @@ Two products from one codebase, with fully separate production infrastructure:
 
 ## Status
 
-Phase 0 (discovery and plan) and Phase 1 (design system and interactive prototype) are in progress.
-Nothing in this repository sends real email yet. Prototype screens use clearly labelled simulated data.
+Phase 2 (the real build) is feature-complete for launch and waiting on hosting. The API in `services/core-api` sends real
+email through your own Postfix relay; the web app in `apps/cloud-web` uses it when built with `NEXT_PUBLIC_SAMPMAIL_API_URL`,
+and otherwise runs as the clearly labelled Phase 1 prototype.
 
-See [docs/architecture/00-phase0-plan.md](docs/architecture/00-phase0-plan.md).
+- Deploying: [docs/infrastructure/deploy.md](docs/infrastructure/deploy.md)
+- What's built, part by part: [docs/phase-reports/phase-2-part-1.md](docs/phase-reports/phase-2-part-1.md)
+- API reference and security decisions: [services/core-api/README.md](services/core-api/README.md)
+- Original plan: [docs/architecture/00-phase0-plan.md](docs/architecture/00-phase0-plan.md)
 
 ## Layout
 
 ```
-apps/        cloud-web (Phase 1 prototype), later core-web, admins, webmail, public site…
-services/    NestJS services (Phase 2+)
-packages/    fluent-4d (design system), sampguide (contextual help + intent search)
-infrastructure/, ai/   (Phase 2+)
+apps/        cloud-web: the web app (live with the API, or the labelled prototype without it)
+services/    core-api: NestJS API, send API, SMTP submission and background workers
+packages/    fluent-4d (design system), sampguide (contextual help + intent search), email-builder
 docs/        architecture, guides
 ```
 

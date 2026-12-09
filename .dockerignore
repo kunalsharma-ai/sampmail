@@ -1,0 +1,11 @@
+**/node_modules
+**/.next
+**/dist
+apps/cloud-web/out
+apps/cloud-web/preview
+**/e2e-shots
+**/*.tsbuildinfo
+.git
+**/.env
+**/.env.*
+!**/.env.example

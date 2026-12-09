@@ -34,3 +34,41 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://postgres:ci@localhost:5432/sampmail_test
           TEST_REDIS_URL: redis://localhost:6379/0
+
+  # Builds both production images and checks they start: the API migrates an empty database and answers /health,
+  # and the web app is served by nginx with its security headers.
+  docker:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: sampmail_core
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -f services/core-api/Dockerfile -t sampmail-core-api .
+      - name: Build web image
+        run: docker build -f apps/cloud-web/Dockerfile --build-arg NEXT_PUBLIC_SAMPMAIL_API_URL=http://127.0.0.1:4000 -t sampmail-web .
+      - name: Start both and check them
+        run: |
+          docker run -d --name api --network host \
+            -e DATABASE_URL=postgres://postgres:ci@127.0.0.1:5432/sampmail_core -e MIGRATE_ON_START=true \
+            -e SAMPMAIL_SECRET_KEY="$(openssl rand -base64 32)" -e MAIL_SPF_INCLUDE=_spf.mail.example.com \
+            -e MAIL_MX_HOSTS=mx1.mail.example.com -e MAIL_DMARC_REPORT_TO=dmarc@mail.example.com -e PORT=4000 \
+            sampmail-core-api
+          docker run -d --name web -p 8080:8080 sampmail-web
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/health && break; sleep 2; done
+          curl -fsS http://127.0.0.1:4000/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:4000/v1/meta | grep -q '"product":"core"'
+          curl -fsS http://127.0.0.1:8080/ | grep -q SampMail
+          curl -fsSI http://127.0.0.1:8080/ | grep -qi "x-frame-options: DENY"
+          curl -fsSI http://127.0.0.1:8080/settings | grep -q "200"
+          docker exec api node -e "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1))"
+      - name: Logs on failure
+        if: failure()
+        run: docker logs api; docker logs web
