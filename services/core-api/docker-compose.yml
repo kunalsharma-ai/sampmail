@@ -1,0 +1,20 @@
+# Local development only. Production runs on the hosting team's own servers.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: sampmail
+      POSTGRES_PASSWORD: change-me
+      POSTGRES_DB: sampmail_core
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  core-api:
+    build: { context: ../.., dockerfile: services/core-api/Dockerfile }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://sampmail:change-me@postgres:5432/sampmail_core
+      MIGRATE_ON_START: "true"
+    ports: ["4000:4000"]
+    depends_on: [postgres]
+volumes:
+  pgdata:

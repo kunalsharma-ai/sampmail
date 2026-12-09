@@ -1,0 +1,51 @@
+import { Controller, Get, Module, type DynamicModule } from "@nestjs/common";
+import { APP_GUARD } from "@nestjs/core";
+import { Resolver } from "node:dns/promises";
+import { CONFIG, type Config } from "./config.js";
+import { DbModule } from "./db/db.module.js";
+import { Db } from "./db/db.service.js";
+import { Public, SessionGuard } from "./common/auth.js";
+import { AuditService } from "./audit/audit.service.js";
+import { IdentityService } from "./identity/identity.service.js";
+import { IdentityController } from "./identity/identity.controller.js";
+import { AccessService } from "./orgs/access.service.js";
+import { OrgsService } from "./orgs/orgs.service.js";
+import { OrgsController } from "./orgs/orgs.controller.js";
+import { DNS_RESOLVER, DomainsService } from "./domains/domains.service.js";
+import { DomainsController } from "./domains/domains.controller.js";
+import type { DnsResolver } from "./domains/dns-checker.js";
+
+@Controller("health")
+class HealthController {
+  constructor(private db: Db) {}
+  @Public() @Get()
+  async health() {
+    await this.db.query("SELECT 1");
+    return { ok: true, service: "sampmail-core-api" };
+  }
+}
+
+export function realResolver(): DnsResolver {
+  const r = new Resolver({ timeout: 3000, tries: 2 });
+  return { resolveTxt: (n) => r.resolveTxt(n), resolveMx: (n) => r.resolveMx(n) };
+}
+
+/** One modular monolith: identity, organisations, domains and audit, with strict module boundaries inside. */
+@Module({})
+export class AppModule {
+  static register(config: Config, resolver: DnsResolver = realResolver()): DynamicModule {
+    return {
+      module: AppModule,
+      global: true,
+      imports: [DbModule],
+      controllers: [HealthController, IdentityController, OrgsController, DomainsController],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        { provide: DNS_RESOLVER, useValue: resolver },
+        { provide: APP_GUARD, useClass: SessionGuard },
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService,
+      ],
+      exports: [CONFIG],
+    };
+  }
+}

@@ -1,13 +1,20 @@
 {
   "name": "sampmail",
   "private": true,
-  "description": "SampMail — Intelligent Communication Operating System (Cloud + Core monorepo)",
-  "workspaces": ["apps/*", "packages/*"],
+  "description": "SampMail \u2014 Intelligent Communication Operating System (Cloud + Core monorepo)",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "services/*"
+  ],
   "scripts": {
     "dev": "npm run dev -w @sampmail/cloud-web",
-    "build": "npm run build -w @sampmail/cloud-web",
+    "build": "npm run build -w @sampmail/cloud-web && npm run build -w @sampmail/core-api",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present"
+    "test": "npm run test --workspaces --if-present",
+    "test:e2e": "npm run test:e2e -w @sampmail/core-api"
   },
-  "engines": { "node": ">=22" }
+  "engines": {
+    "node": ">=22"
+  }
 }
