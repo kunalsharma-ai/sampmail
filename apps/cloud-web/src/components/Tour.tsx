@@ -51,6 +51,7 @@ export const tours: TourDef[] = [
     id: "ai-employee", title: "Create your first AI employee",
     steps: [
       { route: "home", target: "card-ai-employee", title: "AI employees", body: "AI employees run on SampMail's own servers and start in draft-and-approval mode." },
+      { route: "ai", target: "ai-create", title: "Create one", body: "Pick a role, a mailbox, the documents it may use, what it may do, and how independent it is. Money and admin actions are always blocked." },
     ],
   },
 ];

@@ -34,7 +34,7 @@ export const intentActions: IntentAction[] = [
     phrases: ["otp", "send otp from website", "transactional", "password reset email", "connect my website", "automatic emails", "api", "smtp credentials", "notification email"] },
   { id: "campaign", label: "Send emails to many people", description: "Newsletters and campaigns", route: "campaigns", mode: "simple",
     phrases: ["campaign", "newsletter", "bulk email", "mass email", "send to multiple people", "marketing"] },
-  { id: "ai-employee", label: "Create an AI assistant", description: "AI employee for a mailbox", route: "create", mode: "simple",
+  { id: "ai-employee", label: "Create an AI assistant", description: "AI employee for a mailbox", route: "ai", mode: "simple",
     phrases: ["ai assistant", "ai employee", "agent", "automatic replies with ai", "bot"] },
   { id: "server", label: "Create a mail server", description: "Dedicated or self-hosted server", route: "servers", mode: "expert",
     phrases: ["mail server", "dedicated server", "deploy server", "vps", "postfix", "own server"] },

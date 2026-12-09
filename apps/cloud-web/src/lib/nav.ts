@@ -26,7 +26,7 @@ export const nav: NavItem[] = [
   { label: "Transactional Emails", icon: Zap, route: "transactional", mode: "professional", ready: true },
   { label: "Campaigns", icon: Megaphone, route: "campaigns", mode: "professional", ready: true },
   { label: "Automation", icon: Workflow, route: "automation", mode: "professional", ready: true },
-  { label: "AI Centre", icon: Sparkles, route: "ai", mode: "professional", phase: 9 },
+  { label: "AI Centre", icon: Sparkles, route: "ai", mode: "professional", ready: true },
   { label: "Delivery Intelligence", icon: Activity, route: "delivery", mode: "professional", phase: 5 },
   { label: "Developer Centre", icon: Code2, route: "developer", mode: "expert", phase: 5 },
   { label: "Security", icon: ShieldCheck, route: "security", mode: "expert", phase: 2 },

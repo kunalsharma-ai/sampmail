@@ -182,7 +182,7 @@ export const guides: GuideEntry[] = [
     requirements: ["A mailbox to assign", "Knowledge documents", "An approver"],
     result: "Drafts or actions within the limits you set, each one logged, with an emergency stop.",
     safety: "Start in draft-and-approval mode. AI employees never get admin credentials, financial actions or unrestricted data access. All AI runs on SampMail's own servers.",
-    startRoute: "create",
+    startRoute: "ai",
     tourId: "ai-employee",
     difficulty: "Moderate",
   },

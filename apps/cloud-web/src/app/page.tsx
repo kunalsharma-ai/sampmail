@@ -14,6 +14,7 @@ import { Transactional } from "@/views/Transactional";
 import { Servers } from "@/views/Servers";
 import { Campaigns } from "@/views/Campaigns";
 import { Automation } from "@/views/Automation";
+import { AiCentre } from "@/views/AiCentre";
 
 function View() {
   const { route } = useStore();
@@ -29,6 +30,7 @@ function View() {
     case "servers": return <Servers />;
     case "campaigns": return <Campaigns />;
     case "automation": return <Automation />;
+    case "ai": return <AiCentre />;
     default: return <Planned route={route} />;
   }
 }
