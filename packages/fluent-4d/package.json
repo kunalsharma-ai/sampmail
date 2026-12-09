@@ -1,0 +1,8 @@
+{
+  "name": "@sampmail/fluent-4d",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Samp Fluent 4D — Luxury Intelligence Design System (tokens, themes, glass primitives)",
+  "main": "tokens.ts",
+  "exports": { ".": "./tokens.ts", "./styles.css": "./styles.css" }
+}
