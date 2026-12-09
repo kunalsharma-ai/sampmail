@@ -25,6 +25,7 @@
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "imapflow": "^2.12.2",
     "mailparser": "^3.15.2",
     "nodemailer": "^10.6.5",
     "pg": "^8.23.1",

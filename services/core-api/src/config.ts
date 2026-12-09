@@ -27,6 +27,8 @@ export interface Config {
   /** SMTP submission for applications that can't call the HTTP API. Username: anything; password: a module API key. */
   /** Where people's mail apps connect for mailboxes (run by the hosting team's Dovecot and Postfix). Shown in the web app. */
   mailClient?: { imapHost: string; smtpHost: string } | null;
+  /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
+  webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean } | null;
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
@@ -72,6 +74,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       return u.toString().replace(/\/+$/, "");
     })() : null,
     mailClient: env.MAIL_IMAP_HOST && env.MAIL_SMTP_HOST ? { imapHost: env.MAIL_IMAP_HOST, smtpHost: env.MAIL_SMTP_HOST } : null,
+    webmail: env.WEBMAIL_IMAP_HOST && env.WEBMAIL_SMTP_HOST ? (() => {
+      const tls = (k: string, d: string) => { const v = env[k] ?? d; if (!["tls", "starttls", "none"].includes(v)) throw new Error(`${k} must be tls, starttls or none.`); return v as "tls" | "starttls" | "none"; };
+      return {
+        imap: { host: env.WEBMAIL_IMAP_HOST, port: Number(env.WEBMAIL_IMAP_PORT ?? 993), tls: tls("WEBMAIL_IMAP_TLS", "tls") },
+        smtp: { host: env.WEBMAIL_SMTP_HOST, port: Number(env.WEBMAIL_SMTP_PORT ?? 587), tls: tls("WEBMAIL_SMTP_TLS", "starttls") },
+        rejectUnauthorized: env.WEBMAIL_TLS_INSECURE !== "true",
+      };
+    })() : null,
     smtpSubmission: env.SMTP_SUBMISSION_PORT ? (() => {
       const tls = env.SMTP_TLS_KEY_FILE && env.SMTP_TLS_CERT_FILE ? { key: readFileSync(env.SMTP_TLS_KEY_FILE), cert: readFileSync(env.SMTP_TLS_CERT_FILE) } : null;
       const allowInsecure = env.SMTP_SUBMISSION_INSECURE === "true";
