@@ -3,6 +3,7 @@ import type { Request } from "express";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
+import { PlanService } from "../billing/plans.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { Zod } from "../common/zod.js";
@@ -22,7 +23,7 @@ export function generatePassword() {
 
 @Injectable()
 export class MailboxesService {
-  constructor(private db: Db, private audit: AuditService, private access: AccessService) {}
+  constructor(private db: Db, private audit: AuditService, private access: AccessService, private plans: PlanService) {}
 
   private async domain(orgId: string, domainId: string) {
     const d = await this.db.one("SELECT id, name, verified_at FROM domains WHERE id = $1 AND org_id = $2", [domainId, orgId]);
@@ -46,6 +47,9 @@ export class MailboxesService {
 
   async create(user: AuthUser, orgId: string, b: { domainId: string; localPart: string; name: string; quotaMb: number; password?: string }, ip: string | null) {
     await this.access.require(user, orgId, CAN.manageMail);
+    await this.plans.requireSeat(orgId);
+    const maxMb = await this.plans.maxQuotaMb(orgId);
+    if (maxMb !== null && b.quotaMb > maxMb) throw new BadRequestException({ error: "plan_quota", message: `Your plan allows mailboxes up to ${Math.round(maxMb / 1024)} GB.`, fields: [{ field: "quotaMb", problem: `At most ${maxMb} MB on your plan.` }] });
     const d = await this.domain(orgId, b.domainId);
     const address = `${b.localPart}@${d.name}`.toLowerCase();
     await this.addressFree(address, b.localPart);

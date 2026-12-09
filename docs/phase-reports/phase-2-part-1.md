@@ -119,3 +119,10 @@ Date: 2026-12-09
 - Web app: My Email now has "My mailbox" and "Shared inboxes". Inbox setup and settings for admins, conversation list with filters and search, conversation view (HTML in the same locked-down frame as webmail, pictures blocked until allowed), notes, replies, new email.
 - Tests: 82 e2e (6 new shared inbox tests). Browser test `live-shared-inbox.mjs` passed: inbox added in the app, mail delivered as Postfix would, assigned, tagged, noted, replied (checked at the relay: From, In-Reply-To, signature), the customer's answer threaded back and reopened the conversation, a new email sent.
 - Not yet: Postfix itself hasn't been run here; no per-person read/unread state, collision warnings or canned replies yet.
+
+## Part 17 — billing for SampMail Cloud (same day)
+- Plans (Starter, Business, Enterprise; prices are placeholders marked "to be confirmed"), a 14-day Business trial, and limits enforced in the API: seats for mailboxes, mailbox size, features per plan, and a monthly allowance of app/campaign/automation emails. Core deployments are never limited or billed.
+- GST invoices: billing details with GSTIN checking, CGST/SGST or IGST by place of supply, SAC 998315, numbering per financial year, first month on start, prorated upgrades, downgrades at period end, renewals, cancel at period end, past due and suspension after 14 days, payments recorded by platform admins (with MFA).
+- Web app: live Billing screen (plan and usage, plan cards, choose seats, invoices with a printable tax invoice, how to pay by bank transfer, billing details).
+- Tests: 33 unit (4 new money/GST tests), 90 e2e (8 new billing tests). Browser test `live-billing.mjs` passed: trial shown, bad GSTIN refused, details saved, Business chosen for 5 seats, invoice ₹1,245 + IGST ₹224.10 = ₹1,469.10 opened and checked, paid → plan active.
+- Not yet: online payment (waiting on the gateway choice), resellers, and a super admin screen for prices and payments.

@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Db } from "../db/db.service.js";
+import { PlanService } from "../billing/plans.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
@@ -10,7 +11,7 @@ const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limi
 
 @Injectable()
 export class ModulesService {
-  constructor(private db: Db, private audit: AuditService, private access: AccessService) {}
+  constructor(private db: Db, private audit: AuditService, private access: AccessService, private plans: PlanService) {}
 
   async module(user: AuthUser, orgId: string, moduleId: string, roles = CAN.view) {
     await this.access.require(user, orgId, roles);
@@ -61,6 +62,7 @@ export class ModulesService {
   }
 
   async createKey(user: AuthUser, orgId: string, moduleId: string, b: { name: string; allowedIps: string[] }, ip: string | null) {
+    await this.plans.requireFeature(orgId, "transactional");
     const m = await this.module(user, orgId, moduleId, CAN.manageDomains);
     const key = newToken("smk");
     const row = await this.db.one(

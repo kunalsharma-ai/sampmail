@@ -31,6 +31,10 @@ export interface Config {
   mailClient?: { imapHost: string; smtpHost: string } | null;
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number } | null;
+  /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
+  seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null } | null;
+  /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
+  platformAdmins?: string[];
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
@@ -97,6 +101,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       if (!tls && !allowInsecure) throw new Error("SMTP submission needs SMTP_TLS_KEY_FILE and SMTP_TLS_CERT_FILE, so API keys never cross the network in clear text.");
       return { port: Number(env.SMTP_SUBMISSION_PORT), publicHost: env.SMTP_SUBMISSION_PUBLIC_HOST || null, tls, allowInsecure };
     })() : null,
+    seller: env.SELLER_LEGAL_NAME ? (() => {
+      const gstin = (env.SELLER_GSTIN ?? "").toUpperCase();
+      if (!/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) throw new Error("SELLER_GSTIN must be a 15-character GSTIN.");
+      const prefix = env.INVOICE_PREFIX ?? "SM";
+      if (!/^[A-Z0-9]{1,5}$/.test(prefix)) throw new Error("INVOICE_PREFIX must be 1-5 capital letters or digits (GST invoice numbers are at most 16 characters).");
+      return { legalName: env.SELLER_LEGAL_NAME, gstin, address: need("SELLER_ADDRESS"), stateCode: gstin.slice(0, 2), email: need("SELLER_EMAIL"), invoicePrefix: prefix, bankDetails: env.SELLER_BANK_DETAILS?.replace(/\\n/g, "\n") || null };
+    })() : null,
+    platformAdmins: (env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }
