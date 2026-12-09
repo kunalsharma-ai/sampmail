@@ -46,7 +46,7 @@ export class DeliveryReportService {
               (array_agg(left(x.relay_response, 200) ORDER BY x.created_at DESC))[1] AS example
          FROM messages x WHERE ${where} AND x.status IN ('bounced', 'failed') AND x.relay_response IS NOT NULL GROUP BY 1 ORDER BY 2 DESC LIMIT 10`, p)).rows;
     const sources = (await this.db.query(
-      `SELECT CASE WHEN x.campaign_id IS NOT NULL THEN 'campaigns' WHEN x.automation_id IS NOT NULL THEN 'automation' ELSE 'transactional' END AS source, count(*)::int AS n
+      `SELECT CASE WHEN x.campaign_id IS NOT NULL THEN 'campaigns' WHEN x.automation_id IS NOT NULL THEN 'automation' WHEN x.shared_inbox_id IS NOT NULL THEN 'shared_inbox' ELSE 'transactional' END AS source, count(*)::int AS n
          FROM messages x WHERE ${where} GROUP BY 1 ORDER BY 2 DESC`, p)).rows;
     const suppressions = Object.fromEntries((await this.db.query("SELECT reason, count(*)::int AS n FROM suppressions WHERE org_id = $1 GROUP BY reason", [orgId])).rows.map((r) => [r.reason, r.n]));
 

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil } from "lucide-react";
 import { API_URL, ApiError, serverMeta } from "@/lib/api";
+import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 
@@ -228,33 +229,12 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   );
 }
 
-const REMOTE = /(^|[\s,])(https?:)?\/\//i;
-/** Removes every way a message can fetch from the internet (pictures, backgrounds, styles, frames) unless pictures are allowed. */
-function blockRemote(html: string, images: boolean): string {
-  const d = new DOMParser().parseFromString(html, "text/html");
-  d.querySelectorAll("script, iframe, frame, object, embed, link, meta, base, form").forEach((el) => el.remove());
-  if (!images) {
-    d.querySelectorAll("*").forEach((el) => {
-      for (const a of ["src", "srcset", "background", "poster", "href", "xlink:href", "data"]) {
-        const v = el.getAttribute(a);
-        if (v && REMOTE.test(v) && !(el.tagName === "A" && a === "href")) el.removeAttribute(a);
-      }
-      const st = el.getAttribute("style");
-      if (st && /url\s*\(/i.test(st)) el.setAttribute("style", st.replace(/url\s*\([^)]*\)/gi, "none"));
-    });
-    d.querySelectorAll("style").forEach((el) => { el.textContent = (el.textContent ?? "").replace(/url\s*\([^)]*\)/gi, "none").replace(/@import[^;]*;?/gi, ""); });
-  }
-  return d.body ? `${d.head?.innerHTML ?? ""}${d.body.innerHTML}` : "";
-}
-
 function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash, onEditDraft }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean; onEditDraft?: () => void }) {
   const [images, setImages] = useState(false);
   useEffect(() => setImages(false), [m.uid]);
-  const remote = !!m.html && /<img[^>]+src=["']?https?:/i.test(m.html);
+  const remote = hasRemoteImages(m.html);
   // No scripts, no same-origin access, no network except images the reader allows.
-  const doc = m.html
-    ? `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: cid:${images ? " https: http:" : ""}"><base target="_blank"><style>body{font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#10182c;background:#fff;margin:12px;word-wrap:break-word}img{max-width:100%;height:auto}</style>${blockRemote(m.html, images)}`
-    : null;
+  const doc = m.html ? mailDoc(m.html, images) : null;
   return (
     <>
       <div className="flex items-center gap-1 flex-wrap">

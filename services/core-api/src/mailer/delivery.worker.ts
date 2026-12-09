@@ -9,6 +9,7 @@ import { WebhookService, type HookEvent } from "./webhooks.js";
 export { RETRY_MINUTES };
 
 interface Claimed { id: string; org_id: string; to_email: string; subject: string; html: string; text_body: string; attempts: number; expires_at: Date | null; unsubscribe_url: string | null;
+  thread_headers: { messageId: string; inReplyTo: string | null; references: string[]; cc: string[] } | null;
   from_email: string; from_name: string; domain: string; dkim_selector: string; dkim_private_enc: string }
 
 /**
@@ -52,8 +53,8 @@ export class DeliveryWorker implements OnModuleDestroy {
       const rows = (await this.db.query<Claimed>(
         `UPDATE messages SET status = 'sending', attempts = attempts + 1, claimed_until = now() + interval '2 minutes'
           WHERE id IN (
-            SELECT x.id FROM messages x JOIN mail_modules md ON md.id = x.module_id
-             WHERE md.paused_at IS NULL AND x.next_attempt_at <= now()
+            SELECT x.id FROM messages x LEFT JOIN mail_modules md ON md.id = x.module_id
+             WHERE (md.id IS NULL OR md.paused_at IS NULL) AND x.next_attempt_at <= now()
                AND (x.status IN ('queued', 'deferred') OR (x.status = 'sending' AND x.claimed_until < now()))
              ORDER BY x.next_attempt_at LIMIT $1 FOR UPDATE OF x SKIP LOCKED)
           RETURNING id`, [batch])).rows;
@@ -66,9 +67,11 @@ export class DeliveryWorker implements OnModuleDestroy {
 
   private async deliver(id: string) {
     const m = (await this.db.query<Claimed>(
-      `SELECT x.id, x.org_id, x.to_email, x.subject, x.html, x.text_body, x.attempts, x.expires_at, x.unsubscribe_url,
-              md.from_email, md.from_name, d.name AS domain, d.dkim_selector, d.dkim_private_enc
-         FROM messages x JOIN mail_modules md ON md.id = x.module_id JOIN domains d ON d.id = md.domain_id WHERE x.id = $1`, [id])).rows[0];
+      `SELECT x.id, x.org_id, x.to_email, x.subject, x.html, x.text_body, x.attempts, x.expires_at, x.unsubscribe_url, x.thread_headers,
+              coalesce(md.from_email, si.address::text) AS from_email, coalesce(md.from_name, si.name) AS from_name, d.name AS domain, d.dkim_selector, d.dkim_private_enc
+         FROM messages x LEFT JOIN mail_modules md ON md.id = x.module_id LEFT JOIN shared_inboxes si ON si.id = x.shared_inbox_id
+         JOIN domains d ON d.id = coalesce(md.domain_id, si.domain_id) WHERE x.id = $1`, [id])).rows[0];
+    const th = m.thread_headers;
 
     if (m.expires_at && m.expires_at.getTime() <= Date.now()) {
       await this.db.query("UPDATE messages SET status = 'expired', claimed_until = NULL WHERE id = $1", [id]);
@@ -79,13 +82,15 @@ export class DeliveryWorker implements OnModuleDestroy {
     try {
       const info = await this.transport!.sendMail({
         from: { name: m.from_name, address: m.from_email }, to: m.to_email, subject: m.subject, html: m.html, text: m.text_body,
+        // Shared inbox replies: our own Message-ID and the thread's, so mail apps keep the conversation together.
+        ...(th ? { messageId: `<${th.messageId}>`, ...(th.inReplyTo ? { inReplyTo: `<${th.inReplyTo}>` } : {}), ...(th.references.length ? { references: th.references.map((r) => `<${r}>`) } : {}), ...(th.cc.length ? { cc: th.cc } : {}) } : {}),
         headers: {
           "X-SampMail-Message-Id": m.id,
           // Campaign mail: one-click unsubscribe (RFC 8058), which Gmail and Yahoo require for bulk senders.
           ...(m.unsubscribe_url ? { "List-Unsubscribe": `<${m.unsubscribe_url}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } : {}),
         },
         // Per-message return address, so a later bounce report identifies exactly this message.
-        ...(this.config.bounceDomain ? { envelope: { from: `bounces+${m.id}@${this.config.bounceDomain}`, to: m.to_email } } : {}),
+        ...(this.config.bounceDomain ? { envelope: { from: `bounces+${m.id}@${this.config.bounceDomain}`, to: [m.to_email, ...(th?.cc ?? [])] } } : {}),
         dkim: { domainName: m.domain, keySelector: m.dkim_selector, privateKey: open(this.config.secretKey, m.dkim_private_enc, `dkim:${m.domain}`) },
       });
       await this.db.query("UPDATE messages SET status = 'accepted', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, info.response]);

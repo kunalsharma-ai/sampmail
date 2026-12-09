@@ -112,3 +112,10 @@ Date: 2026-12-09
 - Web app: live Template Studio. List, create from blank or a starter, the block editor and previews from the prototype, unsaved-changes marker, versions with restore. "Use this design": send a test, create a campaign draft, or save as an app template that apps send by name.
 - Email builder: pictures now take a real https address (and optional link); the footer's unsubscribe link no longer adds a "Preferences" link to a page that doesn't exist; new checks for picture addresses and for unsubscribe links in transactional designs.
 - Tests: 7 builder unit tests, 76 e2e (4 new design tests). Browser test `live-templates.mjs` passed: versions, restore, conflict refusal, a real test email with the picture, an OTP app template sent with an API key and received, a campaign draft.
+
+## Part 16 — shared inboxes (same day)
+- Shared inbox addresses on verified domains; Postfix hands their mail to `/v1/relay/shared` (pipe script and config in the hosting guide §6, new `mail_shared_inboxes` view). Messages are threaded by headers, then by sender and subject; duplicates are ignored; spam-flagged mail is set aside; attachments are stored.
+- Team work: statuses, assignment, tags, internal notes, replies and new emails sent as the inbox through the delivery worker with thread headers, signature, quoting, Cc, an hourly limit and delivery status per reply.
+- Web app: My Email now has "My mailbox" and "Shared inboxes". Inbox setup and settings for admins, conversation list with filters and search, conversation view (HTML in the same locked-down frame as webmail, pictures blocked until allowed), notes, replies, new email.
+- Tests: 82 e2e (6 new shared inbox tests). Browser test `live-shared-inbox.mjs` passed: inbox added in the app, mail delivered as Postfix would, assigned, tagged, noted, replied (checked at the relay: From, In-Reply-To, signature), the customer's answer threaded back and reopened the conversation, a new email sent.
+- Not yet: Postfix itself hasn't been run here; no per-person read/unread state, collision warnings or canned replies yet.

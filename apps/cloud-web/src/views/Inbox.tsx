@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Archive, Clock, FileText, Forward, Inbox as InboxIcon, PenLine, Reply, ReplyAll, Send, Sparkles, Star, Trash2, X, ShieldAlert, ChevronLeft, Users } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { demoMail } from "@/lib/demo-data";
@@ -8,6 +8,7 @@ import { SimBadge } from "@/components/InfoButton";
 import { SharedInbox } from "./SharedInbox";
 import { LIVE } from "@/lib/api";
 import { LiveWebmail } from "./LiveWebmail";
+import { LiveSharedInbox } from "./LiveSharedInbox";
 
 const FOLDERS = [
   { id: "inbox", label: "Inbox", icon: InboxIcon, count: 12 },
@@ -21,7 +22,23 @@ const FOLDERS = [
 ];
 
 export function Inbox() {
-  return LIVE ? <LiveWebmail /> : <DemoInbox />;
+  return LIVE ? <LiveInbox /> : <DemoInbox />;
+}
+
+/** Live: the person's own mailbox (webmail) and the team's shared inboxes, side by side. */
+function LiveInbox() {
+  const [tab, setTab] = useState<"mine" | "shared">("mine");
+  useEffect(() => { try { if (sessionStorage.getItem("sampmail.inbox-tab") === "shared") setTab("shared"); } catch { /* storage blocked */ } }, []);
+  const pick = (t: "mine" | "shared") => { setTab(t); try { sessionStorage.setItem("sampmail.inbox-tab", t); } catch { /* storage blocked */ } };
+  return (
+    <div className="max-w-[1400px] mx-auto h-full flex flex-col gap-3">
+      <div className="tabs self-start" role="tablist" aria-label="Mail">
+        <button role="tab" aria-selected={tab === "mine"} className="tab flex items-center gap-1.5" onClick={() => pick("mine")}><InboxIcon size={14} /> My mailbox</button>
+        <button role="tab" aria-selected={tab === "shared"} className="tab flex items-center gap-1.5" onClick={() => pick("shared")}><Users size={14} /> Shared inboxes</button>
+      </div>
+      {tab === "mine" ? <LiveWebmail /> : <LiveSharedInbox />}
+    </div>
+  );
 }
 
 function DemoInbox() {

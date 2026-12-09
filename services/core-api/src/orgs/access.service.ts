@@ -15,6 +15,8 @@ export const CAN = {
   manageMail: ["owner", "admin"] as Role[],
   /** Contact lists and campaigns: marketing work, so ordinary members can do it too; billing can't. */
   manageCampaigns: ["owner", "admin", "developer", "member"] as Role[],
+  /** Answering shared inboxes (support work): everyone except billing-only members. */
+  workInbox: ["owner", "admin", "developer", "member"] as Role[],
 };
 
 @Injectable()
