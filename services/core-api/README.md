@@ -76,6 +76,14 @@ Emails that go out by themselves (`/v1/orgs/:org/automations`). Each automation 
 - Emails share the module's hourly and daily limits; when there's no room, or the module is paused, the step waits 5 minutes and tries again.
 - Pause to edit; people already in it carry on from the same step number. Each person's history is kept (`/runs/:id`), and a team member can stop someone.
 
+## Shared inboxes
+Addresses like support@ that the team answers together (`/v1/orgs/:org/inboxes`, `/v1/orgs/:org/conversations`).
+- Owners and admins add an inbox on a verified domain (the address can't also be a mailbox or alias), set its name, signature and hourly sending limit (default 200), or delete it. Owner, admin, developer and member work in them; billing-only members don't see them.
+- Postfix hands each message to `POST /v1/relay/shared?rcpt=…` (Bearer `RELAY_INBOUND_TOKEN`, raw `message/rfc822`, up to 40 MB; see the hosting guide §6). The same `Message-ID` arriving twice is stored once.
+- Threading: a message that answers one in a conversation (`In-Reply-To`/`References`) joins it; otherwise the same sender with the same subject (ignoring Re:/Fwd:) in the last 30 days; otherwise a new conversation. New mail reopens a conversation, except automatic replies (`Auto-Submitted`). Mail marked `X-Spam: Yes` goes to Spam.
+- Conversations: open, waiting on customer (pending), closed, spam; assignee, tags, internal notes, attachments (up to 25 MB per message, always downloaded, never shown inline), the customer's earlier conversations.
+- Replies and new emails go through the delivery worker as the inbox (DKIM for its domain, its own `Message-ID`, `In-Reply-To`, `References`, optional Cc on the envelope too), quoting the customer's last message, with the signature. They count toward the inbox's hourly limit; addresses that hard-bounced before are refused. The delivery report counts them as "shared_inbox".
+
 ## Template Studio
 Block-built email designs (`/v1/orgs/:org/designs`), kept with their version history. The web app renders blocks with `packages/email-builder`; the API stores and checks them.
 - Blocks are validated on save: known block types only, colours as #RRGGBB, links and picture addresses https:// or a `{{placeholder}}`, up to 60 blocks.

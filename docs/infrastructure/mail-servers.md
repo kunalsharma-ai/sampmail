@@ -10,6 +10,7 @@ straight away, and a suspended one stops at once.
 | `mail_users` | Dovecot passdb + userdb, Postfix `virtual_mailbox_maps` | `username`, `password` (`{SHA512-CRYPT}$6$rounds=100000$…`), `domain`, `local_part`, `maildir` (`domain/local/`), `quota_rule` (`*:storage=5120M`) |
 | `mail_alias_map` | Postfix `virtual_alias_maps` | `address`, `destinations` (comma-separated) |
 | `mail_sender_logins` | Postfix `smtpd_sender_login_maps` | `address`, `login` |
+| `mail_shared_inboxes` | Postfix `virtual_mailbox_maps` + `transport_maps` | `address` |
 
 Only active mailboxes on verified domains appear.
 
@@ -21,10 +22,10 @@ Run once as a database superuser, after the API's migrations:
 CREATE ROLE sampmail_mail LOGIN PASSWORD 'choose-a-long-password';
 GRANT CONNECT ON DATABASE sampmail_core TO sampmail_mail;
 GRANT USAGE ON SCHEMA public TO sampmail_mail;
-GRANT SELECT ON mail_domains, mail_users, mail_alias_map, mail_sender_logins TO sampmail_mail;
+GRANT SELECT ON mail_domains, mail_users, mail_alias_map, mail_sender_logins, mail_shared_inboxes TO sampmail_mail;
 ```
 
-It can read the four views and nothing else (no tables, no API keys, no DKIM keys).
+It can read these views and nothing else (no tables, no API keys, no DKIM keys).
 
 ## 2. Dovecot (tested)
 
@@ -104,3 +105,47 @@ and its aliases.
   stays until you remove it, so it can be recovered or exported.
 - Quotas are passed to Dovecot as `quota_rule`; enable the `quota` plugin for them to be enforced.
 - `postmaster@` and `abuse@` can't be mailboxes, but can be aliases, and should be: mail providers expect them to reach a person.
+
+## 6. Shared inboxes
+
+Mail for a shared inbox address (support@…) isn't stored by Dovecot: Postfix hands it to the API, which threads it into
+conversations the team answers in the web app. Replies leave through the normal relay, DKIM-signed for the inbox's
+domain, with `Message-ID`/`In-Reply-To`/`References` so the customer's mail app threads them.
+
+`/etc/postfix/pgsql/shared.cf` (same connection as above):
+```
+query = SELECT 'shared' FROM mail_shared_inboxes WHERE address = '%s'
+```
+`/etc/postfix/pgsql/shared-transport.cf`:
+```
+query = SELECT 'sampmail-shared:' FROM mail_shared_inboxes WHERE address = '%s'
+```
+`main.cf` (add to what's there):
+```
+virtual_mailbox_maps = pgsql:/etc/postfix/pgsql/mailboxes.cf, pgsql:/etc/postfix/pgsql/shared.cf
+transport_maps       = pgsql:/etc/postfix/pgsql/shared-transport.cf
+sampmail-shared_destination_recipient_limit = 1
+```
+`master.cf`:
+```
+sampmail-shared unix - n n - 10 pipe
+  flags=Rq user=sampmail argv=/usr/local/bin/sampmail-shared ${recipient}
+```
+Install [`postfix/sampmail-shared`](postfix/sampmail-shared) as `/usr/local/bin/sampmail-shared` and create
+`/etc/sampmail/relay.env` (owner `sampmail`, mode 0600):
+```
+SAMPMAIL_API_URL=https://core-api.internal
+SAMPMAIL_RELAY_TOKEN=<the API's RELAY_INBOUND_TOKEN>
+```
+The script exits 75 (try again later) when the API is unreachable or answers anything unexpected, so Postfix keeps the
+mail in its queue instead of bouncing it. The API accepts messages up to 40 MB and stores up to 25 MB of attachments;
+it ignores a repeat of a message it already has (same `Message-ID`), so Postfix retries are safe.
+
+Keep Rspamd in front: the API files mail marked `X-Spam: Yes` (or `X-Spam-Flag: YES`) under Spam instead of Open.
+
+Check with:
+```
+postmap -q support@yourdomain.com pgsql:/etc/postfix/pgsql/shared-transport.cf   # → sampmail-shared:
+```
+The API side (threading, attachments, replies through a relay, the customer's answer coming back) is covered by
+`services/core-api/test/e2e/inboxes.test.ts`; the Postfix side hasn't been run in this build environment.

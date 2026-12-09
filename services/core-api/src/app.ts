@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { json, urlencoded } from "express";
+import { json, raw, urlencoded } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
 import type { Config } from "./config.js";
@@ -15,6 +15,10 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts"], json({ limit: big }));
   // Contact imports and campaign content are bigger than ordinary requests.
   app.use(/^\/v1\/orgs\/[^/]+\/(lists\/[^/]+\/import|campaigns(\/[^/]+)?|automations(\/[^/]+)?|designs(\/[^/]+)?)$/, json({ limit: "6mb" }));
+  // Mail for shared inboxes arrives whole, attachments included (25 MB of attachments, base64-encoded).
+  app.use("/v1/relay/shared", raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
+  // Replies written in a shared inbox can be long threads.
+  app.use(/^\/v1\/orgs\/[^/]+\/(conversations\/[^/]+\/(reply|notes)|inboxes\/[^/]+\/conversations)$/, json({ limit: "1mb" }));
   // One-click unsubscribe (RFC 8058) posts a form body.
   app.use("/v1/unsubscribe", urlencoded({ extended: false, limit: "10kb" }));
   app.useBodyParser("json", { limit: "100kb" });

@@ -35,8 +35,8 @@ export class MailboxesService {
     if (RESERVED.has(localPart.toLowerCase())) {
       throw new BadRequestException({ error: "reserved", message: `${localPart}@ is kept for the mail system. Choose another name, or make it an alias.`, fields: [{ field: "localPart", problem: "This name is reserved." }] });
     }
-    const taken = await this.db.one("SELECT 'mailbox' AS kind FROM mailboxes WHERE address = $1 UNION ALL SELECT 'alias' FROM mail_aliases WHERE address = $1 LIMIT 1", [address]);
-    if (taken) throw new ConflictException({ error: "address_taken", message: `${address} is already ${taken.kind === "alias" ? "an alias" : "a mailbox"}.`, fields: [{ field: "localPart", problem: "Already in use." }] });
+    const taken = await this.db.one("SELECT 'a mailbox' AS kind FROM mailboxes WHERE address = $1 UNION ALL SELECT 'an alias' FROM mail_aliases WHERE address = $1 UNION ALL SELECT 'a shared inbox' FROM shared_inboxes WHERE address = $1 LIMIT 1", [address]);
+    if (taken) throw new ConflictException({ error: "address_taken", message: `${address} is already ${taken.kind}.`, fields: [{ field: "localPart", problem: "Already in use." }] });
   }
 
   async list(user: AuthUser, orgId: string) {
@@ -106,7 +106,7 @@ export class MailboxesService {
     const d = await this.domain(orgId, b.domainId);
     const address = `${b.localPart}@${d.name}`.toLowerCase();
     // Reserved names may be aliases: postmaster@ and abuse@ must reach a person.
-    const taken = await this.db.one("SELECT 1 FROM mailboxes WHERE address = $1 UNION ALL SELECT 1 FROM mail_aliases WHERE address = $1 LIMIT 1", [address]);
+    const taken = await this.db.one("SELECT 1 FROM mailboxes WHERE address = $1 UNION ALL SELECT 1 FROM mail_aliases WHERE address = $1 UNION ALL SELECT 1 FROM shared_inboxes WHERE address = $1 LIMIT 1", [address]);
     if (taken) throw new ConflictException({ error: "address_taken", message: `${address} is already in use.`, fields: [{ field: "localPart", problem: "Already in use." }] });
     const dest = [...new Set(b.destinations.map((x) => x.toLowerCase()))];
     if (dest.includes(address)) throw new BadRequestException({ error: "invalid_request", message: "An alias can't deliver to itself.", fields: [{ field: "destinations", problem: "Remove the alias's own address." }] });
