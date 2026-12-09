@@ -39,3 +39,17 @@ test("checks: marketing needs unsubscribe, images need alt text", () => {
   assert.ok(issues.some((i) => i.blockId === "i"));
   assert.equal(checkTemplate(t, "transactional").filter((i) => i.level === "error").length, 0);
 });
+
+test("pictures: https only, wrapped in a link when given", () => {
+  const html = renderHtml({ ...t, blocks: [{ id: "p", type: "image", alt: "Team photo", caption: "", src: "https://cdn.example/a.png", href: "https://fr.example" }] });
+  assert.match(html, /<a href="https:\/\/fr\.example"><img src="https:\/\/cdn\.example\/a\.png" alt="Team photo"/);
+  const bad = renderHtml({ ...t, blocks: [{ id: "p", type: "image", alt: "x", caption: "", src: "http://x.example/a.png" }] });
+  assert.ok(!bad.includes("<img"));
+  assert.ok(checkTemplate({ ...t, blocks: [{ id: "p", type: "image", alt: "x", caption: "", src: "http://x.example/a.png" }] }, "transactional").some((i) => i.level === "error" && i.blockId === "p"));
+});
+
+test("the footer's unsubscribe link uses only {{unsubscribe_url}}", () => {
+  const html = renderHtml({ ...t, blocks: [{ id: "f", type: "footer", text: "Bye", unsubscribe: true }] });
+  assert.match(html, /\{\{unsubscribe_url\}\}/);
+  assert.ok(!html.includes("preferences_url"));
+});

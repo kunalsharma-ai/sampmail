@@ -25,6 +25,7 @@ import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { MailboxesController, MailboxesService } from "./mailboxes/mailboxes.js";
 import { ListsController, ListsService } from "./campaigns/lists.js";
 import { DeliveryReportService, ReportsController } from "./reports/delivery.js";
+import { DesignsController, DesignsService } from "./designs/designs.js";
 import { AutomationController, AutomationEnroller, AutomationService, AutomationWorker, EventsController } from "./automation/automation.js";
 import { CampaignsController, CampaignsService, CampaignWorker, UnsubscribeController } from "./campaigns/campaigns.js";
 import { DEFAULT_ATTACHMENT_BYTES, WebmailController, WebmailService } from "./webmail/webmail.js";
@@ -65,12 +66,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService,
       ],
       exports: [CONFIG],
     };

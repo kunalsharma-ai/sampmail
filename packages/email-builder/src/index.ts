@@ -12,7 +12,7 @@ export type Block =
   | { id: string; type: "otp"; code: string; minutes: number }
   | { id: string; type: "invoice"; number: string; amount: string; due: string }
   | { id: string; type: "survey"; title: string; minutes: number; reward: string; url: string }
-  | { id: string; type: "image"; alt: string; caption: string }
+  | { id: string; type: "image"; alt: string; caption: string; src?: string; href?: string }
   | { id: string; type: "divider" }
   | { id: string; type: "footer"; text: string; unsubscribe: boolean };
 
@@ -45,9 +45,16 @@ function blockHtml(b: Block, d: Record<string, string>): string {
     case "otp": return cell(`<div style="font-size:14px;color:#555555;">Your code</div><div style="font-family:'Courier New',monospace;font-size:34px;letter-spacing:8px;font-weight:bold;color:#111111;padding:8px 0;">${f(b.code)}</div><div style="font-size:13px;color:#777777;">Expires in ${b.minutes} minutes. Never share this code.</div>`, "16px 32px");
     case "invoice": return cell(`<table role="presentation" width="100%" style="border:1px solid #e3e6ee;border-radius:8px;font-size:15px;color:#333333;"><tr><td style="padding:12px 16px;">Invoice</td><td align="right" style="padding:12px 16px;font-weight:bold;">${f(b.number)}</td></tr><tr><td style="padding:12px 16px;border-top:1px solid #e3e6ee;">Amount due</td><td align="right" style="padding:12px 16px;border-top:1px solid #e3e6ee;font-weight:bold;">${f(b.amount)}</td></tr><tr><td style="padding:12px 16px;border-top:1px solid #e3e6ee;">Due date</td><td align="right" style="padding:12px 16px;border-top:1px solid #e3e6ee;">${f(b.due)}</td></tr></table>`, "12px 32px");
     case "survey": return cell(`<table role="presentation" width="100%" style="background:#f4f6fc;border-radius:10px;"><tr><td style="padding:18px 20px;font-family:Arial,Helvetica,sans-serif;"><div style="font-size:18px;font-weight:bold;color:#111111;">${f(b.title)}</div><div style="font-size:14px;color:#555555;padding:6px 0 14px;">About ${b.minutes} minutes · ${f(b.reward)}</div><a href="${esc(safeUrl(fill(b.url, d)))}" style="display:inline-block;background:#315CF5;color:#ffffff;padding:11px 20px;border-radius:8px;font-weight:bold;text-decoration:none;">Start survey</a></td></tr></table>`, "12px 32px");
-    case "image": return cell(`<div role="img" aria-label="${f(b.alt)}" style="background:#e9edf7;border-radius:8px;height:160px;line-height:160px;text-align:center;color:#6b7690;font-size:14px;">${f(b.alt) || "Image"}</div>${b.caption ? `<div style="font-size:13px;color:#777777;padding-top:6px;">${f(b.caption)}</div>` : ""}`);
+    case "image": {
+      const src = b.src ? safeUrl(fill(b.src, d)) : "#";
+      const pic = src !== "#"
+        ? `<img src="${esc(src)}" alt="${f(b.alt)}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:8px;">`
+        : `<div role="img" aria-label="${f(b.alt)}" style="background:#e9edf7;border-radius:8px;height:160px;line-height:160px;text-align:center;color:#6b7690;font-size:14px;">${f(b.alt) || "Image"}</div>`;
+      const href = b.href ? safeUrl(fill(b.href, d)) : "#";
+      return cell(`${href !== "#" ? `<a href="${esc(href)}">${pic}</a>` : pic}${b.caption ? `<div style="font-size:13px;color:#777777;padding-top:6px;">${f(b.caption)}</div>` : ""}`);
+    }
     case "divider": return cell(`<hr style="border:0;border-top:1px solid #e3e6ee;margin:8px 0;">`);
-    case "footer": return `<tr><td style="padding:24px 32px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#888888;">${f(b.text)}${b.unsubscribe ? `<br><a href="{{unsubscribe_url}}" style="color:#888888;">Unsubscribe</a> · <a href="{{preferences_url}}" style="color:#888888;">Preferences</a>` : ""}</td></tr>`;
+    case "footer": return `<tr><td style="padding:24px 32px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#888888;">${f(b.text)}${b.unsubscribe ? `<br><a href="{{unsubscribe_url}}" style="color:#888888;">Unsubscribe</a>` : ""}</td></tr>`;
   }
 }
 
@@ -93,10 +100,14 @@ export function checkTemplate(t: Template, kind: "marketing" | "transactional"):
   for (const b of t.blocks) {
     if (b.type === "image" && !b.alt.trim()) issues.push({ level: "error", message: "An image has no description (alt text) for screen readers.", blockId: b.id });
     if ((b.type === "button" || b.type === "survey") && !/^https:\/\//i.test(b.url) && !b.url.includes("{{")) issues.push({ level: "error", message: "A link must start with https://", blockId: b.id });
+    if (b.type === "image" && b.src && !/^https:\/\//i.test(b.src) && !b.src.includes("{{")) issues.push({ level: "error", message: "A picture's address must start with https://", blockId: b.id });
+    if (b.type === "image" && b.href && !/^https:\/\//i.test(b.href) && !b.href.includes("{{")) issues.push({ level: "error", message: "A picture's link must start with https://", blockId: b.id });
+    if (b.type === "image" && !b.src) issues.push({ level: "warning", message: "Add the picture's web address (https://…); until then the email shows a grey box.", blockId: b.id });
     if (b.type === "button" && /click here/i.test(b.label)) issues.push({ level: "warning", message: "“Click here” doesn't say where the link goes. Describe the action instead.", blockId: b.id });
   }
   const footer = t.blocks.find((b) => b.type === "footer") as Extract<Block, { type: "footer" }> | undefined;
   if (kind === "marketing" && !(footer && footer.unsubscribe)) issues.push({ level: "error", message: "Marketing emails must include an unsubscribe link." });
+  if (kind === "transactional" && footer?.unsubscribe) issues.push({ level: "warning", message: "Transactional emails don't need an unsubscribe link; your app would have to supply {{unsubscribe_url}} with every send." });
   if (kind === "transactional" && t.blocks.some((b) => b.type === "survey")) issues.push({ level: "warning", message: "Survey invitations are marketing-style content. Send them as a campaign, not a transactional email." });
   const size = new TextEncoder().encode(renderHtml(t)).length;
   if (size > 102_000) issues.push({ level: "warning", message: "Over 102 KB. Gmail will clip the message." });

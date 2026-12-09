@@ -106,3 +106,9 @@ Date: 2026-12-09
 - `GET /v1/orgs/:org/reports/delivery`: totals, bounce and spam-report rates, per day in the reader's time zone, receiving domains, bounce reasons by status code, sources and suppressions, with warnings at the published 0.1%/0.3% spam and 2%/5% bounce lines (only after 100 emails handed over).
 - Web app: live Delivery Intelligence screen (period and sender filters, tiles, daily chart, domain table, reasons in plain language). Looking up a single email stays in Transactional Emails.
 - Tests: 72 e2e (4 new report tests). Browser test `live-delivery.mjs` passed: real sends through the relay plus recorded bounces and complaints, filters, 24-hour view, mobile.
+
+## Part 15 — Template Studio (same day)
+- Designs stored with version history (`/v1/orgs/:org/designs`): validated blocks, save with the version you started from (a save over someone else's newer version is refused with their name), restore, duplicate, delete, audit log.
+- Web app: live Template Studio. List, create from blank or a starter, the block editor and previews from the prototype, unsaved-changes marker, versions with restore. "Use this design": send a test, create a campaign draft, or save as an app template that apps send by name.
+- Email builder: pictures now take a real https address (and optional link); the footer's unsubscribe link no longer adds a "Preferences" link to a page that doesn't exist; new checks for picture addresses and for unsubscribe links in transactional designs.
+- Tests: 7 builder unit tests, 76 e2e (4 new design tests). Browser test `live-templates.mjs` passed: versions, restore, conflict refusal, a real test email with the picture, an OTP app template sent with an API key and received, a campaign draft.
