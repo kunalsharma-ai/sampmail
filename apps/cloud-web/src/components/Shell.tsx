@@ -38,7 +38,8 @@ export function Shell({ children }: { children: ReactNode }) {
   const session = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const items = nav.filter((n) => atLeast(prefs.mode, n.mode));
+  // In live mode Super Admin is only for the platform team.
+  const items = nav.filter((n) => atLeast(prefs.mode, n.mode) && (n.route !== "admin" || !session.live || !!session.me?.platformAdmin));
 
   const sidebar = (
     <nav aria-label="Main" className="flex flex-col h-full gap-1 p-3">

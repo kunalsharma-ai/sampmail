@@ -134,3 +134,10 @@ Date: 2026-12-09
 - Web app: Billing → Reseller tab (apply, wholesale prices, clients with cost, price and margin, add/change/pause, open a client, brand settings). The organisation switcher marks clients.
 - Tests: 96 e2e (6 new reseller tests). Browser test `live-reseller.mjs` passed: apply with a bad web address refused, pending, approved (set in the database: needs a platform admin with MFA), client added and invited, seats raised with the prorated invoice line checked, client opened as reseller, branded sign-in on "localhost" standing in for the reseller's address.
 - Not yet: a platform admin screen for approvals (API only), custom logos, and the reseller's own address needs DNS and TLS set up by the hosting team.
+
+## Part 19 — super admin (same day)
+- For SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core: platform overview (counts, 24-hour mail health, queue, busiest organisations; on Cloud revenue, trials and unpaid invoices), organisation search and detail, suspend/restore with a reason, people search with disable/enable, and on Cloud plans by agreement (Enterprise), longer trials and the price list (list and reseller prices, confirmation, limits, features).
+- Suspension stops everything an organisation sends: the API refuses, queued mail is held, and Postfix sender logins drop its mailboxes (migration 013 updates `mail_sender_logins`). Reading mail keeps working.
+- Web app: live Super Admin, shown only to the platform team: Overview, Organisations, People, Plans and prices, Invoices to record (bank payments with UTR, cancel), Resellers (approve, suspend).
+- Tests: 103 e2e (7 new super admin tests, including Core). Browser test `live-admin.mjs` passed: real sends in the overview, search by domain, suspend (send refused with the reason) and restore, trial extended, price confirmed, a bank payment recorded, a reseller approved, a person disabled (signed out) and enabled, and a non-admin refused.
+- Not yet: Postfix/Dovecot/Rspamd service health (those run on the hosting team's servers; the overview shows SampMail's own queue).

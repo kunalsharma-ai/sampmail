@@ -23,6 +23,7 @@ export interface Entitlements {
   blocked: string | null;
 }
 
+export const suspendedText = (reason: string | null) => `SampMail's platform team has suspended this organisation${reason ? ` (${reason})` : ""}, so nothing can be sent. Contact SampMail support.`;
 const paymentRequired = (error: string, message: string) => new HttpException({ error, message }, HttpStatus.PAYMENT_REQUIRED);
 
 @Injectable()
@@ -38,19 +39,25 @@ export class PlanService {
        SELECT o.id, 'business', 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3)
          FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS]);
     return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, p.price_paise, p.reseller_price_paise,
-               o.reseller_org_id, r.brand_name, r.support_email, r.status AS reseller_status, rs.status AS reseller_sub_status
+               o.reseller_org_id, o.suspended_at, o.suspended_reason, r.brand_name, r.support_email, r.status AS reseller_status, rs.status AS reseller_sub_status
         FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
         LEFT JOIN resellers r ON r.org_id = o.reseller_org_id LEFT JOIN subscriptions rs ON rs.org_id = o.reseller_org_id
         WHERE s.org_id = $1${lock ? " FOR UPDATE OF s" : ""}`, [orgId])).rows[0];
   }
 
   async entitlements(q: Q, orgId: string, lock = false): Promise<Entitlements | null> {
-    if (!this.enabled) return null;
+    if (!this.enabled) {
+      // Core has no plans; only a suspension by the platform team stops an organisation.
+      const o = (await q.query("SELECT suspended_reason FROM organisations WHERE id = $1 AND suspended_at IS NOT NULL", [orgId])).rows[0];
+      if (!o) return null;
+      const all = { transactional: true, campaigns: true, automation: true, sharedInboxes: true };
+      return { plan: { id: "core", name: "Core", features: all, mailbox_quota_mb: Number.MAX_SAFE_INTEGER }, status: "suspended", seats: Number.MAX_SAFE_INTEGER, includedSends: null, periodStart: new Date(0), periodEnd: new Date(0), blocked: suspendedText(o.suspended_reason) };
+    }
     const s = await this.subscription(q, orgId, lock);
     const now = Date.now();
     const trialOver = s.status === "trialing" && s.trial_ends_at.getTime() <= now;
     const contact = s.reseller_org_id ? ` Contact ${s.brand_name} (${s.support_email}).` : "";
-    const blocked = s.reseller_org_id
+    const blocked = s.suspended_at ? suspendedText(s.suspended_reason) : s.reseller_org_id
       ? (s.status !== "active" ? `${s.brand_name} has paused this organisation's service.${contact}`
         : s.reseller_status === "suspended" || ["suspended", "cancelled", "expired"].includes(s.reseller_sub_status) ? `Service through ${s.brand_name} is paused.${contact}` : null)
       : trialOver || s.status === "expired" ? "Your free trial has ended. Choose a plan in Billing to keep sending."

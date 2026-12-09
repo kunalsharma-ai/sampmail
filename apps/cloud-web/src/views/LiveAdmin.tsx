@@ -1,0 +1,404 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowLeft, CircleAlert, RefreshCw, Search } from "lucide-react";
+import { useSession } from "@/lib/session";
+import { useStore } from "@/lib/store";
+import { api, ApiError } from "@/lib/api";
+import { inr } from "@/lib/money";
+import { InfoButton } from "@/components/InfoButton";
+
+/** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
+
+type Tab = "overview" | "orgs" | "people" | "prices" | "invoices" | "resellers";
+interface Overview {
+  product: "cloud" | "core";
+  counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
+  mail: { last24h: number; accepted24h: number; bounced24h: number; complained24h: number; waiting: number; oldest_waiting_s: number | null };
+  daily: { day: string; n: number; bounced: number }[];
+  top: { id: string; name: string; sent: number; bounced: number; complained: number }[];
+  billing: { trialing: number; paying: number; overdue: number; mrr_paise: number; open_paise: number; overdue_paise: number; paid30_paise: number; resellers_pending: number } | null;
+}
+interface OrgRow { id: string; name: string; slug: string; created_at: string; suspended_at: string | null; suspended_reason: string | null; reseller: string | null; plan_id: string | null; plan_status: string | null; seats: number | null; members: number; mailboxes: number; sent30d: number; owner_email: string | null }
+interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
+  require_mfa: boolean; is_reseller: boolean;
+  members: { id: string; email: string; name: string; role: string; mfa: boolean; disabled_at: string | null }[];
+  domains: { id: string; name: string; verified_at: string | null }[];
+  modules: { id: string; slug: string; name: string; from_email: string; paused_at: string | null; sent24h: number }[];
+  invoices: { id: string; number: string; status: string; total_paise: number; issued_at: string; due_at: string }[];
+  audit: { action: string; target: string | null; at: string; actor: string | null }[];
+  usage: { sent30d: number; bounced30d: number; complained30d: number; waiting: number };
+  subscription: { plan: string; planName: string; status: string; seats: number; trialEndsAt: string | null; periodEnd: string } | null;
+}
+interface Person { id: string; email: string; name: string; mfa: boolean; created_at: string; disabled_at: string | null; organisations: number; last_seen_at: string | null; platformAdmin: boolean }
+type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes";
+interface PlanRow { id: string; name: string; price_paise: number | null; reseller_price_paise: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
+
+const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const when = (s: string) => new Date(s).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const pct = (a: number, b: number) => (b ? `${((a / b) * 100).toFixed(a / b < 0.01 ? 2 : 1)}%` : "—");
+const n = (x: number) => x.toLocaleString("en-IN");
+const errOf = (e: unknown) => (e as ApiError).message ?? "Something went wrong.";
+
+export function LiveAdmin() {
+  const { me } = useSession();
+  const [tab, setTab] = useState<Tab>("overview");
+  const [o, setO] = useState<Overview | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setO(await api<Overview>("GET", "/platform/overview")); setErr(null); } catch (e) { setErr(errOf(e)); } }, []);
+  useEffect(() => { if (me?.platformAdmin) void load(); }, [me?.platformAdmin, load]);
+
+  if (!me?.platformAdmin) return <Panel title="Super Admin"><p className="muted m-0">Only SampMail's platform team can open this. The server's PLATFORM_ADMIN_EMAILS setting lists who that is.</p></Panel>;
+  const cloud = o?.product === "cloud";
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"]];
+  if (cloud) tabs.push(["prices", "Plans and prices"], ["invoices", "Invoices to record"], ["resellers", "Resellers"]);
+  return (
+    <div className="max-w-[1280px] mx-auto">
+      <div className="flex items-center gap-3 flex-wrap">
+        <h1 className="text-[32px] font-extrabold">Super Admin</h1><InfoButton id="admin" />
+        <span className="chip tone-ok"><span className="dot" /> Live · SampMail {o ? (cloud ? "Cloud" : "Core") : ""}</span>
+        <span className="flex-1" /><button className="btn" aria-label="Refresh" onClick={() => void load()}><RefreshCw size={16} /></button>
+      </div>
+      <p className="muted mt-1 max-w-[820px]">The whole platform, for SampMail's own team. Every action here is written to the audit log under your name.</p>
+      {err && <div role="alert" className="glass p-4 mt-4 tone-danger">{err}</div>}
+      {o && <>
+        <div className="tabs mt-5" role="tablist" aria-label="Super admin sections">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}{k === "resellers" && o.billing?.resellers_pending ? ` (${o.billing.resellers_pending})` : ""}</button>)}</div>
+        {tab === "overview" && <OverviewTab o={o} />}
+        {tab === "orgs" && <Orgs cloud={cloud} />}
+        {tab === "people" && <People />}
+        {tab === "prices" && <Prices />}
+        {tab === "invoices" && <Invoices />}
+        {tab === "resellers" && <Resellers onChange={load} />}
+      </>}
+    </div>
+  );
+}
+
+function Panel({ title, children }: { title: string; children: ReactNode }) {
+  return <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2"><h1 className="text-[26px] font-extrabold">{title}</h1>{children}</div>;
+}
+function Tile({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: string }) {
+  return <div className="glass p-4"><div className="text-[13px] muted">{label}</div><div className={`display text-[24px] font-extrabold ${tone ?? ""}`}>{value}</div>{sub && <div className="text-[12px] faint">{sub}</div>}</div>;
+}
+
+function OverviewTab({ o }: { o: Overview }) {
+  const m = o.mail;
+  const bounce = m.last24h ? m.bounced24h / m.last24h : 0, spam = m.accepted24h ? m.complained24h / m.accepted24h : 0;
+  const max = Math.max(1, ...o.daily.map((d) => d.n));
+  return (
+    <div className="grid gap-4 mt-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Platform">
+        <Tile label="Organisations" value={n(o.counts.organisations)} sub={o.counts.suspended ? `${o.counts.suspended} suspended` : "None suspended"} />
+        <Tile label="People" value={n(o.counts.users)} sub={`${pct(o.counts.users_mfa, o.counts.users)} use MFA`} />
+        <Tile label="Mailboxes" value={n(o.counts.mailboxes)} sub={`${n(o.counts.domains)} verified domains`} />
+        <Tile label="Senders (modules)" value={n(o.counts.modules)} />
+      </section>
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Mail in the last 24 hours">
+        <Tile label="Emails, last 24 hours" value={n(m.last24h)} sub={`${n(m.accepted24h)} handed over to receivers`} />
+        <Tile label="Bounced or failed" value={pct(m.bounced24h, m.last24h)} sub={`${n(m.bounced24h)} emails`} tone={bounce >= 0.05 ? "tone-danger" : bounce >= 0.02 ? "tone-warn" : ""} />
+        <Tile label="Spam reports" value={pct(m.complained24h, m.accepted24h)} sub={`${n(m.complained24h)} reports`} tone={spam >= 0.003 ? "tone-danger" : spam >= 0.001 ? "tone-warn" : ""} />
+        <Tile label="Waiting to send" value={n(m.waiting)} sub={m.oldest_waiting_s ? `Oldest ${m.oldest_waiting_s < 120 ? `${m.oldest_waiting_s} s` : `${Math.round(m.oldest_waiting_s / 60)} min`}` : "Nothing waiting"} tone={(m.oldest_waiting_s ?? 0) > 900 ? "tone-warn" : ""} />
+      </section>
+      {o.billing && (
+        <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Billing">
+          <Tile label="Monthly recurring revenue" value={inr(o.billing.mrr_paise)} sub="Before GST; resellers' clients at wholesale" />
+          <Tile label="Customers" value={`${n(o.billing.paying)} paying`} sub={`${n(o.billing.trialing)} on trial`} />
+          <Tile label="Unpaid invoices" value={inr(o.billing.open_paise)} sub={o.billing.overdue_paise ? `${inr(o.billing.overdue_paise)} overdue · ${o.billing.overdue} organisations` : "Nothing overdue"} tone={o.billing.overdue_paise ? "tone-warn" : ""} />
+          <Tile label="Paid in the last 30 days" value={inr(o.billing.paid30_paise)} />
+        </section>
+      )}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="glass p-5 grid gap-2 content-start" aria-label="Emails per day">
+          <b>Emails per day (India time)</b>
+          {o.daily.length === 0 ? <p className="muted m-0">No emails in the last 7 days.</p> : o.daily.map((d) => (
+            <div key={d.day} className="grid grid-cols-[90px_1fr_80px] items-center gap-2 text-[13px]">
+              <span className="muted">{day(d.day)}</span>
+              <span className="h-3 rounded-full bg-[var(--border)] overflow-hidden"><span className="block h-full rounded-full bg-[var(--accent)]" style={{ width: `${(d.n / max) * 100}%` }} /></span>
+              <span className="text-right">{n(d.n)}</span>
+            </div>
+          ))}
+        </section>
+        <section className="glass p-2 scroll-x" aria-label="Busiest senders">
+          <b className="block p-3">Busiest organisations, last 24 hours</b>
+          {o.top.length === 0 ? <p className="muted px-3 pb-3 m-0">Nothing sent.</p> : (
+            <table className="w-full text-[14px] border-collapse">
+              <thead><tr className="text-left muted text-[13px]"><th className="p-2 font-semibold">Organisation</th><th className="p-2 font-semibold text-right">Sent</th><th className="p-2 font-semibold text-right">Bounced</th><th className="p-2 font-semibold text-right">Spam reports</th></tr></thead>
+              <tbody>{o.top.map((t) => (
+                <tr key={t.id} className="border-t border-[var(--border)]"><td className="p-2">{t.name}</td><td className="p-2 text-right">{n(t.sent)}</td>
+                  <td className={`p-2 text-right ${t.sent >= 100 && t.bounced / t.sent >= 0.05 ? "tone-danger" : ""}`}>{pct(t.bounced, t.sent)}</td>
+                  <td className={`p-2 text-right ${t.sent >= 100 && t.complained / t.sent >= 0.003 ? "tone-danger" : ""}`}>{pct(t.complained, t.sent)}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function SearchBox({ onSearch, placeholder }: { onSearch: (q: string) => void; placeholder: string }) {
+  const [q, setQ] = useState("");
+  return (
+    <form className="flex gap-2 max-w-[560px]" onSubmit={(e) => { e.preventDefault(); onSearch(q.trim()); }} role="search">
+      <input className="input flex-1" aria-label="Search" placeholder={placeholder} value={q} onChange={(e) => setQ(e.target.value)} />
+      <button className="btn"><Search size={15} /> Search</button>
+    </form>
+  );
+}
+
+function Orgs({ cloud }: { cloud: boolean }) {
+  const [q, setQ] = useState(""); const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ rows: OrgRow[]; more: boolean } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setData(await api("GET", `/platform/orgs?q=${encodeURIComponent(q)}&page=${page}`)); } catch (e) { setErr(errOf(e)); } }, [q, page]);
+  useEffect(() => { void load(); }, [load]);
+  if (open) return <OrgView id={open} cloud={cloud} onBack={() => { setOpen(null); void load(); }} />;
+  return (
+    <div className="grid gap-3 mt-4">
+      <SearchBox placeholder="Name, domain or a member's email" onSearch={(x) => { setQ(x); setPage(1); }} />
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <section className="glass p-2 scroll-x" aria-label="Organisations">
+        {data && data.rows.length === 0 ? <p className="muted p-4 m-0">No organisations match.</p> : (
+          <table className="w-full text-[14px] border-collapse min-w-[900px]">
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Organisation</th>{cloud && <th className="p-3 font-semibold">Plan</th>}<th className="p-3 font-semibold text-right">People</th><th className="p-3 font-semibold text-right">Mailboxes</th><th className="p-3 font-semibold text-right">Emails, 30 days</th><th className="p-3 font-semibold">Since</th><th className="p-3 font-semibold">Status</th></tr></thead>
+            <tbody>{data?.rows.map((r) => (
+              <tr key={r.id} className="border-t border-[var(--border)] cursor-pointer hover:bg-[var(--hover)]" onClick={() => setOpen(r.id)}>
+                <td className="p-3"><button className="bg-transparent border-0 p-0 cursor-pointer font-semibold text-[var(--ink)] text-left" onClick={() => setOpen(r.id)}>{r.name}</button><div className="text-[12px] muted">{r.owner_email ?? "No owner"}{r.reseller ? ` · client of ${r.reseller}` : ""}</div></td>
+                {cloud && <td className="p-3">{r.plan_id ? `${r.plan_id[0].toUpperCase()}${r.plan_id.slice(1)} · ${r.seats}` : "—"}<div className="text-[12px] muted">{r.plan_status?.replace("_", " ")}</div></td>}
+                <td className="p-3 text-right">{r.members}</td><td className="p-3 text-right">{r.mailboxes}</td><td className="p-3 text-right">{n(r.sent30d)}</td>
+                <td className="p-3">{day(r.created_at)}</td>
+                <td className="p-3">{r.suspended_at ? <span className="chip tone-danger"><span className="dot" />Suspended</span> : <span className="chip tone-ok"><span className="dot" />Active</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </section>
+      <div className="flex gap-2">{page > 1 && <button className="btn btn-sm" onClick={() => setPage(page - 1)}>Previous</button>}{data?.more && <button className="btn btn-sm" onClick={() => setPage(page + 1)}>Next</button>}</div>
+    </div>
+  );
+}
+
+function OrgView({ id, cloud, onBack }: { id: string; cloud: boolean; onBack: () => void }) {
+  const { notify } = useStore();
+  const [d, setD] = useState<OrgDetail | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [seats, setSeats] = useState("25");
+  const [days, setDays] = useState("14");
+  useEffect(() => { api<OrgDetail>("GET", `/platform/orgs/${id}`).then(setD).catch((e) => setErr(errOf(e))); }, [id]);
+  const act = async (method: "POST" | "PUT", path: string, body: object, done: string) => {
+    try { setD(await api<OrgDetail>(method, `/platform/orgs/${id}${path}`, body)); setErr(null); notify(done); } catch (e) { setErr(errOf(e)); }
+  };
+  if (!d) return <div className="mt-4">{err ? <div role="alert" className="tone-danger">{err}</div> : <p className="muted">Loading…</p>}</div>;
+  const suspend = (e: FormEvent) => { e.preventDefault(); if (window.confirm(`Suspend ${d.name}? Nothing more is sent until you restore it.`)) void act("POST", "/suspension", { suspend: true, reason }, `${d.name} is suspended.`); };
+  const u = d.usage;
+  return (
+    <div className="grid gap-4 mt-4">
+      <div className="flex gap-2 items-center flex-wrap"><button className="btn btn-sm" onClick={onBack}><ArrowLeft size={14} /> Organisations</button><h2 className="text-[22px] font-extrabold m-0">{d.name}</h2>{d.reseller && <span className="chip">Client of {d.reseller}</span>}{d.is_reseller && <span className="chip">Reseller</span>}</div>
+      {err && <div role="alert" className="glass p-4 tone-danger">{err}</div>}
+      {d.suspended_at && <div role="alert" className="glass p-4 tone-danger flex gap-2 items-center flex-wrap"><CircleAlert size={18} />Suspended {when(d.suspended_at)}: {d.suspended_reason}. Nothing is sent; queued emails are held.<span className="flex-1" /><button className="btn btn-sm" onClick={() => void act("POST", "/suspension", { suspend: false }, `${d.name} is restored.`)}>Restore</button></div>}
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Tile label="Emails, 30 days" value={n(u.sent30d)} />
+        <Tile label="Bounced or failed" value={pct(u.bounced30d, u.sent30d)} tone={u.sent30d >= 100 && u.bounced30d / u.sent30d >= 0.05 ? "tone-danger" : ""} />
+        <Tile label="Spam reports" value={pct(u.complained30d, u.sent30d)} tone={u.sent30d >= 100 && u.complained30d / u.sent30d >= 0.003 ? "tone-danger" : ""} />
+        <Tile label="Waiting to send" value={n(u.waiting)} />
+      </section>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="glass p-5 grid gap-3 content-start">
+          <b>Actions</b>
+          {!d.suspended_at && (
+            <form className="grid gap-2" onSubmit={suspend} aria-label="Suspend organisation">
+              <div className="field"><label htmlFor="pa-reason">Suspend: reason shown to the organisation</label><input id="pa-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. phishing reports" required /></div>
+              <div><button className="btn tone-danger">Suspend organisation</button></div>
+            </form>
+          )}
+          {cloud && d.subscription && !d.reseller && (
+            <>
+              <div className="text-[14px]">Plan: <b>{d.subscription.planName}</b>, {d.subscription.seats} seats, {d.subscription.status.replace("_", " ")}{d.subscription.trialEndsAt ? `, trial ends ${day(d.subscription.trialEndsAt)}` : ""}.</div>
+              {["trialing", "expired"].includes(d.subscription.status) && (
+                <form className="flex gap-2 items-end" onSubmit={(e) => { e.preventDefault(); void act("POST", "/trial", { days: Number(days) }, "Trial extended."); }}>
+                  <div className="field"><label htmlFor="pa-days">Extend trial by (days)</label><input id="pa-days" type="number" min={1} max={90} className="input w-[120px]" value={days} onChange={(e) => setDays(e.target.value)} /></div>
+                  <button className="btn">Extend trial</button>
+                </form>
+              )}
+              <form className="flex gap-2 items-end" onSubmit={(e) => { e.preventDefault(); if (window.confirm(`Put ${d.name} on Enterprise with ${seats} seats? SampMail's self-serve billing won't invoice it; your agreement covers payment.`)) void act("PUT", "/plan", { planId: "enterprise", seats: Number(seats) }, "Enterprise plan set."); }}>
+                <div className="field"><label htmlFor="pa-seats">Enterprise by agreement: seats</label><input id="pa-seats" type="number" min={1} className="input w-[120px]" value={seats} onChange={(e) => setSeats(e.target.value)} /></div>
+                <button className="btn">Set Enterprise</button>
+              </form>
+            </>
+          )}
+        </section>
+        <section className="glass p-5 grid gap-2 content-start">
+          <b>People</b>
+          {d.members.map((m) => <div key={m.id} className="flex gap-2 text-[14px]"><span className="flex-1">{m.name} <span className="muted">{m.email}</span></span><span className="chip">{m.role}</span>{!m.mfa && <span className="chip tone-warn">No MFA</span>}{m.disabled_at && <span className="chip tone-danger">Disabled</span>}</div>)}
+          <b className="mt-2">Domains</b>
+          {d.domains.length ? d.domains.map((x) => <div key={x.id} className="text-[14px]">{x.name} <span className={x.verified_at ? "tone-ok" : "muted"}>{x.verified_at ? "verified" : "not verified"}</span></div>) : <span className="muted text-[14px]">None</span>}
+          <b className="mt-2">Senders</b>
+          {d.modules.length ? d.modules.map((x) => <div key={x.id} className="text-[14px]">{x.name} <span className="muted">{x.from_email} · {n(x.sent24h)} in 24 h{x.paused_at ? " · paused" : ""}</span></div>) : <span className="muted text-[14px]">None</span>}
+        </section>
+      </div>
+      {cloud && d.invoices.length > 0 && (
+        <section className="glass p-5 grid gap-1"><b>Invoices</b>{d.invoices.map((i) => <div key={i.id} className="text-[14px] flex gap-3"><span className="mono">{i.number}</span><span>{day(i.issued_at)}</span><span className="flex-1">{inr(i.total_paise)}</span><span className="chip">{i.status}</span></div>)}</section>
+      )}
+      <section className="glass p-5 grid gap-1" aria-label="Recent activity"><b>Recent activity</b>{d.audit.map((a, i) => <div key={i} className="text-[13px] flex gap-3"><span className="muted w-[130px] shrink-0">{when(a.at)}</span><span className="mono">{a.action}</span><span className="muted">{a.target}{a.actor ? ` · ${a.actor}` : ""}</span></div>)}</section>
+    </div>
+  );
+}
+
+function People() {
+  const { notify } = useStore();
+  const [q, setQ] = useState(""); const [page, setPage] = useState(1);
+  const [data, setData] = useState<{ rows: Person[]; more: boolean } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setData(await api("GET", `/platform/users?q=${encodeURIComponent(q)}&page=${page}`)); } catch (e) { setErr(errOf(e)); } }, [q, page]);
+  useEffect(() => { void load(); }, [load]);
+  const toggle = async (p: Person) => {
+    const disable = !p.disabled_at;
+    if (disable && !window.confirm(`Disable ${p.email}? They're signed out everywhere and can't sign in until you enable them again.`)) return;
+    try { await api("POST", `/platform/users/${p.id}/disabled`, { disable }); notify(disable ? `${p.email} is disabled.` : `${p.email} can sign in again.`); setErr(null); await load(); } catch (e) { setErr(errOf(e)); }
+  };
+  return (
+    <div className="grid gap-3 mt-4">
+      <SearchBox placeholder="Name or email" onSearch={(x) => { setQ(x); setPage(1); }} />
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <section className="glass p-2 scroll-x" aria-label="People">
+        <table className="w-full text-[14px] border-collapse min-w-[760px]">
+          <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Person</th><th className="p-3 font-semibold text-right">Organisations</th><th className="p-3 font-semibold">MFA</th><th className="p-3 font-semibold">Last seen</th><th className="p-3 font-semibold">Joined</th><th className="p-3" /></tr></thead>
+          <tbody>{data?.rows.map((p) => (
+            <tr key={p.id} className="border-t border-[var(--border)]">
+              <td className="p-3"><b>{p.name}</b>{p.platformAdmin && <span className="chip ml-2">Platform team</span>}<div className="text-[12px] muted">{p.email}</div></td>
+              <td className="p-3 text-right">{p.organisations}</td>
+              <td className="p-3">{p.mfa ? <span className="tone-ok">On</span> : <span className="tone-warn">Off</span>}</td>
+              <td className="p-3">{p.last_seen_at ? when(p.last_seen_at) : "—"}</td>
+              <td className="p-3">{day(p.created_at)}</td>
+              <td className="p-3 text-right">{p.disabled_at ? <><span className="chip tone-danger mr-2">Disabled</span><button className="btn btn-sm" onClick={() => void toggle(p)}>Enable</button></> : <button className="btn btn-sm" onClick={() => void toggle(p)}>Disable</button>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </section>
+      <div className="flex gap-2">{page > 1 && <button className="btn btn-sm" onClick={() => setPage(page - 1)}>Previous</button>}{data?.more && <button className="btn btn-sm" onClick={() => setPage(page + 1)}>Next</button>}</div>
+    </div>
+  );
+}
+
+const FEATURES: [Feature, string][] = [["transactional", "App sending"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"]];
+const rupeesIn = (p: number | null) => (p === null ? "" : String(p / 100));
+const paiseOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
+
+function Prices() {
+  const [plans, setPlans] = useState<PlanRow[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<PlanRow[]>("GET", "/platform/plans").then(setPlans).catch((e) => setErr(errOf(e))); }, []);
+  return (
+    <div className="grid gap-4 mt-4">
+      <p className="text-[14px] muted m-0 max-w-[820px]">New prices apply at once to new choices, and to existing customers from their next renewal. Invoices already issued don't change. Untick “Price to be confirmed” once the price is final; customers then stop seeing the placeholder label.</p>
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <div className="grid gap-4 lg:grid-cols-3">{plans?.map((p) => <PlanEditor key={p.id} p={p} onSaved={setPlans} />)}</div>
+    </div>
+  );
+}
+
+function PlanEditor({ p, onSaved }: { p: PlanRow; onSaved: (x: PlanRow[]) => void }) {
+  const { notify } = useStore();
+  const [f, setF] = useState({ price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: p.features });
+  const [err, setErr] = useState<ApiError | null>(null);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      onSaved(await api<PlanRow[]>("PUT", `/platform/plans/${p.id}`, { pricePaise: paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceConfirmed: f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features }));
+      setErr(null); notify(`${p.name} saved.`);
+    } catch (e2) { setErr(e2 as ApiError); }
+  };
+  const agreement = p.id === "enterprise";
+  return (
+    <form className="glass p-5 grid gap-3 content-start" onSubmit={save} aria-label={`${p.name} plan`}>
+      <div className="flex items-center gap-2"><b className="text-[18px] flex-1">{p.name}</b><span className="chip">{p.subscribers} using it</span></div>
+      {!agreement && <div className="field"><label htmlFor={`pp-${p.id}`}>List price (₹ per user a month)</label><input id={`pp-${p.id}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required /></div>}
+      {agreement && <p className="text-[13px] muted m-0">Priced per agreement; set it on an organisation from Organisations.</p>}
+      <div className="field"><label htmlFor={`pr-${p.id}`}>Reseller price (₹ per user a month)</label><input id={`pr-${p.id}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{err?.field("resellerPricePaise") && <span className="text-[12px] tone-danger">{err.field("resellerPricePaise")}</span>}</div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="field"><label htmlFor={`pq-${p.id}`}>Mailbox size (GB)</label><input id={`pq-${p.id}`} type="number" min={0.25} step="0.25" className="input" value={f.quotaGb} onChange={(e) => setF({ ...f, quotaGb: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`ps-${p.id}`}>App/campaign emails a month</label><input id={`ps-${p.id}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+      </div>
+      <fieldset className="grid gap-1 border-0 p-0 m-0"><legend className="text-[13px] muted mb-1">Includes</legend>{FEATURES.map(([k, l]) => <label key={k} className="flex gap-2 text-[14px]"><input type="checkbox" checked={f.features[k]} onChange={(e) => setF({ ...f, features: { ...f.features, [k]: e.target.checked } })} />{l}</label>)}</fieldset>
+      {!agreement && <label className="flex gap-2 text-[14px]"><input type="checkbox" checked={!f.confirmed} onChange={(e) => setF({ ...f, confirmed: !e.target.checked })} />Price to be confirmed (shown as a placeholder)</label>}
+      {err && !err.fields.length && <div role="alert" className="tone-danger text-[14px]">{err.message}</div>}
+      <div><button className="btn btn-primary">Save {p.name}</button></div>
+    </form>
+  );
+}
+
+function Invoices() {
+  const { notify } = useStore();
+  const [rows, setRows] = useState<{ id: string; number: string; total_paise: number; issued_at: string; due_at: string; org_name: string; buyer: string }[] | null>(null);
+  const [ref, setRef] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setRows(await api("GET", "/platform/invoices")); } catch (e) { setErr(errOf(e)); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  const paid = async (id: string, number: string) => {
+    try { await api("POST", `/platform/invoices/${id}/paid`, { reference: ref[id] ?? "" }); notify(`${number} recorded as paid.`); setErr(null); await load(); } catch (e) { setErr(errOf(e)); }
+  };
+  const cancel = async (id: string, number: string) => {
+    const reason = window.prompt(`Cancel ${number}? Give a reason (it's shown on the invoice).`);
+    if (!reason) return;
+    try { await api("POST", `/platform/invoices/${id}/void`, { reason }); notify(`${number} cancelled.`); await load(); } catch (e) { setErr(errOf(e)); }
+  };
+  return (
+    <div className="grid gap-3 mt-4">
+      <p className="text-[14px] muted m-0">Record a bank transfer once it shows in SampMail's bank account, with its UTR. Paying an overdue invoice brings the organisation back to active.</p>
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <section className="glass p-2 scroll-x" aria-label="Unpaid invoices">
+        {rows && rows.length === 0 ? <p className="muted p-4 m-0">No unpaid invoices.</p> : (
+          <table className="w-full text-[14px] border-collapse min-w-[860px]">
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Invoice</th><th className="p-3 font-semibold">Customer</th><th className="p-3 font-semibold text-right">Total</th><th className="p-3 font-semibold">Due</th><th className="p-3 font-semibold">Bank reference (UTR)</th><th className="p-3" /></tr></thead>
+            <tbody>{rows?.map((r) => {
+              const late = new Date(r.due_at) < new Date();
+              return (
+                <tr key={r.id} className="border-t border-[var(--border)]">
+                  <td className="p-3 mono">{r.number}</td><td className="p-3">{r.buyer}<div className="text-[12px] muted">{r.org_name}</div></td>
+                  <td className="p-3 text-right font-semibold">{inr(r.total_paise)}</td>
+                  <td className={`p-3 ${late ? "tone-danger" : ""}`}>{day(r.due_at)}{late ? " (overdue)" : ""}</td>
+                  <td className="p-3"><input className="input h-8 w-[180px]" aria-label={`Reference for ${r.number}`} value={ref[r.id] ?? ""} onChange={(e) => setRef({ ...ref, [r.id]: e.target.value })} /></td>
+                  <td className="p-3 whitespace-nowrap text-right"><button className="btn btn-sm btn-primary" disabled={(ref[r.id] ?? "").trim().length < 3} onClick={() => void paid(r.id, r.number)}>Record payment</button> <button className="btn btn-sm" onClick={() => void cancel(r.id, r.number)}>Cancel invoice</button></td>
+                </tr>
+              );
+            })}</tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function Resellers({ onChange }: { onChange: () => Promise<void> }) {
+  const { notify } = useStore();
+  const [rows, setRows] = useState<{ org_id: string; org_name: string; status: string; brand_name: string; support_email: string; portal_host: string | null; applied_at: string; clients: number }[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setRows(await api("GET", "/platform/resellers")); } catch (e) { setErr(errOf(e)); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  const decide = async (id: string, status: "active" | "suspended", name: string) => {
+    if (status === "suspended" && !window.confirm(`Suspend ${name}? Their clients' sending stops too.`)) return;
+    try { await api("POST", `/platform/resellers/${id}/status`, { status }); notify(status === "active" ? `${name} approved.` : `${name} suspended.`); await load(); await onChange(); } catch (e) { setErr(errOf(e)); }
+  };
+  return (
+    <div className="grid gap-3 mt-4">
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <section className="glass p-2 scroll-x" aria-label="Resellers">
+        {rows && rows.length === 0 ? <p className="muted p-4 m-0">No reseller applications yet.</p> : (
+          <table className="w-full text-[14px] border-collapse min-w-[820px]">
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Brand</th><th className="p-3 font-semibold">Organisation</th><th className="p-3 font-semibold">Web address</th><th className="p-3 font-semibold text-right">Clients</th><th className="p-3 font-semibold">Applied</th><th className="p-3 font-semibold">Status</th><th className="p-3" /></tr></thead>
+            <tbody>{rows?.map((r) => (
+              <tr key={r.org_id} className="border-t border-[var(--border)]">
+                <td className="p-3"><b>{r.brand_name}</b><div className="text-[12px] muted">{r.support_email}</div></td><td className="p-3">{r.org_name}</td>
+                <td className="p-3 mono text-[13px]">{r.portal_host ?? "—"}</td><td className="p-3 text-right">{r.clients}</td><td className="p-3">{day(r.applied_at)}</td>
+                <td className="p-3"><span className={`chip ${r.status === "active" ? "tone-ok" : r.status === "pending" ? "tone-warn" : "tone-danger"}`}><span className="dot" />{r.status === "pending" ? "Waiting for approval" : r.status === "active" ? "Approved" : "Suspended"}</span></td>
+                <td className="p-3 text-right whitespace-nowrap">{r.status !== "active" && <button className="btn btn-sm btn-primary" onClick={() => void decide(r.org_id, "active", r.brand_name)}>Approve</button>} {r.status !== "suspended" && <button className="btn btn-sm" onClick={() => void decide(r.org_id, "suspended", r.brand_name)}>Suspend</button>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}

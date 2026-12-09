@@ -142,6 +142,6 @@ export class IdentityService {
          JOIN organisations c ON c.reseller_org_id = m.org_id
         WHERE m.user_id = $1 AND m.role IN ('owner', 'admin') AND NOT EXISTS (SELECT 1 FROM memberships x WHERE x.org_id = c.id AND x.user_id = $1)
        ORDER BY 2`, [user.id]);
-    return { id: user.id, email: user.email, name: user.name, mfaEnabled: user.totpEnabled, organisations: orgs.rows };
+    return { id: user.id, email: user.email, name: user.name, mfaEnabled: user.totpEnabled, organisations: orgs.rows, platformAdmin: this.config.platformAdmins?.includes(user.email.toLowerCase()) ?? false };
   }
 }
