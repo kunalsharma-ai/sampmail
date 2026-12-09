@@ -16,6 +16,8 @@ import { Campaigns } from "@/views/Campaigns";
 import { Automation } from "@/views/Automation";
 import { AiCentre } from "@/views/AiCentre";
 import { PublicSite, Signup } from "@/views/PublicSite";
+import { Delivery } from "@/views/Delivery";
+import { Templates } from "@/views/Templates";
 
 function View() {
   const { route } = useStore();
@@ -32,6 +34,8 @@ function View() {
     case "campaigns": return <Campaigns />;
     case "automation": return <Automation />;
     case "ai": return <AiCentre />;
+    case "delivery": return <Delivery />;
+    case "templates": return <Templates />;
     default: return <Planned route={route} />;
   }
 }

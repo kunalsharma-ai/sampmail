@@ -12,6 +12,8 @@ test("plain-language requests map to the right action", () => {
   assert.equal(top("How can I increase my mailbox storage?"), "storage");
   assert.equal(top("Where do I change my mailbox password?"), "password");
   assert.equal(top("send a newsletter to all customers"), "campaign");
+  assert.equal(top("Why are my emails not being delivered?"), "delivery");
+  assert.equal(top("customer says the OTP was not received"), "delivery");
 });
 
 test("empty and unrelated queries return nothing", () => {

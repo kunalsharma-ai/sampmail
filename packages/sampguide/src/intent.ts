@@ -36,6 +36,8 @@ export const intentActions: IntentAction[] = [
     phrases: ["campaign", "newsletter", "bulk email", "mass email", "send to multiple people", "marketing"] },
   { id: "ai-employee", label: "Create an AI assistant", description: "AI employee for a mailbox", route: "ai", mode: "simple",
     phrases: ["ai assistant", "ai employee", "agent", "automatic replies with ai", "bot"] },
+  { id: "delivery", label: "Check if an email was delivered", description: "Trace a message and see why it failed", route: "delivery", mode: "simple",
+    phrases: ["delivered", "not delivered", "did my email arrive", "bounce", "bounced", "email not received", "didn't get the email", "trace message", "otp not received", "not received", "never arrived", "did not get"] },
   { id: "server", label: "Create a mail server", description: "Dedicated or self-hosted server", route: "servers", mode: "expert",
     phrases: ["mail server", "dedicated server", "deploy server", "vps", "postfix", "own server"] },
   { id: "storage", label: "Increase mailbox storage", description: "Quota and storage add-ons", route: "settings", mode: "simple",
