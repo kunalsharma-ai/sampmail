@@ -12,3 +12,9 @@ test("HTML values are escaped, text values aren't, and subjects can't inject hea
   assert.equal(r.text, "Hi <a href='x'>&\r\nBcc: evil@x");
   assert.ok(!/[\r\n]/.test(r.subject));
 });
+
+test("htmlToText keeps words, line breaks and link targets, drops styles", async () => {
+  const { htmlToText } = await import("../../src/mailer/render.js");
+  const t = htmlToText('<html><head><style>p{color:red}</style></head><body><p>Hi Anita,</p><p>Your code is <b>482913</b>.</p><a href="https://mfr.example/verify">Verify</a><br>Thanks &amp; regards</body></html>');
+  assert.equal(t, "Hi Anita,\nYour code is 482913.\nVerify (https://mfr.example/verify)\nThanks & regards");
+});

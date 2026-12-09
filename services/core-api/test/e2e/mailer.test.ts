@@ -281,3 +281,19 @@ test("complaints suppress the recipient; failing webhook endpoints are retried",
   assert.equal(await hooks.tick(), 0, "not retried before its time");
   hookStatus = 200;
 });
+
+test("modules that build their own HTML can send ready-made content", async () => {
+  const both = await call("POST", "/send", S.hkey, { to: "c@example.net", template: "otp", content: { subject: "x", html: "<p>x</p>" }, vars: { code: "1", name: "C" }, idempotency_key: "content-both-01" });
+  assert.equal(both.status, 400);
+  const neither = await call("POST", "/send", S.hkey, { to: "c@example.net", vars: {}, idempotency_key: "content-none-01" });
+  assert.equal(neither.status, 400);
+  const s = await call("POST", "/send", S.hkey, { to: "meena@example.net", content: { subject: "My Frequent Rewards: Registration\r\nBcc: x@y.z", html: "<p>Your code is <b>731904</b></p>" }, vars: {}, idempotency_key: "mfr-reg-meena-1" });
+  assert.equal(s.status, 202, JSON.stringify(s.body));
+  await worker.tick();
+  const st = (await call("GET", `/messages/${s.body.id}`, S.hkey)).body;
+  assert.equal(st.status, "accepted"); assert.equal(st.template_slug, "(content)");
+  const raw = received.find((x) => x.to.includes("meena@example.net"))!.raw.toString();
+  assert.match(raw, /^Subject: My Frequent Rewards: Registration Bcc: x@y.z/m, "header injection is flattened into the subject");
+  assert.doesNotMatch(raw, /^Bcc:/m);
+  assert.match(raw, /Content-Type: text\/plain[\s\S]*Your code is 731904/, "a text part is generated");
+});

@@ -43,3 +43,10 @@ Date: 2026-12-09
 - Per-message return address (VERP) and `POST /v1/relay/inbound` for the relay to forward bounce reports (RFC 3464) and spam complaints (RFC 5965). Address problems and complaints suppress; policy rejections don't.
 - Signed (HMAC-SHA256 with timestamp), retried webhooks per module for every message event. SSRF protection: https only, no private/internal addresses, no redirects, no credentials in URLs.
 - Tests: 21 unit, 31 e2e (adds VERP envelope, signature verification, bounce, policy bounce, complaint, webhook retry). Known gap: DNS rebinding between the URL check and the request is still possible; a pinned-address HTTP agent is planned.
+
+## Part 5 — MyFrequentRewards OTP pilot prep (same day)
+- `POST /v1/send` accepts ready-made `content` (subject + HTML, optional text; text generated otherwise) for modules that build their own emails. Exactly one of `template` or `content`.
+- `services/core-api/scripts/pilot-setup.mjs`: domain check with DNS records to publish, module, API key, webhook; prints the module's settings.
+- Guide: `docs/pilots/myfrequentrewards-otp.md` (setup, MFR variables, rollout one site at a time, rollback).
+- Tests: 22 unit, 32 e2e.
+- Not run against real infrastructure: needs the hosting developer's relay and a verified MFR sending domain.
