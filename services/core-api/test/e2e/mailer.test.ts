@@ -14,11 +14,16 @@ import { migrate } from "../../src/db/migrate.js";
 import { DeliveryWorker } from "../../src/mailer/delivery.worker.js";
 import type { Config } from "../../src/config.js";
 import { FakeDns } from "../fake-dns.js";
+import { createServer, type Server } from "node:http";
+import { createHmac } from "node:crypto";
+import { WebhookService } from "../../src/mailer/webhooks.js";
+import { arfComplaint, postfixBounce } from "../unit/reports.test.js";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway PostgreSQL database to run the e2e tests.");
 
-const received: { to: string[]; raw: Buffer }[] = [];
+const RELAY_TOKEN = "relay-token-for-tests-1234567890";
+const received: { to: string[]; from: string; raw: Buffer }[] = [];
 const smtp = new SMTPServer({
   authOptional: true, disabledCommands: ["STARTTLS"], logger: false,
   onRcptTo(addr, _s, cb) {
@@ -29,12 +34,17 @@ const smtp = new SMTPServer({
   onData(stream, session, cb) {
     const chunks: Buffer[] = [];
     stream.on("data", (c) => chunks.push(c));
-    stream.on("end", () => { received.push({ to: session.envelope.rcptTo.map((r) => r.address), raw: Buffer.concat(chunks) }); cb(null, "2.0.0 Ok: queued as TEST123" as any); });
+    stream.on("end", () => { received.push({ to: session.envelope.rcptTo.map((r) => r.address), from: (session.envelope.mailFrom as any)?.address ?? "", raw: Buffer.concat(chunks) }); cb(null, "2.0.0 Ok: queued as TEST123" as any); });
   },
 });
 
 const dns = new FakeDns();
-let base = "", close: () => Promise<void>, db: pg.Client, worker: DeliveryWorker;
+let base = "", close: () => Promise<void>, db: pg.Client, worker: DeliveryWorker, hooks: WebhookService;
+const hookHits: { headers: Record<string, any>; body: string }[] = [];
+let hookStatus = 200;
+const hookServer: Server = createServer((req, res) => {
+  let body = ""; req.on("data", (c) => (body += c)); req.on("end", () => { hookHits.push({ headers: req.headers, body }); res.statusCode = hookStatus; res.end("ok"); });
+});
 
 before(async () => {
   await new Promise<void>((r) => smtp.listen(0, "127.0.0.1", r));
@@ -43,6 +53,7 @@ before(async () => {
     databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
     mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
     relay: { host: "127.0.0.1", port, tls: "none" },
+    bounceDomain: "bounce.mail.example.com", relayInboundToken: RELAY_TOKEN, allowPrivateWebhooks: true,
   };
   db = new pg.Client({ connectionString: url });
   await db.connect();
@@ -52,9 +63,11 @@ before(async () => {
   await app.listen(0, "127.0.0.1");
   base = (await app.getUrl()).replace("[::1]", "127.0.0.1") + "/v1";
   worker = app.get(DeliveryWorker);
+  hooks = app.get(WebhookService);
+  await new Promise<void>((r) => hookServer.listen(0, "127.0.0.1", r));
   close = () => app.close();
 });
-after(async () => { await close?.(); await db?.end(); await new Promise<void>((r) => smtp.close(() => r())); });
+after(async () => { hookServer.close(); await close?.(); await db?.end(); await new Promise<void>((r) => smtp.close(() => r())); });
 
 async function call(method: string, path: string, token?: string, body?: unknown) {
   const res = await fetch(base + path, { method, headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -197,4 +210,74 @@ test("revoked keys stop working immediately, and other organisations can't see m
   assert.equal((await call("GET", `/orgs/${S.org}/modules`, other)).status, 404);
   const audit = (await call("GET", `/orgs/${S.org}/audit`, S.admin)).body.map((e: any) => e.action);
   for (const a of ["module.created", "api_key.created", "api_key.revoked", "template.saved", "module.paused", "module.resumed"]) assert.ok(audit.includes(a), a);
+});
+
+async function relayPost(raw: string, rcpt?: string, token = RELAY_TOKEN) {
+  const res = await fetch(base + "/relay/inbound" + (rcpt ? `?rcpt=${encodeURIComponent(rcpt)}` : ""), { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "message/rfc822" }, body: raw });
+  return { status: res.status, body: await res.json() };
+}
+
+test("webhooks: signed events for each step, with a per-message return address", async () => {
+  const m = await call("POST", `/orgs/${S.org}/modules`, S.admin, { slug: "mfr-otp", name: "MFR OTP", fromEmail: "otp@myfrequentrewards.example", fromName: "MyFrequentRewards", hourlyLimit: 1000, dailyLimit: 10000 });
+  S.hm = m.body.id;
+  await call("PUT", `/orgs/${S.org}/modules/${S.hm}/templates/otp`, S.admin, OTP);
+  S.hkey = (await call("POST", `/orgs/${S.org}/modules/${S.hm}/keys`, S.admin, { name: "hooks" })).body.key;
+  const url = `http://127.0.0.1:${(hookServer.address() as AddressInfo).port}/sampmail`;
+  const w = await call("PUT", `/orgs/${S.org}/modules/${S.hm}/webhook`, S.admin, { url });
+  assert.equal(w.status, 200); assert.match(w.body.secret, /^whsec_/); S.secret = w.body.secret;
+
+  const s = await call("POST", "/send", S.hkey, { to: "ravi@example.net", template: "otp", vars: { code: "1", name: "R" }, idempotency_key: "hook-ravi-0001" });
+  S.hookMsg = s.body.id;
+  await worker.tick();
+  const env = received.find((x) => x.to.includes("ravi@example.net"))!;
+  assert.equal(env.from, `bounces+${s.body.id}@bounce.mail.example.com`);
+
+  assert.equal(await hooks.tick(), 1, "only this module has a webhook");
+  const hit = hookHits.at(-1)!;
+  assert.equal(hit.headers["sampmail-event"], "message.accepted");
+  const [, t, v1] = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(hit.headers["sampmail-signature"])!;
+  assert.equal(v1, createHmac("sha256", S.secret).update(`${t}.${hit.body}`).digest("hex"), "signature verifies with the secret");
+  const payload = JSON.parse(hit.body);
+  assert.equal(payload.message_id, s.body.id); assert.equal(payload.event, "message.accepted");
+});
+
+test("bounce reports from the relay mark the message, suppress the address and notify the module", async () => {
+  assert.equal((await relayPost(postfixBounce(S.hookMsg), undefined, "wrong-token-wrong-token-xx")).status, 401);
+  const r = await relayPost(postfixBounce(S.hookMsg), `bounces+${S.hookMsg}@bounce.mail.example.com`);
+  assert.deepEqual(r.body, { handled: true, kind: "bounce", suppressed: true });
+  const st = (await call("GET", `/messages/${S.hookMsg}`, S.hkey)).body;
+  assert.equal(st.status, "bounced");
+  assert.deepEqual(st.events.map((e: any) => e.type), ["queued", "accepted", "bounced", "suppressed"]);
+  const sup = (await call("GET", `/orgs/${S.org}/suppressions`, S.admin)).body.map((x: any) => x.email);
+  assert.ok(sup.includes("ravi@example.net"));
+  await hooks.tick();
+  const hit = JSON.parse(hookHits.at(-1)!.body);
+  assert.equal(hit.event, "message.bounced"); assert.equal(hit.data.status, "5.1.1"); assert.equal(hit.data.suppressed, true);
+
+  // A spam-policy rejection is a bounce, but the address stays valid.
+  const s2 = await call("POST", "/send", S.hkey, { to: "policy@example.net", template: "otp", vars: { code: "1", name: "P" }, idempotency_key: "hook-policy-01" });
+  await worker.tick();
+  const r2 = await relayPost(postfixBounce(s2.body.id, "5.7.1", "550 5.7.1 Message rejected as spam"));
+  assert.deepEqual(r2.body, { handled: true, kind: "bounce", suppressed: false });
+  assert.equal((await relayPost("Subject: hi\r\n\r\nhello")).body.handled, false);
+});
+
+test("complaints suppress the recipient; failing webhook endpoints are retried", async () => {
+  const s = await call("POST", "/send", S.hkey, { to: "annoyed@example.net", template: "otp", vars: { code: "1", name: "A" }, idempotency_key: "hook-annoy-001" });
+  await worker.tick();
+  const r = await relayPost(arfComplaint(s.body.id));
+  assert.equal(r.body.kind, "complaint");
+  assert.equal((await call("GET", `/messages/${s.body.id}`, S.hkey)).body.status, "complained");
+  const again = await call("POST", "/send", S.hkey, { to: "annoyed@example.net", template: "otp", vars: { code: "2", name: "A" }, idempotency_key: "hook-annoy-002" });
+  assert.equal(again.body.status, "suppressed");
+
+  hookStatus = 500;
+  const before = hookHits.length;
+  await hooks.tick();
+  assert.ok(hookHits.length > before);
+  const list = (await call("GET", `/orgs/${S.org}/modules/${S.hm}/webhook-deliveries`, S.admin)).body;
+  const failing = list.filter((d: any) => d.status === "pending");
+  assert.ok(failing.length > 0 && failing.every((d: any) => d.attempts === 1 && d.last_response === "HTTP 500"), JSON.stringify(list.slice(0, 3)));
+  assert.equal(await hooks.tick(), 0, "not retried before its time");
+  hookStatus = 200;
 });

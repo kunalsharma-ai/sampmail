@@ -15,6 +15,8 @@ The first real backend for **SampMail Core** (Frequent Research's private platfo
 | Audit | `GET /orgs/:orgId/audit`, `GET /orgs/:orgId/audit/verify` |
 | Module mailer (admin) | `GET/POST /orgs/:orgId/modules`, `PATCH /orgs/:orgId/modules/:id` (pause, limits), `GET/POST/DELETE …/modules/:id/keys`, `GET …/templates`, `PUT …/templates/:slug`, `POST …/templates/:slug/preview`, `GET …/modules/:id/messages`, `GET/POST/DELETE /orgs/:orgId/suppressions` |
 | Send API (module key) | `POST /send`, `GET /messages/:id` |
+| Webhooks | `PUT/DELETE /orgs/:orgId/modules/:id/webhook`, `GET …/modules/:id/webhook-deliveries` |
+| Relay reports | `POST /relay/inbound` (relay token; raw bounce or complaint email) |
 
 Send the session token as `Authorization: Bearer sms_…`.
 
@@ -40,6 +42,22 @@ curl -X POST $API/v1/send -H "Authorization: Bearer smk_…" -H "content-type: a
 - The delivery worker hands mail to the SMTP relay, DKIM-signed with the domain's key. `accepted` means the relay took it; temporary errors retry at 1, 5, 15, 30, 60, 120, 240 and 480 minutes; "user unknown" rejections fail and suppress the address.
 - Keys can be limited to IP ranges; only a hash is stored.
 
+## Bounces, complaints and webhooks
+- With `BOUNCE_DOMAIN` set, each message's return address is `bounces+<message-id>@BOUNCE_DOMAIN`, so a bounce identifies exactly one message.
+- The relay posts bounce reports (DSN) and spam complaints (ARF feedback loops) to `/v1/relay/inbound`. "No such mailbox" bounces and complaints add the address to the suppression list; spam-policy rejections (5.7.x) don't, because the address is fine.
+- Each module can set a webhook URL. Events: `message.accepted`, `.deferred`, `.failed`, `.expired`, `.suppressed`, `.bounced`, `.delayed`, `.complained`. Requests carry `SampMail-Signature: t=<unix>,v1=<HMAC-SHA256 hex of "<t>.<body>">`; reject timestamps older than 5 minutes. Failed calls retry from 1 minute up to 8 hours.
+- Webhook URLs must be https and may not resolve to private or internal addresses (checked when saved and before every call; redirects aren't followed).
+
+Postfix example for the relay (adjust paths):
+```
+# master.cf
+sampmail-reports unix - n n - - pipe
+  flags=Rq user=nobody argv=/usr/bin/curl -sf -X POST https://core-api.internal/v1/relay/inbound?rcpt=${recipient} -H "Authorization: Bearer RELAY_INBOUND_TOKEN" -H "Content-Type: message/rfc822" --data-binary @-
+# main.cf
+transport_maps = hash:/etc/postfix/transport      # contains:  bounce.yourdomain   sampmail-reports:
+recipient_delimiter = +
+```
+
 ## For the hosting team
 Set `MAIL_SPF_INCLUDE`, `MAIL_MX_HOSTS` and `MAIL_DMARC_REPORT_TO` to the real mail servers, and `SMTP_RELAY_*` to the Postfix relay that should take outgoing mail. These are the values customers are told to publish in DNS. See `.env.example`.
 
@@ -57,7 +75,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-Passkeys, SSO, password reset and email invitations, mailboxes, bounce processing from the relay (DSNs) and webhooks to modules, Redis-backed sign-in throttling for multi-node deployments.
+Passkeys, SSO, password reset and email invitations, mailboxes, web screens for the module mailer, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.

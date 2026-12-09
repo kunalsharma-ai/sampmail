@@ -38,3 +38,8 @@ Date: 2026-12-09
 - Delivery worker: claims work with `SKIP LOCKED` (safe on several nodes), DKIM-signs with the domain key, hands to the configured SMTP relay, retries temporary errors, fails and suppresses "user unknown", drops expired OTPs, respects pauses. All actions audited.
 - Tested end to end against PostgreSQL and a real SMTP server: 10 mailer scenarios, including a cryptographic DKIM verification of the relayed message. Total: 15 unit and 22 e2e tests.
 - Not yet: bounce/complaint processing from the relay, webhooks back to modules, the web screens for the module mailer.
+
+## Part 4 — bounces, complaints and webhooks (same day)
+- Per-message return address (VERP) and `POST /v1/relay/inbound` for the relay to forward bounce reports (RFC 3464) and spam complaints (RFC 5965). Address problems and complaints suppress; policy rejections don't.
+- Signed (HMAC-SHA256 with timestamp), retried webhooks per module for every message event. SSRF protection: https only, no private/internal addresses, no redirects, no credentials in URLs.
+- Tests: 21 unit, 31 e2e (adds VERP envelope, signature verification, bounce, policy bounce, complaint, webhook retry). Known gap: DNS rebinding between the URL check and the request is still possible; a pinned-address HTTP agent is planned.

@@ -18,6 +18,8 @@ import { ModulesService } from "./mailer/modules.service.js";
 import { SendService } from "./mailer/send.service.js";
 import { DeliveryWorker } from "./mailer/delivery.worker.js";
 import { ModulesController, SendController } from "./mailer/mailer.controller.js";
+import { WebhookService } from "./mailer/webhooks.js";
+import { InboundController, InboundService } from "./mailer/inbound.js";
 
 @Controller("health")
 class HealthController {
@@ -42,12 +44,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, IdentityController, OrgsController, DomainsController, ModulesController, SendController],
+      controllers: [HealthController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService,
       ],
       exports: [CONFIG],
     };

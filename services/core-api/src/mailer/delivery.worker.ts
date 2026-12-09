@@ -4,8 +4,9 @@ import { Db } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { open } from "../crypto/secretbox.js";
 
-/** Minutes to wait after each failed attempt. After the last one the message is marked failed. */
-export const RETRY_MINUTES = [1, 5, 15, 30, 60, 120, 240, 480];
+import { RETRY_MINUTES } from "./retry.js";
+import { WebhookService, type HookEvent } from "./webhooks.js";
+export { RETRY_MINUTES };
 
 interface Claimed { id: string; org_id: string; to_email: string; subject: string; html: string; text_body: string; attempts: number; expires_at: Date | null;
   from_email: string; from_name: string; domain: string; dkim_selector: string; dkim_private_enc: string }
@@ -21,7 +22,7 @@ export class DeliveryWorker implements OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
 
-  constructor(private db: Db, @Inject(CONFIG) private config: Config) {
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private hooks: WebhookService) {
     const r = config.relay;
     if (r) this.transport = nodemailer.createTransport({
       host: r.host, port: r.port, secure: r.port === 465, requireTLS: r.tls === "require", ignoreTLS: r.tls === "none",
@@ -38,8 +39,9 @@ export class DeliveryWorker implements OnModuleDestroy {
 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); this.transport?.close(); }
 
-  private event(id: string, type: string, detail: string) {
-    return this.db.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [id, type, detail]);
+  private async event(id: string, type: string, detail: string, hook?: HookEvent, data: Record<string, unknown> = {}) {
+    await this.db.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [id, type, detail]);
+    if (hook) await this.hooks.enqueue(this.db.pool, id, hook, { detail, ...data });
   }
 
   /** Processes one batch. Returns how many messages were handled. Safe to run on several workers at once. */
@@ -70,7 +72,7 @@ export class DeliveryWorker implements OnModuleDestroy {
 
     if (m.expires_at && m.expires_at.getTime() <= Date.now()) {
       await this.db.query("UPDATE messages SET status = 'expired', claimed_until = NULL WHERE id = $1", [id]);
-      await this.event(id, "expired", "Not sent: it expired before it could be handed over. Sending an out-of-date code would only confuse the recipient.");
+      await this.event(id, "expired", "Not sent: it expired before it could be handed over. Sending an out-of-date code would only confuse the recipient.", "message.expired");
       return;
     }
 
@@ -78,17 +80,19 @@ export class DeliveryWorker implements OnModuleDestroy {
       const info = await this.transport!.sendMail({
         from: { name: m.from_name, address: m.from_email }, to: m.to_email, subject: m.subject, html: m.html, text: m.text_body,
         headers: { "X-SampMail-Message-Id": m.id },
+        // Per-message return address, so a later bounce report identifies exactly this message.
+        ...(this.config.bounceDomain ? { envelope: { from: `bounces+${m.id}@${this.config.bounceDomain}`, to: m.to_email } } : {}),
         dkim: { domainName: m.domain, keySelector: m.dkim_selector, privateKey: open(this.config.secretKey, m.dkim_private_enc, `dkim:${m.domain}`) },
       });
       await this.db.query("UPDATE messages SET status = 'accepted', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, info.response]);
-      await this.event(id, "accepted", `Accepted by the relay: ${info.response}`);
+      await this.event(id, "accepted", `Accepted by the relay: ${info.response}`, "message.accepted");
     } catch (e) {
       const err = e as { responseCode?: number; response?: string; message: string };
       const detail = err.response ?? err.message;
       const permanent = typeof err.responseCode === "number" && err.responseCode >= 500;
       if (permanent) {
         await this.db.query("UPDATE messages SET status = 'failed', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, detail]);
-        await this.event(id, "failed", `Rejected permanently: ${detail}`);
+        await this.event(id, "failed", `Rejected permanently: ${detail}`, "message.failed");
         if (/\b5\.1\.1\b|user unknown|no such user/i.test(detail)) {
           await this.db.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1,$2,'hard_bounce') ON CONFLICT DO NOTHING", [m.org_id, m.to_email]);
           await this.event(id, "suppressed", "The address doesn't exist, so it was added to the suppression list.");
@@ -98,11 +102,11 @@ export class DeliveryWorker implements OnModuleDestroy {
       const wait = RETRY_MINUTES[m.attempts - 1];
       if (wait === undefined) {
         await this.db.query("UPDATE messages SET status = 'failed', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, detail]);
-        await this.event(id, "failed", `Gave up after ${m.attempts} attempts. Last error: ${detail}`);
+        await this.event(id, "failed", `Gave up after ${m.attempts} attempts. Last error: ${detail}`, "message.failed");
         return;
       }
       await this.db.query("UPDATE messages SET status = 'deferred', relay_response = $2, claimed_until = NULL, next_attempt_at = now() + make_interval(mins => $3) WHERE id = $1", [id, detail, wait]);
-      await this.event(id, "deferred", `Temporary problem (${detail}). Retrying in ${wait} minute${wait === 1 ? "" : "s"}.`);
+      await this.event(id, "deferred", `Temporary problem (${detail}). Retrying in ${wait} minute${wait === 1 ? "" : "s"}.`, "message.deferred", { retryInMinutes: wait });
     }
   }
 }

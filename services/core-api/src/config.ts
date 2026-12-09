@@ -11,6 +11,12 @@ export interface Config {
   sessionHours: number;
   /** Web app origins allowed to call the API from a browser (exact match). Empty means none. */
   corsOrigins: string[];
+  /** Domain for per-message return addresses (bounces+<id>@domain). The relay must route it back to /v1/relay/inbound. */
+  bounceDomain: string | null;
+  /** Shared secret the relay uses to post bounce and complaint reports. */
+  relayInboundToken: string | null;
+  /** Allow webhooks to private/loopback addresses. Only for tests and closed networks. */
+  allowPrivateWebhooks: boolean;
   /** SMTP relay (the hosting team's Postfix) that takes outgoing mail. Unset: mail stays queued. */
   relay: { host: string; port: number; user?: string; pass?: string; tls: "require" | "opportunistic" | "none" } | null;
 }
@@ -43,6 +49,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       pass: env.SMTP_RELAY_PASS || undefined,
       tls: (env.SMTP_RELAY_TLS ?? "require") as "require" | "opportunistic" | "none",
     } : null,
+    bounceDomain: env.BOUNCE_DOMAIN || null,
+    relayInboundToken: env.RELAY_INBOUND_TOKEN ? (env.RELAY_INBOUND_TOKEN.length >= 24 ? env.RELAY_INBOUND_TOKEN : (() => { throw new Error("RELAY_INBOUND_TOKEN must be at least 24 characters."); })()) : null,
+    allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }

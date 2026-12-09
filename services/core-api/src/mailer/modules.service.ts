@@ -12,7 +12,7 @@ const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limi
 export class ModulesService {
   constructor(private db: Db, private audit: AuditService, private access: AccessService) {}
 
-  private async module(user: AuthUser, orgId: string, moduleId: string, roles = CAN.view) {
+  async module(user: AuthUser, orgId: string, moduleId: string, roles = CAN.view) {
     await this.access.require(user, orgId, roles);
     const m = await this.db.one(`SELECT ${MOD_COLS} FROM mail_modules m WHERE m.id = $1 AND m.org_id = $2`, [moduleId, orgId]);
     if (!m) throw new NotFoundException({ error: "not_found", message: "Module not found in this organisation." });

@@ -5,6 +5,9 @@ import { Zod } from "../common/zod.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { ModulesService } from "./modules.service.js";
 import { SendService } from "./send.service.js";
+import { WebhookService } from "./webhooks.js";
+import { AuditService } from "../audit/audit.service.js";
+import { CAN } from "../orgs/access.service.js";
 
 const uuid = new ParseUUIDPipe();
 const slug = (max: number) => z.string().trim().toLowerCase().regex(new RegExp(`^[a-z0-9][a-z0-9-]{1,${max}}$`), "Use lowercase letters, numbers and dashes.");
@@ -24,10 +27,33 @@ const SendBody = z.object({
   expires_in: z.number().int().min(30).max(86_400).optional(),
 });
 const SuppressBody = z.object({ email });
+const WebhookBody = z.object({ url: z.string().trim().max(2000) });
 
 @Controller("orgs/:orgId")
 export class ModulesController {
-  constructor(private mods: ModulesService) {}
+  constructor(private mods: ModulesService, private hooks: WebhookService, private audit: AuditService) {}
+
+  @Put("modules/:id/webhook")
+  async setWebhook(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Body(new Zod(WebhookBody)) b: z.infer<typeof WebhookBody>, @Req() r: Request) {
+    const m = await this.mods.module(u, o, id, CAN.manageDomains);
+    const secret = await this.hooks.configure(id, b.url);
+    await this.audit.record({ orgId: o, actorId: u.id, action: "webhook.configured", target: m.slug, detail: { url: b.url }, ip: clientIp(r) });
+    return { url: b.url, secret, notice: "Copy the signing secret now. SampMail can't show it again. Setting the URL again creates a new secret." };
+  }
+
+  @Delete("modules/:id/webhook")
+  async removeWebhook(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Req() r: Request) {
+    const m = await this.mods.module(u, o, id, CAN.manageDomains);
+    await this.hooks.remove(id);
+    await this.audit.record({ orgId: o, actorId: u.id, action: "webhook.removed", target: m.slug, ip: clientIp(r) });
+    return { ok: true };
+  }
+
+  @Get("modules/:id/webhook-deliveries")
+  async webhookDeliveries(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string) {
+    await this.mods.module(u, o, id);
+    return this.hooks.deliveries(id);
+  }
 
   @Post("modules") create(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Body(new Zod(ModuleBody)) b: z.infer<typeof ModuleBody>, @Req() r: Request) { return this.mods.create(u, o, b, clientIp(r)); }
   @Get("modules") list(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string) { return this.mods.list(u, o); }
