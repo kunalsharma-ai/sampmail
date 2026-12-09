@@ -16,9 +16,10 @@ const ROLE_NAME: Record<Role, string> = { owner: "an owner", admin: "an admin", 
 export class InvitationsService {
   constructor(private db: Db, private audit: AuditService, private access: AccessService, private mail: SystemMail) {}
 
-  async create(user: AuthUser, orgId: string, input: { email: string; role: Role }, ip: string | null) {
+  /** `brand`: a reseller creating a client's first owner; the email names the reseller's brand instead of SampMail. */
+  async create(user: AuthUser, orgId: string, input: { email: string; role: Role }, ip: string | null, brand?: string) {
     const myRole = await this.access.require(user, orgId, CAN.manageMembers);
-    if (input.role === "owner" && myRole !== "owner") throw new ForbiddenException({ error: "forbidden", message: "Only an owner can invite another owner." });
+    if (input.role === "owner" && myRole !== "owner" && !brand) throw new ForbiddenException({ error: "forbidden", message: "Only an owner can invite another owner." });
     const member = await this.db.one("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND u.email = $2", [orgId, input.email]);
     if (member) throw new ConflictException({ error: "already_member", message: "This person is already a member." });
     const org = await this.db.one("SELECT name FROM organisations WHERE id = $1", [orgId]);
@@ -38,12 +39,12 @@ export class InvitationsService {
     let emailed = false, emailProblem: string | null = null;
     if (link) {
       const body = layout({
-        heading: `Join ${org.name} on SampMail`,
-        paragraphs: [`${user.name} (${user.email}) invited you to join ${org.name} on SampMail as ${ROLE_NAME[input.role]}.`, `The invitation is for ${input.email} and works for ${INVITE_DAYS} days.`],
+        heading: `Join ${org.name} on ${brand ?? "SampMail"}`,
+        paragraphs: [`${user.name} (${user.email}) invited you to join ${org.name} on ${brand ?? "SampMail"} as ${ROLE_NAME[input.role]}.`, `The invitation is for ${input.email} and works for ${INVITE_DAYS} days.`],
         button: { label: "Accept invitation", url: link },
         footer: "If you weren't expecting this, you can ignore this email.",
       });
-      const s = await this.mail.send(input.email, `${user.name} invited you to ${org.name} on SampMail`, body, `invite-${inv.id}`);
+      const s = await this.mail.send(input.email, `${user.name} invited you to ${org.name} on ${brand ?? "SampMail"}`, body, `invite-${inv.id}`);
       if (s.sent) { emailed = true; await this.db.query("UPDATE invitations SET message_id = $2 WHERE id = $1", [inv.id, s.messageId]); }
       else emailProblem = s.reason;
     } else {

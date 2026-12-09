@@ -126,3 +126,11 @@ Date: 2026-12-09
 - Web app: live Billing screen (plan and usage, plan cards, choose seats, invoices with a printable tax invoice, how to pay by bank transfer, billing details).
 - Tests: 33 unit (4 new money/GST tests), 90 e2e (8 new billing tests). Browser test `live-billing.mjs` passed: trial shown, bad GSTIN refused, details saved, Business chosen for 5 seats, invoice ₹1,245 + IGST ₹224.10 = ₹1,469.10 opened and checked, paid → plan active.
 - Not yet: online payment (waiting on the gateway choice), resellers, and a super admin screen for prices and payments.
+
+## Part 18 — resellers (same day)
+- Organisations apply to resell under their brand; platform admins approve or suspend them. Approved resellers on a paid plan create client organisations with an invited owner, choose plans and seats, pause and resume clients, and work inside them as admins.
+- Billing: wholesale prices per plan (placeholders), a prorated charge when a client is added or grows, reductions at period end, and one monthly invoice covering the reseller's plan and every active client. Clients see who provides their plan and get no SampMail invoices. A reseller that stops paying, or is suspended, stops its clients.
+- Branding: a reseller's own web address shows its name and colour on sign-in and in the app, and points new people to the reseller for an invitation. Invitations name the brand.
+- Web app: Billing → Reseller tab (apply, wholesale prices, clients with cost, price and margin, add/change/pause, open a client, brand settings). The organisation switcher marks clients.
+- Tests: 96 e2e (6 new reseller tests). Browser test `live-reseller.mjs` passed: apply with a bad web address refused, pending, approved (set in the database: needs a platform admin with MFA), client added and invited, seats raised with the prorated invoice line checked, client opened as reseller, branded sign-in on "localhost" standing in for the reseller's address.
+- Not yet: a platform admin screen for approvals (API only), custom logos, and the reseller's own address needs DNS and TLS set up by the hosting team.

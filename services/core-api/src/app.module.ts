@@ -27,6 +27,7 @@ import { ListsController, ListsService } from "./campaigns/lists.js";
 import { DeliveryReportService, ReportsController } from "./reports/delivery.js";
 import { DesignsController, DesignsService } from "./designs/designs.js";
 import { BillingController, BillingService, BillingWorker } from "./billing/billing.js";
+import { ResellerController, ResellerService } from "./billing/resellers.js";
 import { PlanService } from "./billing/plans.js";
 import { ConversationsController, InboxesController, InboxesService, SharedInboundService, SharedRelayController } from "./inboxes/inboxes.js";
 import { AutomationController, AutomationEnroller, AutomationService, AutomationWorker, EventsController } from "./automation/automation.js";
@@ -69,12 +70,12 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, ResellerController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
         { provide: APP_GUARD, useClass: SessionGuard },
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService,
       ],
       exports: [CONFIG],
     };

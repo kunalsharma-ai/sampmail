@@ -19,7 +19,7 @@ import { PlanService, TRIAL_SENDS } from "./plans.js";
 const DUE_DAYS = 7;
 const SUSPEND_AFTER_DAYS = 14;
 const dateIn = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
-type Line = { description: string; sac: string; quantity: number; unit_paise: number; amount_paise: number };
+export type Line = { description: string; sac: string; quantity: number; unit_paise: number; amount_paise: number };
 
 @Injectable()
 export class BillingService {
@@ -52,6 +52,7 @@ export class BillingService {
       },
       usage: { ...usage, seats: s.seats, sends: await this.plans.sendsUsed(this.db.pool, orgId, e.periodStart), includedSends: e.includedSends, trialSends: TRIAL_SENDS },
       profile: profile ?? null,
+      managedBy: s.reseller_org_id ? { name: s.brand_name, supportEmail: s.support_email } : null,
       overdue: { invoices: overdue.n, totalPaise: Number(overdue.total) },
       canInvoice: !!this.config.seller,
       payment: { methods: ["bank_transfer"], bank: this.config.seller ? { payee: this.config.seller.legalName, email: this.config.seller.email, details: this.config.seller.bankDetails ?? null } : null },
@@ -71,7 +72,7 @@ export class BillingService {
   }
 
   /** Issues a GST invoice inside the caller's transaction. */
-  private async issue(c: pg.PoolClient, orgId: string, lines: Line[], period: { start: Date; end: Date } | null) {
+  async issue(c: pg.PoolClient, orgId: string, lines: Line[], period: { start: Date; end: Date } | null) {
     const seller = this.config.seller;
     if (!seller) throw new ServiceUnavailableException({ error: "billing_unavailable", message: "Invoices can't be issued yet: SampMail's own billing details aren't configured. Contact support." });
     const b = (await c.query("SELECT legal_name, gstin, address, state_code, email FROM billing_profiles WHERE org_id = $1", [orgId])).rows[0];
@@ -90,8 +91,29 @@ export class BillingService {
     return inv as { id: string; number: string; total_paise: string };
   }
 
-  private planLine(p: { name: string; price_paise: number }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
+  planLine(p: { name: string; price_paise: number }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
     return { description: `${p.name} plan, ${seats} user${seats === 1 ? "" : "s"} × ${rupees(p.price_paise)} per month, ${dateIn(start)} to ${dateIn(end)}${note}`, sac: SAC_CODE, quantity: seats, unit_paise: p.price_paise, amount_paise: amount ?? seats * p.price_paise };
+  }
+
+  /**
+   * A reseller's clients for a new billing period: applies their scheduled changes, moves them to the reseller's
+   * period, and returns the invoice lines (wholesale price) for the clients that are active.
+   */
+  async rollClients(c: pg.PoolClient, resellerOrgId: string, start: Date, end: Date): Promise<Line[]> {
+    const rows = (await c.query(
+      `SELECT cs.org_id, o.name, coalesce(cs.pending_seats, cs.seats) AS seats, cs.status, p.name AS plan_name, p.reseller_price_paise
+         FROM subscriptions cs JOIN organisations o ON o.id = cs.org_id JOIN plans p ON p.id = coalesce(cs.pending_plan_id, cs.plan_id)
+        WHERE o.reseller_org_id = $1 ORDER BY o.name FOR UPDATE OF cs`, [resellerOrgId])).rows;
+    await c.query(
+      `UPDATE subscriptions cs SET plan_id = coalesce(pending_plan_id, plan_id), seats = coalesce(pending_seats, seats), pending_plan_id = NULL, pending_seats = NULL,
+              current_period_start = $2, current_period_end = $3, updated_at = now()
+         FROM organisations o WHERE o.id = cs.org_id AND o.reseller_org_id = $1`, [resellerOrgId, start, end]);
+    return rows.filter((r) => r.status === "active" && r.reseller_price_paise !== null).map((r) => this.clientLine(r.name, { name: r.plan_name, price_paise: r.reseller_price_paise }, r.seats, start, end));
+  }
+
+  clientLine(client: string, p: { name: string; price_paise: number }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
+    const l = this.planLine(p, seats, start, end, amount, note);
+    return { ...l, description: `Client ${client}: ${l.description.replace(" per month", " per month (reseller price)")}` };
   }
 
   async choose(user: AuthUser, orgId: string, b: { planId: string; seats: number }, ip: string | null) {
@@ -99,6 +121,7 @@ export class BillingService {
     await this.access.require(user, orgId, CAN.manageBilling);
     const result = await this.db.tx(async (c) => {
       const s = await this.plans.subscription(c, orgId, true);
+      if (s.reseller_org_id) throw managed(s);
       const p = (await c.query("SELECT id, name, price_paise, self_serve FROM plans WHERE id = $1", [b.planId])).rows[0];
       if (!p) throw new NotFoundException({ error: "not_found", message: "No such plan." });
       if (!p.self_serve || p.price_paise === null) throw new BadRequestException({ error: "contact_sales", message: `${p.name} is set up with our team. Write to us and we'll prepare it.` });
@@ -108,7 +131,8 @@ export class BillingService {
       const fresh = ["trialing", "expired", "cancelled"].includes(s.status);
       if (fresh) {
         const end = (await c.query("SELECT now() + interval '1 month' AS e")).rows[0].e as Date;
-        const inv = await this.issue(c, orgId, [this.planLine(p, b.seats, now, end)], { start: now, end });
+        // A reseller starting again brings its clients onto the new period and pays for them with it.
+        const inv = await this.issue(c, orgId, [this.planLine(p, b.seats, now, end), ...await this.rollClients(c, orgId, now, end)], { start: now, end });
         await c.query(
           `UPDATE subscriptions SET plan_id = $2, seats = $3, status = 'active', trial_ends_at = NULL, current_period_start = now(), current_period_end = $4,
                   cancel_at_period_end = false, pending_plan_id = NULL, pending_seats = NULL, updated_at = now() WHERE org_id = $1`, [orgId, p.id, b.seats, end]);
@@ -139,6 +163,7 @@ export class BillingService {
     this.requireCloud();
     await this.access.require(user, orgId, CAN.manageBilling);
     const s = await this.plans.subscription(this.db.pool, orgId);
+    if (s.reseller_org_id) throw managed(s);
     if (s.status !== "active" && s.status !== "past_due") throw new ConflictException({ error: "not_active", message: "There's no paid plan to cancel." });
     await this.db.query("UPDATE subscriptions SET cancel_at_period_end = $2, updated_at = now() WHERE org_id = $1", [orgId, cancel]);
     await this.audit.record({ orgId, actorId: user.id, action: cancel ? "billing.cancelled" : "billing.resumed", ip });
@@ -204,7 +229,10 @@ export class BillingService {
     await this.db.query("UPDATE subscriptions SET status = 'expired', updated_at = now() WHERE status = 'trialing' AND trial_ends_at <= $1", [now]);
     await this.db.query("UPDATE subscriptions SET status = 'cancelled', updated_at = now() WHERE status IN ('active', 'past_due') AND cancel_at_period_end AND current_period_end <= $1", [now]);
     let rolled = 0;
-    const due = (await this.db.query("SELECT org_id FROM subscriptions WHERE status IN ('active', 'past_due', 'suspended') AND current_period_end <= $1 LIMIT 100", [now])).rows;
+    // Resellers' clients move with their reseller's period (rollClients), never on their own.
+    const due = (await this.db.query(
+      `SELECT s.org_id FROM subscriptions s JOIN organisations o ON o.id = s.org_id
+        WHERE o.reseller_org_id IS NULL AND s.status IN ('active', 'past_due', 'suspended') AND s.current_period_end <= $1 LIMIT 100`, [now])).rows;
     for (const { org_id } of due) {
       try {
         await this.db.tx(async (c) => {
@@ -215,7 +243,8 @@ export class BillingService {
           const start: Date = s.current_period_end;
           const end = (await c.query("SELECT $1::timestamptz + interval '1 month' AS e", [start])).rows[0].e as Date;
           // A suspended organisation isn't billed for more time until it has paid what it owes.
-          if (s.status !== "suspended" && s.price_paise !== null) await this.issue(c, org_id, [this.planLine({ name: s.plan_name, price_paise: s.price_paise }, seats, start, end)], { start, end });
+          const lines = [...(s.price_paise !== null ? [this.planLine({ name: s.plan_name, price_paise: s.price_paise }, seats, start, end)] : []), ...await this.rollClients(c, org_id, start, end)];
+          if (s.status !== "suspended" && lines.length) await this.issue(c, org_id, lines, { start, end });
           await c.query(`UPDATE subscriptions SET plan_id = coalesce(pending_plan_id, plan_id), seats = $2, pending_plan_id = NULL, pending_seats = NULL,
                           current_period_start = $3, current_period_end = $4, updated_at = now() WHERE org_id = $1`, [org_id, seats, start, end]);
           rolled++;
@@ -237,6 +266,8 @@ export class BillingWorker implements OnModuleDestroy {
   start(intervalMs = 60_000) { this.timer = setInterval(() => void this.billing.tick().catch((e) => new Logger("Billing").error(e)), intervalMs); }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 }
+
+const managed = (s: { brand_name: string; support_email: string }) => new ConflictException({ error: "managed_by_reseller", message: `Your plan is managed by ${s.brand_name}. Contact them at ${s.support_email} to change it.` });
 
 const uuid = new ParseUUIDPipe();
 const ProfileBody = z.object({

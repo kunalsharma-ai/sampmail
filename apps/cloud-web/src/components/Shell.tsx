@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { useBrand } from "@/lib/brand";
 import { themes, type ThemeId } from "@sampmail/fluent-4d";
 import { ChevronsLeft, ChevronsRight, LifeBuoy, Menu, Palette, Plus, Search, Star } from "lucide-react";
 import { atLeast, useStore, type Mode } from "@/lib/store";
@@ -15,6 +16,7 @@ import { Tour } from "./Tour";
 const MODES: [Mode, string][] = [["simple", "Simple"], ["professional", "Professional"], ["expert", "Expert"]];
 
 function Logo({ compact }: { compact?: boolean }) {
+  const brand = useBrand();
   return (
     <div className="flex items-center gap-2.5">
       <svg width="34" height="34" viewBox="0 0 40 40" aria-hidden="true">
@@ -26,7 +28,7 @@ function Logo({ compact }: { compact?: boolean }) {
         <rect x="9.5" y="12" width="21" height="16" rx="4" stroke="#fff" strokeOpacity=".9" strokeWidth="2.2" fill="none" />
         <circle cx="31" cy="10" r="3.2" fill="#E7C58B" />
       </svg>
-      {!compact && <span className="display text-[19px] font-extrabold tracking-tight">SampMail</span>}
+      {!compact && <span className="display text-[19px] font-extrabold tracking-tight">{brand?.name ?? "SampMail"}</span>}
     </div>
   );
 }
@@ -78,7 +80,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="glass p-3 mt-2 text-[13px] grid gap-1">
             {session.me.organisations.length > 1 ? (
               <select className="input h-8 py-0 text-[13px]" aria-label="Organisation" value={session.orgId ?? ""} onChange={(e) => session.selectOrg(e.target.value)}>
-                {session.me.organisations.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+                {session.me.organisations.map((o) => <option key={o.id} value={o.id}>{o.managed_by ? `${o.name} (client)` : o.name}</option>)}
               </select>
             ) : <div className="font-semibold">{session.org?.name}</div>}
             <div className="faint">{session.me.name} · {session.org?.role}</div>

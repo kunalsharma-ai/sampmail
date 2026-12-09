@@ -37,8 +37,11 @@ export class PlanService {
       `INSERT INTO subscriptions (org_id, plan_id, status, seats, trial_ends_at, current_period_start, current_period_end)
        SELECT o.id, 'business', 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3)
          FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS]);
-    return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, p.price_paise
-        FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.org_id = $1${lock ? " FOR UPDATE OF s" : ""}`, [orgId])).rows[0];
+    return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, p.price_paise, p.reseller_price_paise,
+               o.reseller_org_id, r.brand_name, r.support_email, r.status AS reseller_status, rs.status AS reseller_sub_status
+        FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
+        LEFT JOIN resellers r ON r.org_id = o.reseller_org_id LEFT JOIN subscriptions rs ON rs.org_id = o.reseller_org_id
+        WHERE s.org_id = $1${lock ? " FOR UPDATE OF s" : ""}`, [orgId])).rows[0];
   }
 
   async entitlements(q: Q, orgId: string, lock = false): Promise<Entitlements | null> {
@@ -46,7 +49,11 @@ export class PlanService {
     const s = await this.subscription(q, orgId, lock);
     const now = Date.now();
     const trialOver = s.status === "trialing" && s.trial_ends_at.getTime() <= now;
-    const blocked = trialOver || s.status === "expired" ? "Your free trial has ended. Choose a plan in Billing to keep sending."
+    const contact = s.reseller_org_id ? ` Contact ${s.brand_name} (${s.support_email}).` : "";
+    const blocked = s.reseller_org_id
+      ? (s.status !== "active" ? `${s.brand_name} has paused this organisation's service.${contact}`
+        : s.reseller_status === "suspended" || ["suspended", "cancelled", "expired"].includes(s.reseller_sub_status) ? `Service through ${s.brand_name} is paused.${contact}` : null)
+      : trialOver || s.status === "expired" ? "Your free trial has ended. Choose a plan in Billing to keep sending."
       : s.status === "suspended" ? "Sending is paused because an invoice is more than 14 days overdue. Pay it in Billing to carry on."
       : s.status === "cancelled" ? "This organisation's plan was cancelled. Choose a plan in Billing to start again."
       : null;
