@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { StoreProvider, useStore } from "@/lib/store";
 import { SessionProvider, useSession } from "@/lib/session";
 import { SignIn, MfaStep, CreateOrg } from "@/views/Auth";
@@ -25,6 +26,7 @@ import { Billing } from "@/views/Billing";
 import { Admin } from "@/views/Admin";
 import { Accounts } from "@/views/Accounts";
 import { Developer } from "@/views/Developer";
+import { clearAccountLink, InvitePage, readAccountLink, ResetPassword, type AccountLink } from "@/views/AccountLinks";
 
 function View() {
   const { route } = useStore();
@@ -55,6 +57,16 @@ function View() {
 function Root() {
   const { route } = useStore();
   const session = useSession();
+  const [link, setLink] = useState<AccountLink | null>(null);
+  useEffect(() => {
+    const read = () => setLink(readAccountLink());
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, []);
+  const done = () => { clearAccountLink(); setLink(null); };
+  if (session.live && link?.kind === "reset") return <ResetPassword token={link.token} onDone={() => { done(); if (session.stage !== "signed-out") void session.logout(); }} />;
+  if (session.live && link?.kind === "invite") return <InvitePage token={link.token} onDone={done} />;
   // The public website and sign-up are outside the signed-in app shell.
   if (route === "site") return <PublicSite />;
   if (route === "signup" && !session.live) return <Signup />;

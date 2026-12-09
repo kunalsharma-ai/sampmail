@@ -19,6 +19,10 @@ export interface Config {
   allowPrivateWebhooks: boolean;
   /** SMTP relay (the hosting team's Postfix) that takes outgoing mail. Unset: mail stays queued. */
   relay: { host: string; port: number; user?: string; pass?: string; tls: "require" | "opportunistic" | "none" } | null;
+  /** Module that sends SampMail's own emails (password resets, invitations), as "<org-slug>/<module-slug>". Unset: no such emails. */
+  systemMail?: { orgSlug: string; moduleSlug: string } | null;
+  /** Public URL of the web app, used in links inside those emails. */
+  webAppUrl?: string | null;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -52,6 +56,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bounceDomain: env.BOUNCE_DOMAIN || null,
     relayInboundToken: env.RELAY_INBOUND_TOKEN ? (env.RELAY_INBOUND_TOKEN.length >= 24 ? env.RELAY_INBOUND_TOKEN : (() => { throw new Error("RELAY_INBOUND_TOKEN must be at least 24 characters."); })()) : null,
     allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
+    systemMail: env.SYSTEM_MAIL_MODULE ? (() => {
+      const [orgSlug, moduleSlug, extra] = env.SYSTEM_MAIL_MODULE.split("/").map((x) => x.trim());
+      if (!orgSlug || !moduleSlug || extra !== undefined) throw new Error("SYSTEM_MAIL_MODULE must look like frequent-research/sampmail-system.");
+      return { orgSlug, moduleSlug };
+    })() : null,
+    webAppUrl: env.WEB_APP_URL ? (() => {
+      const u = new URL(env.WEB_APP_URL);
+      if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("WEB_APP_URL must use https.");
+      return u.toString().replace(/\/+$/, "");
+    })() : null,
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }

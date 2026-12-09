@@ -55,3 +55,10 @@ Date: 2026-12-09
 - Live **Transactional Emails** screen: modules (create, limits, pause/resume), API keys (shown once, IP ranges, revoke), templates (editor, sandboxed preview with sample values), webhook (secret shown once, delivery log), message log (search, status filter, paging, event timeline), real test sends, suppression list. Role-aware: viewers can't change anything; only owners and admins can remove suppressions.
 - API: message filters and paging, message detail, test-send endpoint; module list shows the webhook URL. OTP codes are masked in logs; bodies are never returned. CORS now allows PUT (templates and webhooks were blocked from the browser).
 - Tests: 22 unit, 33 e2e; browser test `live-modules.mjs` passed against the real API, PostgreSQL and an SMTP sink (the test email reached the sink and the log showed "Accepted by relay").
+
+## Part 7 — password reset, invitations and the Team screen (same day)
+- SampMail's own emails (reset, change notice, invitations) are sent through a normal module named by `SYSTEM_MAIL_MODULE`, with links to `WEB_APP_URL`.
+- Password reset: same answer for every email, 3 per hour per account, one-use 30-minute links, MFA code required for MFA accounts (5 wrong codes end the link), all sessions signed out, change notice emailed. Without email set up the API says so (503) instead of pretending.
+- Invitations: owners/admins invite by email with a role; 7-day one-use links bound to the invited email; re-invite replaces; withdraw; the list shows whether the email went out. Without email set up the inviter gets the link to pass on.
+- Web app: "Forgot your password?", reset page, invitation page (sign in or create the account with the email filled in, then accept), and a Team section in Settings (invite, roles, remove, leave, withdraw).
+- Tests: 22 unit, 41 e2e (8 new for resets, invitations and leaving). Browser test `live-accounts.mjs` passed: invite emailed → link opened → account created → joined as developer → forgot password → emailed link → new password → signed in; a used link is refused.

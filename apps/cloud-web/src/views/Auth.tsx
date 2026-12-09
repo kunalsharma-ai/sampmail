@@ -5,7 +5,7 @@ import { Building2, KeyRound, Mail } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
 import { useSession } from "@/lib/session";
 
-function Card({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
+export function Card({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   return (
     <div className="min-h-dvh grid place-items-center p-4">
       <div className="sm-aurora" aria-hidden="true"><i /></div>
@@ -21,7 +21,7 @@ function Card({ title, sub, children }: { title: string; sub: string; children: 
   );
 }
 
-function useForm() {
+export function useForm() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
   const run = (fn: () => Promise<void>) => async (e: FormEvent) => {
@@ -32,7 +32,7 @@ function useForm() {
   return { busy, err, run };
 }
 
-function Field({ id, label, err, ...p }: { id: string; label: string; err?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+export function Field({ id, label, err, ...p }: { id: string; label: string; err?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
@@ -42,18 +42,35 @@ function Field({ id, label, err, ...p }: { id: string; label: string; err?: stri
   );
 }
 
-const Problem = ({ err }: { err: ApiError | null }) =>
+export const Problem = ({ err }: { err: ApiError | null }) =>
   err && !err.fields.length ? <div role="alert" className="p-3 rounded-[12px] text-[14px] tone-danger" style={{ background: "var(--surface)" }}>{err.message}</div> : null;
 
-export function SignIn() {
+export function SignIn({ initialEmail = "", initialMode = "in", note }: { initialEmail?: string; initialMode?: "in" | "up"; note?: ReactNode } = {}) {
   const { login, register } = useSession();
-  const [mode, setMode] = useState<"in" | "up">("in");
-  const [f, setF] = useState({ name: "", email: "", password: "" });
+  const [mode, setMode] = useState<"in" | "up" | "forgot">(initialMode);
+  const [f, setF] = useState({ name: "", email: initialEmail, password: "" });
+  const [sent, setSent] = useState<string | null>(null);
   const { busy, err, run } = useForm();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
 
+  if (mode === "forgot") {
+    return (
+      <Card title="Reset your password" sub="Enter your email and we'll send you a link to choose a new password.">
+        {sent ? <div role="status" className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{sent}</div> : (
+          <form className="grid gap-3" onSubmit={run(async () => { const r = await api<{ message: string }>("POST", "/auth/password-reset", { email: f.email }); setSent(r.message); })} noValidate>
+            <Field id="email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} autoFocus />
+            <Problem err={err} />
+            <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}>{busy ? "Sending…" : "Send reset link"}</button>
+          </form>
+        )}
+        <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSent(null); }}>Back to sign in</button>
+      </Card>
+    );
+  }
+
   return (
-    <Card title={mode === "in" ? "Sign in" : "Create your account"} sub={mode === "in" ? "Welcome back." : "Takes a minute. You can add your organisation next."}>
+    <Card title={mode === "in" ? "Sign in" : "Create your account"} sub={mode === "in" ? (note ? "Sign in to accept the invitation." : "Welcome back.") : note ? "Takes a minute. Then you can accept the invitation." : "Takes a minute. You can add your organisation next."}>
+      {note}
       <form className="grid gap-3" onSubmit={run(() => (mode === "in" ? login(f.email, f.password) : register(f.name, f.email, f.password)))} noValidate>
         {mode === "up" && <Field id="name" label="Your name" autoComplete="name" value={f.name} onChange={set("name")} err={err?.field("name")} />}
         <Field id="email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} />
@@ -62,6 +79,7 @@ export function SignIn() {
         <Problem err={err} />
         <button className="btn btn-primary justify-center" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
       </form>
+      {mode === "in" && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
       <button className="btn btn-ghost justify-center" onClick={() => setMode(mode === "in" ? "up" : "in")}>{mode === "in" ? "New to SampMail? Create an account" : "Already have an account? Sign in"}</button>
     </Card>
   );
