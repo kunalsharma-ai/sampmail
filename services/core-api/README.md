@@ -58,6 +58,14 @@ Owners and admins create mailboxes (`/v1/orgs/:org/mailboxes`) and aliases (`/v1
 - Postfix and Dovecot read four views (`mail_domains`, `mail_users`, `mail_alias_map`, `mail_sender_logins`) with a read-only database user: see `docs/infrastructure/mail-servers.md`. The test suite signs in to a real Dovecot through them when Dovecot is installed.
 - `MAIL_IMAP_HOST` and `MAIL_SMTP_HOST` are shown to people as their mail app settings.
 
+## Webmail
+People read and send their mailbox's email in the web app ("My Email"). Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` (with ports and TLS mode, see `.env.example`) to switch it on; `GET /v1/meta` reports `webmail: true`.
+- `POST /v1/webmail/login {address, password}`: the mailbox must be active in SampMail, and Dovecot checking the password over IMAP is the sign-in. The answer is an `smw_` token, sent back in the `x-webmail-session` header (separate from SampMail sign-in). Sessions end after 2 hours idle or 12 hours, on close, or as soon as Dovecot refuses the password (changed, suspended or deleted mailbox).
+- The mailbox password is kept only encrypted with a key made from the server secret *and* the session token, and only the token's hash is stored, so the database plus the server key can't recover it.
+- Folders, message list (50 per page, newest first, search), read (marks read), attachments (always downloaded, never opened inline), flag/unread, delete to Trash then for good, send/reply/forward through SMTP with the mailbox's own login, a copy saved in Sent.
+- The web app shows HTML mail in a sandboxed frame with no scripts, and removes internet pictures, backgrounds and styles until the reader chooses "Show pictures".
+- Not yet: attachments when writing, drafts, rich-text writing.
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).

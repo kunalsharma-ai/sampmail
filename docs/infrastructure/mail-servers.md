@@ -88,6 +88,16 @@ postmap -q support@yourdomain.com pgsql:/etc/postfix/pgsql/aliases.cf     # → 
 Set on the API: `MAIL_IMAP_HOST=imap.yourdomain.com` and `MAIL_SMTP_HOST=smtp.yourdomain.com`. The Email Accounts
 screen shows them under "Mail app settings" (IMAP 993 SSL/TLS, SMTP 587 STARTTLS).
 
+## 5. Webmail
+
+SampMail's "My Email" screen talks to the same servers people's mail apps use, signing in as the person. On the API set
+`WEBMAIL_IMAP_HOST`/`WEBMAIL_SMTP_HOST` (and ports/TLS, see `services/core-api/.env.example`), ideally the private
+addresses of Dovecot and Postfix submission. Dovecot needs the special-use folders (`Sent`, `Trash`, `Drafts`,
+`auto = subscribe`) in its `namespace inbox`, as in the tested config used by `services/core-api/test/dovecot.ts`;
+webmail creates Sent and Trash itself if they're missing. Postfix submission must allow the API's address to sign in
+(the normal `smtpd_sasl_auth_enable` on 587 is enough) and use `mail_sender_logins` so a mailbox can only send as itself
+and its aliases.
+
 ## Notes
 
 - Deleting a mailbox in SampMail stops sign-in and delivery immediately. The stored mail under `/var/vmail/<domain>/<local>/`

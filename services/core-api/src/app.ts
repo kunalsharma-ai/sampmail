@@ -13,7 +13,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   // Bounce and complaint reports from the relay arrive as raw email.
   app.useBodyParser("raw", { type: ["message/rfc822", "text/plain"], limit: "2mb" });
   if (config.corsOrigins.length) {
-    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type"], maxAge: 600 });
+    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session"], maxAge: 600 });
   }
   app.setGlobalPrefix("v1", { exclude: ["health"] });
   app.enableShutdownHooks();

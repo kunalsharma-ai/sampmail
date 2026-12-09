@@ -1,0 +1,305 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon } from "lucide-react";
+import { API_URL, ApiError, serverMeta } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { useStore } from "@/lib/store";
+
+/** Webmail: its own sign-in with the mailbox password, kept for this tab only. */
+const KEY = "sampmail.webmail";
+const store = {
+  get: () => { try { return sessionStorage.getItem(KEY); } catch { return null; } },
+  set: (t: string | null) => { try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch { /* blocked */ } },
+};
+
+async function wm<T = any>(method: "GET" | "POST", path: string, body?: unknown, raw = false): Promise<T> {
+  const token = store.get();
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}/v1/webmail${path}`, { method, headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { "x-webmail-session": token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch { throw new ApiError(0, "network", "Can't reach SampMail. Check your connection and try again."); }
+  if (raw && res.ok) return (await res.blob()) as T;
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new ApiError(res.status, data?.error ?? "error", typeof data?.message === "string" ? data.message : "Something went wrong. Try again.", data?.fields ?? []);
+  return data as T;
+}
+
+interface Addr { name: string; address: string }
+interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
+interface Row { uid: number; subject: string; date: string | null; from: Addr[]; to: Addr[]; seen: boolean; flagged: boolean; answered: boolean; size: number; attachments: boolean }
+interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; from: Addr[]; to: Addr[]; cc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[] }
+interface Draft { to: string; cc: string; bcc: string; subject: string; text: string; inReplyTo?: string; references?: string[] }
+
+const who = (a: Addr[]) => a.map((x) => x.name || x.address).join(", ") || "(nobody)";
+const full = (a: Addr[]) => a.map((x) => (x.name ? `${x.name} <${x.address}>` : x.address)).join(", ");
+const when = (d: string | null, long = false) => {
+  if (!d) return "";
+  const t = new Date(d), now = new Date();
+  if (long) return t.toLocaleString();
+  return t.toDateString() === now.toDateString() ? t.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : t.toLocaleDateString([], { day: "numeric", month: "short" });
+};
+const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const ICON: Record<string, typeof Inbox> = { "\\Inbox": Inbox, "\\Sent": Send, "\\Trash": Trash2, "\\Drafts": FileText, "\\Archive": Archive };
+const ORDER = ["\\Inbox", "\\Drafts", "\\Sent", "\\Archive", "\\Junk", "\\Trash"];
+
+export function LiveWebmail() {
+  const [signedIn, setSignedIn] = useState<{ address: string; name: string } | null | undefined>(undefined);
+  const [available, setAvailable] = useState<boolean | null>(null);
+  useEffect(() => {
+    serverMeta().then((m) => setAvailable(m.webmail)).catch(() => setAvailable(false));
+    if (!store.get()) { setSignedIn(null); return; }
+    wm<{ address: string; name: string }>("GET", "/me").then(setSignedIn).catch(() => { store.set(null); setSignedIn(null); });
+  }, []);
+
+  if (available === false) {
+    return (
+      <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2">
+        <h1 className="text-[26px] font-extrabold">My Email</h1>
+        <p className="muted m-0">Webmail isn't switched on for this server yet. Until it is, read and send mail with a mail app: the settings are under Email Accounts → Mail app settings.</p>
+      </div>
+    );
+  }
+  if (signedIn === undefined || available === null) return <div className="muted p-6" role="status">Loading…</div>;
+  if (!signedIn) return <MailboxSignIn onDone={setSignedIn} />;
+  return <Mailbox me={signedIn} onSignOut={async () => { await wm("POST", "/logout").catch(() => null); store.set(null); setSignedIn(null); }} onExpired={() => { store.set(null); setSignedIn(null); }} />;
+}
+
+function MailboxSignIn({ onDone }: { onDone: (m: { address: string; name: string }) => void }) {
+  const { me } = useSession();
+  const [address, setAddress] = useState(me?.email ?? "");
+  const [password, setPassword] = useState("");
+  const [err, setErr] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try { const r = await wm<{ token: string; address: string; name: string }>("POST", "/login", { address, password }); store.set(r.token); onDone(r); }
+    catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
+  };
+  return (
+    <div className="max-w-[460px] mx-auto glass p-6 mt-6 grid gap-4">
+      <div className="flex items-center gap-3"><Mail size={22} /><h1 className="text-[24px] font-extrabold m-0">Open your mailbox</h1></div>
+      <p className="muted text-[14px] m-0">Use your mailbox address and its password. That's the password you use in mail apps, not your SampMail sign-in.</p>
+      <form className="grid gap-3" onSubmit={submit} noValidate>
+        <div className="field"><label htmlFor="wm-address">Mailbox address</label><input id="wm-address" className="input" type="email" autoComplete="username" value={address} onChange={(e) => setAddress(e.target.value)} />{err?.field("address") && <span className="text-[13px] tone-danger">{err.field("address")}</span>}</div>
+        <div className="field"><label htmlFor="wm-password">Mailbox password</label><input id="wm-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+        {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
+        <button className="btn btn-primary justify-center" type="submit" disabled={busy || !address || !password}>{busy ? "Opening…" : "Open mailbox"}</button>
+      </form>
+    </div>
+  );
+}
+
+function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: string }; onSignOut: () => void; onExpired: () => void }) {
+  const { notify } = useStore();
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [folder, setFolder] = useState("INBOX");
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState(""); const [query, setQuery] = useState("");
+  const [list, setList] = useState<{ total: number; pageSize: number; messages: Row[] } | null>(null);
+  const [open, setOpen] = useState<Msg | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+
+  const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
+    try { return await p; } catch (e) {
+      const x = e as ApiError;
+      if (x.status === 401) { notify(x.message); onExpired(); return undefined; }
+      setErr(x.message); return undefined;
+    }
+  }, [notify, onExpired]);
+
+  const loadFolders = useCallback(async () => { const f = await guard(wm<Folder[]>("GET", "/folders")); if (f) setFolders(f); }, [guard]);
+  const loadList = useCallback(async () => {
+    setErr(null);
+    const r = await guard(wm("GET", `/messages?folder=${encodeURIComponent(folder)}&page=${page}${query ? `&q=${encodeURIComponent(query)}` : ""}`));
+    if (r) setList(r);
+  }, [guard, folder, page, query]);
+  useEffect(() => { void loadFolders(); }, [loadFolders]);
+  useEffect(() => { setList(null); void loadList(); }, [loadList]);
+
+  const sorted = useMemo(() => [...folders].sort((a, b) => {
+    const ia = ORDER.indexOf(a.specialUse ?? ""), ib = ORDER.indexOf(b.specialUse ?? "");
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.name.localeCompare(b.name);
+  }), [folders]);
+  const trashPath = folders.find((f) => f.specialUse === "\\Trash")?.path;
+
+  const show = async (uid: number) => {
+    const m = await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(folder)}`));
+    if (m) { setOpen(m); setList((l) => l && { ...l, messages: l.messages.map((x) => (x.uid === uid ? { ...x, seen: true } : x)) }); void loadFolders(); }
+  };
+  const flag = async (m: Row | Msg, b: { seen?: boolean; flagged?: boolean }) => {
+    if (await guard(wm("POST", `/messages/${m.uid}/flags`, { folder, ...b }))) {
+      setList((l) => l && { ...l, messages: l.messages.map((x) => (x.uid === m.uid ? { ...x, ...b } : x)) });
+      if (open?.uid === m.uid && b.flagged !== undefined) setOpen({ ...open, flagged: b.flagged });
+      if (b.seen === false && open?.uid === m.uid) setOpen(null);
+      void loadFolders();
+    }
+  };
+  const remove = async (uid: number) => {
+    const r = await guard(wm<{ deleted?: boolean }>("POST", `/messages/${uid}/move`, { folder, to: "trash" }));
+    if (r) { notify(r.deleted ? "Deleted for good." : "Moved to Trash."); setOpen(null); void loadList(); void loadFolders(); }
+  };
+  const download = async (m: Msg, a: Msg["attachments"][number]) => {
+    const blob = await guard(wm<Blob>("GET", `/messages/${m.uid}/attachments/${a.index}?folder=${encodeURIComponent(m.folder)}`, undefined, true));
+    if (!blob) return;
+    const u = URL.createObjectURL(blob); const link = document.createElement("a");
+    link.href = u; link.download = a.filename; link.click(); setTimeout(() => URL.revokeObjectURL(u), 10_000);
+  };
+  const quote = (m: Msg) => `\n\nOn ${when(m.date, true)}, ${who(m.from)} wrote:\n${m.text.split("\n").map((l) => `> ${l}`).join("\n")}`;
+  const refs = (m: Msg) => [...(Array.isArray(m.references) ? m.references : m.references ? [m.references] : []), ...(m.messageId ? [m.messageId] : [])];
+  const reply = (m: Msg, all: boolean) => {
+    const to = (m.replyTo.length ? m.replyTo : m.from).map((x) => x.address);
+    const cc = all ? [...m.to, ...m.cc].map((x) => x.address).filter((x) => x.toLowerCase() !== me.address && !to.includes(x)) : [];
+    setDraft({ to: to.join(", "), cc: cc.join(", "), bcc: "", subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, text: quote(m), inReplyTo: m.messageId ?? undefined, references: refs(m) });
+  };
+  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: `\n\n---------- Forwarded message ----------\nFrom: ${full(m.from)}\nDate: ${when(m.date, true)}\nSubject: ${m.subject}\nTo: ${full(m.to)}\n\n${m.text}` });
+
+  const pages = list ? Math.max(1, Math.ceil(list.total / (list.pageSize || 50))) : 1;
+  return (
+    <div className="max-w-[1400px] mx-auto">
+      <div className="flex items-center gap-3 flex-wrap">
+        <h1 className="text-[28px] font-extrabold flex-1 basis-full sm:basis-auto m-0">My Email <span className="text-[14px] muted font-normal break-all">{me.address}</span></h1>
+        <button className="btn btn-primary" onClick={() => setDraft({ to: "", cc: "", bcc: "", subject: "", text: "" })}><PenSquare size={16} /> Write</button>
+        <button className="btn" onClick={() => { void loadFolders(); void loadList(); }} aria-label="Check for new mail"><RefreshCw size={16} /></button>
+        <button className="btn" onClick={onSignOut}><LogOut size={16} /> Close mailbox</button>
+      </div>
+      {err && <div role="alert" className="glass p-3 mt-3 tone-danger text-[14px]">{err}</div>}
+
+      <div className="grid lg:grid-cols-[220px_minmax(300px,420px)_1fr] gap-3 mt-4">
+        <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label="Folders">
+          {sorted.map((f) => { const I = ICON[f.specialUse ?? ""] ?? Mail; return (
+            <button key={f.path} className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === f.path ? "var(--surface)" : undefined }} aria-current={folder === f.path} onClick={() => { setFolder(f.path); setPage(1); setOpen(null); setQuery(""); setQ(""); }}>
+              <I size={16} aria-hidden="true" /><span className="flex-1">{f.path === "INBOX" ? "Inbox" : f.name}</span>{f.unseen > 0 && <span className="chip tone-info">{f.unseen}</span>}
+            </button>); })}
+        </nav>
+
+        <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label="Messages">
+          <form role="search" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
+            <label htmlFor="wm-q" className="sr-only">Search this folder</label>
+            <input id="wm-q" className="input flex-1" placeholder="Search this folder" value={q} onChange={(e) => setQ(e.target.value)} />
+            <button className="btn btn-sm" type="submit" aria-label="Search"><Search size={14} /></button>
+            {query && <button className="btn btn-sm" type="button" onClick={() => { setQ(""); setQuery(""); }} aria-label="Clear search"><X size={14} /></button>}
+          </form>
+          {list === null ? <span className="muted p-3" role="status">Loading…</span> : list.messages.length === 0 ? <span className="muted p-3">{query ? "Nothing matches." : "No messages here."}</span> : (
+            <ul className="list-none m-0 p-0 grid">
+              {list.messages.map((m) => (
+                <li key={m.uid}>
+                  <button className="w-full text-left px-3 py-2 rounded-[12px] grid gap-0.5 cursor-pointer border-b border-[var(--border)]" style={{ background: open?.uid === m.uid ? "var(--surface)" : undefined }} onClick={() => show(m.uid)} aria-label={`${m.seen ? "" : "Unread. "}${who(m.from)}: ${m.subject}`}>
+                    <span className="flex items-center gap-2"><span className={`flex-1 truncate ${m.seen ? "" : "font-bold"}`}>{folder.toLowerCase().includes("sent") ? `To ${who(m.to)}` : who(m.from)}</span>
+                      {m.attachments && <Paperclip size={12} aria-label="Has attachments" />}{m.flagged && <Flag size={12} className="tone-warn" aria-label="Flagged" />}{m.answered && <Reply size={12} aria-label="Replied" />}
+                      <span className="text-[12px] muted whitespace-nowrap">{when(m.date)}</span></span>
+                    <span className={`truncate text-[14px] ${m.seen ? "muted" : ""}`}>{m.subject || "(no subject)"}</span>
+                  </button>
+                </li>))}
+            </ul>)}
+          {list && pages > 1 && (
+            <div className="flex items-center gap-2 justify-between text-[13px] px-2">
+              <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Newer</button>
+              <span className="muted">Page {page} of {pages}</span>
+              <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Older</button>
+            </div>)}
+        </section>
+
+        <section className={`glass p-4 min-w-0 content-start grid gap-3 ${open ? "" : "hidden lg:grid"}`} aria-label="Message">
+          {!open ? <span className="muted">Choose a message to read it.</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
+            onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} />}
+        </section>
+      </div>
+
+      {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onSent={(saved) => { setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open) void loadList(); }} onExpired={onExpired} />}
+    </div>
+  );
+}
+
+const REMOTE = /(^|[\s,])(https?:)?\/\//i;
+/** Removes every way a message can fetch from the internet (pictures, backgrounds, styles, frames) unless pictures are allowed. */
+function blockRemote(html: string, images: boolean): string {
+  const d = new DOMParser().parseFromString(html, "text/html");
+  d.querySelectorAll("script, iframe, frame, object, embed, link, meta, base, form").forEach((el) => el.remove());
+  if (!images) {
+    d.querySelectorAll("*").forEach((el) => {
+      for (const a of ["src", "srcset", "background", "poster", "href", "xlink:href", "data"]) {
+        const v = el.getAttribute(a);
+        if (v && REMOTE.test(v) && !(el.tagName === "A" && a === "href")) el.removeAttribute(a);
+      }
+      const st = el.getAttribute("style");
+      if (st && /url\s*\(/i.test(st)) el.setAttribute("style", st.replace(/url\s*\([^)]*\)/gi, "none"));
+    });
+    d.querySelectorAll("style").forEach((el) => { el.textContent = (el.textContent ?? "").replace(/url\s*\([^)]*\)/gi, "none").replace(/@import[^;]*;?/gi, ""); });
+  }
+  return d.body ? `${d.head?.innerHTML ?? ""}${d.body.innerHTML}` : "";
+}
+
+function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean }) {
+  const [images, setImages] = useState(false);
+  useEffect(() => setImages(false), [m.uid]);
+  const remote = !!m.html && /<img[^>]+src=["']?https?:/i.test(m.html);
+  // No scripts, no same-origin access, no network except images the reader allows.
+  const doc = m.html
+    ? `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data: cid:${images ? " https: http:" : ""}"><base target="_blank"><style>body{font-family:system-ui,sans-serif;font-size:15px;line-height:1.5;color:#10182c;background:#fff;margin:12px;word-wrap:break-word}img{max-width:100%;height:auto}</style>${blockRemote(m.html, images)}`
+    : null;
+  return (
+    <>
+      <div className="flex items-center gap-1 flex-wrap">
+        <button className="btn btn-sm lg:hidden" onClick={onBack}><ArrowLeft size={14} /> Back</button>
+        <button className="btn btn-sm" onClick={onReply}><Reply size={14} /> Reply</button>
+        <button className="btn btn-sm" onClick={onReplyAll}><ReplyAll size={14} /> Reply all</button>
+        <button className="btn btn-sm" onClick={onForward}><Forward size={14} /> Forward</button>
+        <span className="flex-1" />
+        <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? "Unflag" : "Flag"}</button>
+        <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> Mark unread</button>
+        <button className="btn btn-sm" onClick={onDelete}><Trash2 size={14} /> {inTrash ? "Delete for good" : "Delete"}</button>
+      </div>
+      <div><h2 className="text-[20px] font-bold break-words m-0">{m.subject || "(no subject)"}</h2>
+        <div className="text-[13px] mt-1 grid gap-0.5">
+          <span><span className="muted">From </span>{full(m.from)}</span>
+          <span><span className="muted">To </span>{full(m.to)}</span>
+          {m.cc.length > 0 && <span><span className="muted">Cc </span>{full(m.cc)}</span>}
+          <span className="muted">{when(m.date, true)}</span>
+        </div></div>
+      {m.attachments.length > 0 && (
+        <div className="flex gap-2 flex-wrap">{m.attachments.map((a) => (
+          <button key={a.index} className="chip cursor-pointer" onClick={() => onDownload(a)} aria-label={`Download ${a.filename}`}><Paperclip size={12} /> {a.filename} · {size(a.size)}</button>))}</div>)}
+      {remote && !images && <div className="text-[13px] flex items-center gap-2 flex-wrap"><span className="flex items-start gap-2 flex-1 min-w-[220px]"><ImageIcon size={14} className="shrink-0 mt-0.5" aria-hidden="true" /> Pictures from the internet are hidden, so the sender can't tell you opened this.</span> <button className="btn btn-sm" onClick={() => setImages(true)}>Show pictures</button></div>}
+      {doc
+        ? <iframe key={`${m.uid}-${images}`} title="Message" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} className="w-full rounded-[12px] bg-white" style={{ height: "60vh", border: "1px solid var(--border)" }} />
+        : <pre className="whitespace-pre-wrap text-[15px] m-0 font-sans">{m.text}</pre>}
+    </>
+  );
+}
+
+function Compose({ draft, from, onClose, onSent, onExpired }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onExpired: () => void }) {
+  const [d, setD] = useState(draft);
+  const [showCc, setShowCc] = useState(!!(draft.cc || draft.bcc));
+  const [err, setErr] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const split = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const send = async (e: FormEvent) => {
+    e.preventDefault(); setBusy(true); setErr(null);
+    try {
+      const r = await wm<{ savedToSent: boolean }>("POST", "/send", { to: split(d.to), cc: split(d.cc), bcc: split(d.bcc), subject: d.subject, text: d.text, inReplyTo: d.inReplyTo, references: d.references });
+      onSent(r.savedToSent);
+    } catch (x) { const a = x as ApiError; if (a.status === 401) onExpired(); else setErr(a); } finally { setBusy(false); }
+  };
+  const fieldErr = (k: string) => err?.fields.find((f) => f.field === k || f.field.startsWith(`${k}.`))?.problem;
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4" style={{ background: "rgba(8,12,24,.55)" }} role="dialog" aria-modal="true" aria-label="Write a message">
+      <form onSubmit={send} className="glass glass-panel w-full sm:max-w-[760px] p-4 grid gap-2 max-h-[100dvh] overflow-auto" noValidate>
+        <div className="flex items-center"><b className="flex-1">{d.inReplyTo ? "Reply" : "New message"}</b><button type="button" className="icon-btn" aria-label="Close without sending" onClick={onClose}><X size={16} /></button></div>
+        <span className="text-[13px] muted">From {from.name} &lt;{from.address}&gt;</span>
+        <div className="field"><label htmlFor="c-to">To</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder="name@example.com, …" autoFocus={!d.to} />{fieldErr("to") && <span className="text-[13px] tone-danger">{fieldErr("to")}</span>}</div>
+        {!showCc ? <button type="button" className="btn btn-sm justify-self-start" onClick={() => setShowCc(true)}>Add Cc or Bcc</button> : (
+          <div className="grid sm:grid-cols-2 gap-2">
+            <div className="field"><label htmlFor="c-cc">Cc</label><input id="c-cc" className="input" value={d.cc} onChange={(e) => setD({ ...d, cc: e.target.value })} />{fieldErr("cc") && <span className="text-[13px] tone-danger">{fieldErr("cc")}</span>}</div>
+            <div className="field"><label htmlFor="c-bcc">Bcc</label><input id="c-bcc" className="input" value={d.bcc} onChange={(e) => setD({ ...d, bcc: e.target.value })} />{fieldErr("bcc") && <span className="text-[13px] tone-danger">{fieldErr("bcc")}</span>}</div>
+          </div>)}
+        <div className="field"><label htmlFor="c-subject">Subject</label><input id="c-subject" className="input" value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></div>
+        <div className="field"><label htmlFor="c-body">Message</label><textarea id="c-body" className="input min-h-[240px]" value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} autoFocus={!!d.to} /></div>
+        <span className="text-[12px] faint">Plain text. Attachments from webmail are coming next.</span>
+        {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
+        <div className="flex gap-2"><button className="btn btn-primary" type="submit" disabled={busy}><Send size={14} /> {busy ? "Sending…" : "Send"}</button><button type="button" className="btn" onClick={onClose}>Discard</button></div>
+      </form>
+    </div>
+  );
+}

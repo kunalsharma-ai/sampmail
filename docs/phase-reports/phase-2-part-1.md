@@ -76,3 +76,9 @@ Date: 2026-12-09
 - Web app: live Email Accounts screen (mailboxes, aliases, mail app settings). Browser test `live-mailboxes.mjs` passes, no overflow on a phone.
 - Tests: 27 unit, 54 e2e.
 - Not yet: webmail inside SampMail (people use a mail app until then), per-plan mailbox limits.
+
+## Part 10 — webmail (same day)
+- "My Email" is now real: people open their mailbox with its address and password, then read, search, flag, download attachments, delete (Trash, then for good), write, reply, reply all and forward. The API speaks IMAP to Dovecot and SMTP to Postfix submission as the person; sent mail is copied to Sent and replies are marked answered.
+- Security: separate `smw_` webmail sessions (2 hours idle, 12 hours max), mailbox password stored only encrypted under a key that needs the session token too, session ends as soon as Dovecot refuses the password, sign-in throttled. HTML mail is shown with no scripts and with internet pictures removed until "Show pictures" (the browser test caught a tracking picture loading through the CSP tag alone, so the app now strips them before showing the message).
+- Tests: 27 unit, 57 e2e (3 new; the full flow runs against a real Dovecot when installed). Browser test `live-webmail.mjs` passed against real Dovecot 2.3 + PostgreSQL + an SMTP server: the reply arrived signed in as the mailbox, with In-Reply-To set.
+- Not yet: attachments when writing, drafts, rich-text writing. Not run here: Postfix submission (the test used an SMTP server that accepts any login).

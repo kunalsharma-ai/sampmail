@@ -6,6 +6,8 @@ import { useStore } from "@/lib/store";
 import { demoMail } from "@/lib/demo-data";
 import { SimBadge } from "@/components/InfoButton";
 import { SharedInbox } from "./SharedInbox";
+import { LIVE } from "@/lib/api";
+import { LiveWebmail } from "./LiveWebmail";
 
 const FOLDERS = [
   { id: "inbox", label: "Inbox", icon: InboxIcon, count: 12 },
@@ -19,6 +21,10 @@ const FOLDERS = [
 ];
 
 export function Inbox() {
+  return LIVE ? <LiveWebmail /> : <DemoInbox />;
+}
+
+function DemoInbox() {
   const { notify } = useStore();
   const [folder, setFolder] = useState("inbox");
   const [openId, setOpenId] = useState<string | null>(demoMail[0].id);
