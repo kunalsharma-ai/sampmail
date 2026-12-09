@@ -1,0 +1,49 @@
+import {
+  Activity, Bot, BookOpen, Building2, ChartColumn, Code2, CreditCard, Globe, Home, Inbox, Layers,
+  LifeBuoy, Mail, Megaphone, Plus, Server, Settings, ShieldCheck, Sparkles, Workflow, Zap, type LucideIcon,
+} from "lucide-react";
+import type { Mode, Route } from "./store";
+
+export interface NavItem {
+  label: string;
+  icon: LucideIcon;
+  route: Route;
+  /** Lowest mode where this item appears (section 6). */
+  mode: Mode;
+  /** Prototyped in this slice? Others show an honest "planned" page. */
+  ready?: boolean;
+  phase?: number;
+}
+
+// Order follows section 10 of the master prompt.
+export const nav: NavItem[] = [
+  { label: "Home", icon: Home, route: "home", mode: "simple", ready: true },
+  { label: "My Email", icon: Inbox, route: "inbox", mode: "simple", ready: true },
+  { label: "Create New", icon: Plus, route: "create", mode: "simple", ready: true },
+  { label: "Email Accounts", icon: Mail, route: "accounts", mode: "professional", phase: 3 },
+  { label: "Domains", icon: Globe, route: "domains", mode: "simple", ready: true },
+  { label: "Mail Servers", icon: Server, route: "servers", mode: "expert", phase: 3 },
+  { label: "Transactional Emails", icon: Zap, route: "transactional", mode: "professional", phase: 5 },
+  { label: "Campaigns", icon: Megaphone, route: "campaigns", mode: "professional", phase: 6 },
+  { label: "Automation", icon: Workflow, route: "automation", mode: "professional", phase: 6 },
+  { label: "AI Centre", icon: Sparkles, route: "ai", mode: "professional", phase: 9 },
+  { label: "Delivery Intelligence", icon: Activity, route: "delivery", mode: "professional", phase: 5 },
+  { label: "Developer Centre", icon: Code2, route: "developer", mode: "expert", phase: 5 },
+  { label: "Security", icon: ShieldCheck, route: "security", mode: "expert", phase: 2 },
+  { label: "Help Centre", icon: LifeBuoy, route: "help", mode: "simple", ready: true },
+  { label: "Settings", icon: Settings, route: "settings", mode: "simple", ready: true },
+];
+
+export const placeholderInfo: Partial<Record<Route, { title: string; icon: LucideIcon; summary: string; guide?: string; phase: number }>> = {
+  accounts: { title: "Email Accounts", icon: Mail, summary: "List, suspend, restore and bulk-create mailboxes with quotas, MFA and delegation.", guide: "create-email", phase: 3 },
+  servers: { title: "Mail Servers", icon: Server, summary: "Deploy and monitor Postfix/Dovecot servers on SampMail, your VPS or your own hardware.", guide: "mail-server", phase: 3 },
+  transactional: { title: "Transactional Emails", icon: Zap, summary: "Mail agents, SMTP and REST credentials, templates, webhooks and delivery events for your applications.", guide: "transactional", phase: 5 },
+  campaigns: { title: "Campaigns", icon: Megaphone, summary: "Permission-based newsletters and campaigns with consent, segmentation and A/B testing.", phase: 6 },
+  automation: { title: "Automation", icon: Workflow, summary: "Visual workflows: triggers, conditions and actions, with approvals and test runs.", phase: 6 },
+  ai: { title: "AI Centre", icon: Bot, summary: "Private, self-hosted AI: writing help, summaries, AI employees and model management.", guide: "ai-employee", phase: 9 },
+  delivery: { title: "Delivery Intelligence", icon: ChartColumn, summary: "Every message's journey, bounce reasons in plain language, and domain and IP health.", phase: 5 },
+  developer: { title: "Developer Centre", icon: Code2, summary: "API keys, SMTP settings, webhooks, SDKs and OpenAPI documentation.", guide: "transactional", phase: 5 },
+  security: { title: "Security", icon: ShieldCheck, summary: "MFA, passkeys, SSO, sessions, audit logs, retention and quarantine.", phase: 2 },
+};
+
+export const extraIcons = { BookOpen, Building2, CreditCard, Layers };

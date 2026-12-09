@@ -1,0 +1,9 @@
+@import "tailwindcss";
+@import "@sampmail/fluent-4d/styles.css" layer(components);
+
+@source "../";
+
+.sm-float { animation: sm-float calc(6s / max(var(--motion), 0.001)) ease-in-out infinite alternate; transform-box: fill-box; }
+@keyframes sm-float { to { transform: translateY(-8px); } }
+[data-sm-motion="off"] .sm-float, [data-sm-theme="performance"] .sm-float, [data-sm-theme="contrast"] .sm-float { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sm-float, .animate-spin { animation: none; } }

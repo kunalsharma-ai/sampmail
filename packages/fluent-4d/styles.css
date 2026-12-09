@@ -238,3 +238,6 @@ a { color: var(--accent-2); }
 .faint { color: var(--ink-faint); }
 .mono { font-family: var(--font-mono); font-size: 13px; }
 .scroll-x { overflow-x: auto; }
+
+/* overlays (drawers, dialogs, toasts) need near-opaque glass so content behind never competes with text */
+.glass-panel { background: color-mix(in srgb, var(--surface-solid) 94%, transparent); }

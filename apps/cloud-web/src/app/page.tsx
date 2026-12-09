@@ -1,0 +1,34 @@
+"use client";
+
+import { StoreProvider, useStore } from "@/lib/store";
+import { Shell } from "@/components/Shell";
+import { Home } from "@/views/Home";
+import { Inbox } from "@/views/Inbox";
+import { CreateMenu } from "@/views/CreateMenu";
+import { EmailWizard } from "@/views/EmailWizard";
+import { Domains } from "@/views/Domains";
+import { Help } from "@/views/Help";
+import { Settings } from "@/views/Settings";
+import { Planned } from "@/views/Planned";
+
+function View() {
+  const { route } = useStore();
+  switch (route) {
+    case "home": return <Home />;
+    case "inbox": return <Inbox />;
+    case "create": return <CreateMenu />;
+    case "create-email": return <EmailWizard />;
+    case "domains": return <Domains />;
+    case "help": return <Help />;
+    case "settings": return <Settings />;
+    default: return <Planned route={route} />;
+  }
+}
+
+export default function Page() {
+  return (
+    <StoreProvider>
+      <Shell><View /></Shell>
+    </StoreProvider>
+  );
+}
