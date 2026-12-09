@@ -6,3 +6,5 @@ out/
 .env.*
 !.env.example
 .DS_Store
+preview/
+next-env.d.ts
