@@ -167,3 +167,7 @@ Date: 2026-12-09
 - Sign-in limits are shared through Redis (`REDIS_URL`) across API servers: wrong passwords per account and per network, wrong mailbox passwords, guessed API keys, and floods of sign-ups, reset requests and SSO/passkey starts. If Redis is down, each server limits on its own and sign-in keeps working; `/health` shows it.
 - Background work stays in PostgreSQL queues claimed with `SKIP LOCKED` rather than BullMQ: jobs are saved in the same transaction as the email or event they belong to, so there's one source of truth and nothing is lost between two stores. A two-server test raced both delivery workers over 60 emails: each went out exactly once.
 - Tests: 126 e2e (5 new, two API servers on one database and Redis); CI now runs Redis too.
+
+## Part 24 — Ready to deploy (same day)
+- Production images for the API and the web app (nginx with security headers), built and started in CI on every change: the API migrates an empty database and answers /health.
+- One deployment guide for the hosting team: docs/infrastructure/deploy.md (what runs where, settings per feature, first sign-in, go-live checklist).

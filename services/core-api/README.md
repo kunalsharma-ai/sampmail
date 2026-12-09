@@ -207,7 +207,7 @@ npm run build -w @sampmail/core-api
 DATABASE_URL=... npm run migrate -w @sampmail/core-api
 npm start -w @sampmail/core-api
 ```
-Or `docker compose up` in this folder (local development). The Dockerfile has not yet been built in CI.
+Or `docker compose up` in this folder (local development). CI builds and starts the production image on every change; the full deployment guide is [docs/infrastructure/deploy.md](../../docs/infrastructure/deploy.md).
 
 ### Running several API servers
 The API can run on several servers behind a load balancer, all using the same PostgreSQL.
