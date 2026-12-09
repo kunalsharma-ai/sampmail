@@ -2,10 +2,10 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useBrand } from "@/lib/brand";
-import { Building2, Fingerprint, KeyRound, Mail } from "lucide-react";
+import { Building2, Fingerprint, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { passkeyMfa, passkeySignIn, passkeysSupported } from "@/lib/passkeys";
 import { ApiError, api, serverMeta } from "@/lib/api";
-import { useSession } from "@/lib/session";
+import { ssoProblem, useSession } from "@/lib/session";
 
 export function Card({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   const brand = useBrand();
@@ -48,18 +48,70 @@ export function Field({ id, label, err, ...p }: { id: string; label: string; err
 export const Problem = ({ err }: { err: ApiError | null }) =>
   err && !err.fields.length ? <div role="alert" className="p-3 rounded-[12px] text-[14px] tone-danger" style={{ background: "var(--surface)" }}>{err.message}</div> : null;
 
+const SSO_PROBLEMS: Record<string, string> = {
+  expired: "That sign-in took too long or was already used. Try again.",
+  denied: "Your organisation's sign-in page didn't let you in. If that's unexpected, ask your IT team.",
+  provider: "Your organisation's sign-in page answered in a way SampMail couldn't accept. Try again, or ask your IT team.",
+  domain: "Your organisation's sign-in page returned an email address on a domain it hasn't verified in SampMail.",
+  not_invited: "You don't have a SampMail account in this organisation yet. Ask an admin to invite you.",
+  disabled: "This account has been turned off. Contact your administrator.",
+  unverified_email: "Your organisation's sign-in page said your email address isn't verified.",
+};
+
+/** Takes the reason single sign-on stopped from the address (#sso_error=…), once. */
+function takeSsoProblem() {
+  if (typeof window === "undefined") return null;
+  const code = new URLSearchParams(window.location.hash.slice(1)).get("sso_error") ?? ssoProblem.value;
+  ssoProblem.value = null;
+  if (!code) return null;
+  if (window.location.hash.includes("sso_error")) history.replaceState(null, "", window.location.pathname + window.location.search);
+  return SSO_PROBLEMS[code] ?? SSO_PROBLEMS.provider;
+}
+
 export function SignIn({ initialEmail = "", initialMode = "in", note }: { initialEmail?: string; initialMode?: "in" | "up"; note?: ReactNode } = {}) {
   const brand = useBrand();
   const { login, register, adopt } = useSession();
   const [canPasskey, setCanPasskey] = useState(false);
   useEffect(() => setCanPasskey(passkeysSupported()), []);
-  const [mode, setMode] = useState<"in" | "up" | "forgot">(initialMode);
+  const [mode, setMode] = useState<"in" | "up" | "forgot" | "sso">(initialMode);
   const [f, setF] = useState({ name: "", email: initialEmail, password: "" });
   const [sent, setSent] = useState<string | null>(null);
   const [canReset, setCanReset] = useState(false);
-  useEffect(() => { serverMeta().then((m) => setCanReset(m.passwordResetByEmail)).catch(() => setCanReset(false)); }, []);
+  const [canSso, setCanSso] = useState(false);
+  const [ssoNote, setSsoNote] = useState<string | null>(null);
+  useEffect(() => {
+    serverMeta().then((m) => { setCanReset(m.passwordResetByEmail); setCanSso(!!m.sso); }).catch(() => setCanReset(false));
+    const p = takeSsoProblem(); if (p) { setSsoNote(p); setMode("sso"); }
+  }, []);
   const { busy, err, run } = useForm();
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+
+  const signIn = async () => {
+    try { await login(f.email, f.password); } catch (e) {
+      // The organisation signs people in through its own page: switch over, keeping the email.
+      if (e instanceof ApiError && e.code === "sso_required") { setSsoNote(e.message); setMode("sso"); return; }
+      throw e;
+    }
+  };
+  const startSso = async () => {
+    const r = await api<{ sso: boolean; url?: string; organisation?: string }>("POST", "/auth/sso/start", { email: f.email });
+    if (!r.sso) throw new ApiError(400, "no_sso", "Single sign-on isn't set up for this email's domain. Sign in with your password instead.");
+    window.location.assign(r.url!);
+  };
+
+  if (mode === "sso") {
+    return (
+      <Card title="Sign in with SSO" sub="Use your organisation's own sign-in page (Microsoft, Google Workspace, Okta…).">
+        {ssoNote && <div role="status" className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{ssoNote}</div>}
+        <form className="grid gap-3" onSubmit={run(startSso)} noValidate>
+          <Field id="sso-email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} autoFocus />
+          <Problem err={err} />
+          <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}><ShieldCheck size={16} /> {busy ? "Opening your sign-in page…" : "Continue"}</button>
+        </form>
+        <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSsoNote(null); }}>Sign in with a password</button>
+      </Card>
+    );
+  }
 
   if (mode === "forgot") {
     return (
@@ -79,7 +131,7 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
   return (
     <Card title={mode === "in" ? "Sign in" : "Create your account"} sub={mode === "in" ? (note ? "Sign in to accept the invitation." : "Welcome back.") : note ? "Takes a minute. Then you can accept the invitation." : "Takes a minute. You can add your organisation next."}>
       {note}
-      <form className="grid gap-3" onSubmit={run(() => (mode === "in" ? login(f.email, f.password) : register(f.name, f.email, f.password)))} noValidate>
+      <form className="grid gap-3" onSubmit={run(() => (mode === "in" ? signIn() : register(f.name, f.email, f.password)))} noValidate>
         {mode === "up" && <Field id="name" label="Your name" autoComplete="name" value={f.name} onChange={set("name")} err={err?.field("name")} />}
         <Field id="email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} />
         <Field id="password" label="Password" type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={f.password} onChange={set("password")} err={err?.field("password")} />
@@ -92,6 +144,7 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
           <button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> Sign in with a passkey</button>
         </form>
       )}
+      {mode === "in" && canSso && <button className="btn justify-center" onClick={() => setMode("sso")}><ShieldCheck size={16} /> Sign in with SSO</button>}
       {mode === "in" && canReset && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
       {brand && initialMode === "in"
         // On a reseller's own address, accounts come from the reseller's invitations rather than self sign-up.

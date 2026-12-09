@@ -1,4 +1,4 @@
-import { ConflictException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ConflictException, ForbiddenException, HttpException, HttpStatus, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Db } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -7,6 +7,7 @@ import { newToken, sha256 } from "../crypto/tokens.js";
 import { newTotpSecret, otpauthUri, verifyTotp } from "../crypto/totp.js";
 import { open, seal } from "../crypto/secretbox.js";
 import type { AuthUser } from "../common/auth.js";
+import { ssoBlocks } from "./sso-policy.js";
 
 export interface Ctx { ip: string | null; userAgent: string | null }
 
@@ -68,11 +69,18 @@ export class IdentityService {
       throw new UnauthorizedException({ error: "bad_credentials", message: "Email or password is wrong." });
     }
     this.failures.delete(email);
+    await this.requireNoSso(u.id, u.email);
     if (u.totp_enabled) {
       return { mfaRequired: true, token: await this.createSession(u.id, "mfa_pending", ctx) };
     }
     await this.audit.record({ actorId: u.id, action: "auth.signed_in", target: u.email, detail: { mfa: false }, ip: ctx.ip });
     return { mfaRequired: false, token: await this.createSession(u.id, "active", ctx) };
+  }
+
+  /** Organisations can make their single sign-on the only way in for their domains. */
+  async requireNoSso(userId: string, email: string) {
+    const b = await ssoBlocks(this.db, userId, email);
+    if (b) throw new ForbiddenException({ error: "sso_required", message: `${b.org} signs you in through its own sign-in page (single sign-on).` });
   }
 
   /** Checks a TOTP code and records the step so the same code can't be used twice. */
@@ -100,14 +108,14 @@ export class IdentityService {
   }
 
   async startMfaSetup(user: AuthUser) {
-    if (user.totpEnabled) throw new ConflictException({ error: "mfa_already_on", message: "MFA is already on for this account." });
+    if (user.hasTotp) throw new ConflictException({ error: "mfa_already_on", message: "MFA is already on for this account." });
     const secret = newTotpSecret();
     await this.db.query("UPDATE users SET totp_secret_enc = $2, totp_last_step = NULL WHERE id = $1", [user.id, seal(this.config.secretKey, secret, `totp:${user.id}`)]);
     return { secret, otpauthUri: otpauthUri(secret, user.email) };
   }
 
   async enableMfa(user: AuthUser, code: string, ctx: Ctx) {
-    if (user.totpEnabled) throw new ConflictException({ error: "mfa_already_on", message: "MFA is already on for this account." });
+    if (user.hasTotp) throw new ConflictException({ error: "mfa_already_on", message: "MFA is already on for this account." });
     if (!(await this.checkCode(user.id, code))) throw new UnauthorizedException({ error: "bad_code", message: "That code didn't work. Scan the QR code again and enter the newest code." });
     await this.db.query("UPDATE users SET totp_enabled = true WHERE id = $1", [user.id]);
     await this.audit.record({ actorId: user.id, action: "auth.mfa_enabled", target: user.email, ip: ctx.ip });

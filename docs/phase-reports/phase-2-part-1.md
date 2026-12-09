@@ -155,3 +155,10 @@ Date: 2026-12-09
 - Settings → Security lists passkeys (name, device type, synced or not, last used) and lets people add and remove them; changes are audited.
 - Tests: 116 e2e (6 new, with a software authenticator that signs real P-256 assertions); browser test `live-passkeys.mjs` passed with Chromium's virtual authenticator: add, sign out, sign in with only the passkey, passkey in place of the code, remove.
 - Note for hosting: the web app needs a real host name with HTTPS for passkeys (browser rule).
+
+## Part 22 — Single sign-on (same day)
+- Organisations connect their own identity provider (OpenID Connect: Microsoft Entra ID, Google Workspace, Okta, Keycloak, Zoho…) for their verified domains, in Settings.
+- People sign in through their organisation's page; new colleagues can join automatically with a chosen role or need an invitation. The provider's second step can count as MFA in that organisation. Owners can make SSO the only way in (owners keep their password as a fallback).
+- Also fixed: someone signed in with a passkey could not set up an authenticator app ("MFA already on").
+- Tests: 121 e2e (5 new, against a test OpenID provider: setup rules, joining, invitations, Entra-style claims, other domains, tampered tokens, replays, enforcement); browser test `live-sso.mjs` passed.
+- Not yet: SAML (some older providers only speak SAML), and SCIM user provisioning. SSO isn't tied to a plan yet; that's a pricing decision.

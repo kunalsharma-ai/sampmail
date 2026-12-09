@@ -9,6 +9,7 @@ The first real backend for **SampMail Core** (Frequent Research's private platfo
 | Accounts and sign-in | `POST /auth/register`, `POST /auth/login`, `POST /auth/mfa/verify`, `POST /auth/logout`, `GET /me` |
 | MFA (TOTP) | `POST /auth/mfa/setup`, `POST /auth/mfa/enable` |
 | Passkeys | `POST /auth/passkeys/options`, `POST/GET /auth/passkeys`, `DELETE /auth/passkeys/:id`, `POST /auth/passkey/options`, `POST /auth/passkey`, `POST /auth/mfa/passkey/options`, `POST /auth/mfa/passkey` |
+| Single sign-on | `GET/PUT/DELETE /orgs/:orgId/sso`, `POST /auth/sso/start`, `GET /auth/sso/callback`, `POST /auth/sso/exchange` |
 | Sessions | `GET /auth/sessions`, `DELETE /auth/sessions/:id` |
 | Organisations | `POST /orgs`, `GET /orgs/:orgId`, `PATCH /orgs/:orgId` (name, requireMfa) |
 | Members and roles | `GET/POST /orgs/:orgId/members`, `PATCH/DELETE /orgs/:orgId/members/:userId` |
@@ -124,6 +125,17 @@ WebAuthn passkeys (fingerprint, face, screen lock or security key) via @simplewe
 - The browser origin must be in `CORS_ORIGINS` (or be `WEB_APP_URL`); the passkey belongs to that origin's host name (the relying party ID), so the web app must be on a real host name with HTTPS (localhost is allowed for development). IP addresses are refused.
 - Removing a passkey asks for nothing more than an active session and is written to the audit log.
 
+## Single sign-on (OpenID Connect)
+One identity provider per organisation: Microsoft Entra ID, Google Workspace, Okta, Keycloak, Zoho or anything that speaks OpenID Connect (openid-client).
+- Owners and admins set it up in Settings: issuer, client ID, client secret (encrypted at rest, never returned), and which of the organisation's **verified** domains use it. The redirect URI to register at the provider is `PUBLIC_API_URL/v1/auth/sso/callback`, so SSO needs `PUBLIC_API_URL`. Saving reads the provider's discovery document, so typos show up at once.
+- Sign-in: the web app sends the email to `/auth/sso/start`; the browser goes to the provider (authorisation code flow with PKCE, state and nonce, 10 minutes); the provider returns to the API, which checks the ID token (signature, issuer, audience, expiry, nonce), and the browser goes back to the web app with a one-time code (2 minutes) that `/auth/sso/exchange` swaps for a session. Session tokens never appear in an address.
+- Only emails on the organisation's own verified domains are accepted from its provider (`email`, or `preferred_username` for Entra ID); `email_verified: false` is refused.
+- New people join with the chosen role (member, developer or billing), or need an invitation first; an open invitation is accepted with its role. People who only use SSO have no password.
+- "Provider asks for a second step": SSO sessions then meet "require MFA" in that organisation only.
+- "SSO is the only way in" (owners only): password and passkey sign-in are refused for those domains, except for the organisation's owners, so a provider outage can't lock everyone out.
+- Failures go back to the web app as a short code (expired, denied, provider, domain, not_invited, disabled, unverified_email) and are written to the audit log; nothing from the provider is shown in the page.
+- `SSO_ALLOW_HTTP_ISSUERS=true` allows providers on plain http: local testing only.
+
 ## AI Centre (own models only)
 Writing help through SampMail's own model server: vLLM's OpenAI-compatible API at `AI_BASE_URL` (see docs/infrastructure/ai-server.md). Addresses of hosted AI services (OpenAI, Anthropic, Google, Azure OpenAI, Groq, Together, Mistral, Cohere, OpenRouter, AWS…) are refused at start-up, as the master spec requires. Without `AI_BASE_URL` the AI Centre says the model server isn't connected; nothing pretends.
 - `POST /v1/orgs/:org/ai/write {task, text?, tone?, language?, instructions?, conversationId?, useKnowledge?}`: tasks `draft` (from notes), `rewrite`, `shorten`, `subjects` (five options), and for shared inbox conversations `summarise` and `reply`. Email text goes to the model between tags with an instruction to treat it as material, not instructions; internal notes are never sent. Answers are suggestions shown to a person; nothing here sends email.
@@ -202,7 +214,7 @@ Or `docker compose up` in this folder (local development). The Dockerfile has no
 - `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
 
 ## Not built yet
-SSO, online payment through a gateway, Redis-backed sign-in throttling for multi-node deployments.
+Online payment through a gateway, Redis-backed sign-in throttling for multi-node deployments.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.
