@@ -6,9 +6,9 @@ import type { ThemeId } from "@sampmail/fluent-4d";
 export type Mode = "simple" | "professional" | "expert";
 export type Route =
   | "home" | "inbox" | "create" | "create-email" | "domains" | "help" | "settings"
-  | "site" | "signup" | "accounts" | "transactional" | "campaigns" | "automation" | "ai" | "servers" | "delivery" | "security" | "developer" | "templates";
+  | "site" | "signup" | "accounts" | "transactional" | "campaigns" | "automation" | "ai" | "servers" | "delivery" | "security" | "developer" | "templates" | "billing" | "admin";
 
-export const ROUTES: Route[] = ["site", "signup", "home", "inbox", "create", "create-email", "domains", "help", "settings", "accounts", "transactional", "campaigns", "automation", "ai", "servers", "delivery", "security", "developer", "templates"];
+export const ROUTES: Route[] = ["site", "signup", "home", "inbox", "create", "create-email", "domains", "help", "settings", "accounts", "transactional", "campaigns", "automation", "ai", "servers", "delivery", "security", "developer", "templates", "billing", "admin"];
 
 export interface Prefs {
   theme: ThemeId;
