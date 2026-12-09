@@ -37,6 +37,8 @@ curl -X POST $API/v1/send -H "Authorization: Bearer smk_…" -H "content-type: a
   -d '{"to":"user@example.com","template":"otp","vars":{"code":"482913","name":"Anita"},"idempotency_key":"otp-7731-1765302732"}'
 # → 202 {"id":"…","status":"queued"}      GET /v1/messages/:id shows status and every event
 ```
+- Modules that already build their own HTML can send it as is: `{"to":…,"content":{"subject":…,"html":…},"idempotency_key":…}` instead of `template`/`vars`. A plain-text part is made from the HTML when `text` is left out, and line breaks in the subject are flattened. Content sends have no default expiry; pass `expires_in` for codes.
+- `scripts/pilot-setup.mjs` sets up a module end to end (domain check, module, API key, webhook) and prints the values the module needs. See `docs/pilots/myfrequentrewards-otp.md`.
 - The same `idempotency_key` never sends twice. OTP templates expire after 5 minutes by default (`expires_in`); expired messages are dropped, never sent late.
 - Suppressed addresses (hard bounces, manual) are recorded as `suppressed` and not sent. Paused modules refuse new sends and hold their queue.
 - The delivery worker hands mail to the SMTP relay, DKIM-signed with the domain's key. `accepted` means the relay took it; temporary errors retry at 1, 5, 15, 30, 60, 120, 240 and 480 minutes; "user unknown" rejections fail and suppress the address.

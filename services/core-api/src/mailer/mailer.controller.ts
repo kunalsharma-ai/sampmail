@@ -21,11 +21,12 @@ const KeyBody = z.object({ name: z.string().trim().min(1).max(80), allowedIps: z
 const TemplateBody = z.object({ kind: z.enum(["transactional", "otp"]), subject: z.string().min(1).max(200), html: z.string().min(1).max(200_000), text: z.string().min(1).max(100_000) });
 const Vars = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/), z.string().max(10_000)).default({});
 const PreviewBody = z.object({ vars: Vars });
+const Content = z.object({ subject: z.string().min(1).max(300), html: z.string().min(1).max(500_000), text: z.string().max(200_000).optional() });
 const SendBody = z.object({
-  to: email, template: slug(60), vars: Vars,
+  to: email, template: slug(60).optional(), content: Content.optional(), vars: Vars,
   idempotency_key: z.string().min(8, "Use at least 8 characters, unique per message.").max(200),
   expires_in: z.number().int().min(30).max(86_400).optional(),
-});
+}).refine((b) => !!b.template !== !!b.content, { message: "Send either a template name or content (subject and html), not both.", path: ["template"] });
 const SuppressBody = z.object({ email });
 const WebhookBody = z.object({ url: z.string().trim().max(2000) });
 
@@ -85,7 +86,7 @@ export class SendController {
   @Public() @Post("send") @HttpCode(202)
   async create(@Headers("authorization") auth: string | undefined, @Body(new Zod(SendBody)) b: z.infer<typeof SendBody>, @Req() r: Request) {
     const ctx = await this.send.authenticate(auth, clientIp(r));
-    return this.send.send(ctx, { to: b.to, template: b.template, vars: b.vars, idempotencyKey: b.idempotency_key, expiresIn: b.expires_in });
+    return this.send.send(ctx, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: b.idempotency_key, expiresIn: b.expires_in });
   }
 
   @Public() @Get("messages/:id")
