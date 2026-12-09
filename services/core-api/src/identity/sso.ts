@@ -10,6 +10,7 @@ import { Zod } from "../common/zod.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { open, seal } from "../crypto/secretbox.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
+import { Throttle } from "../common/throttle.js";
 import { IdentityService } from "./identity.service.js";
 
 /**
@@ -36,7 +37,7 @@ type Failure = "expired" | "denied" | "provider" | "domain" | "not_invited" | "d
 export class SsoService {
   private discovered = new Map<string, { at: number; config: oidc.Configuration }>();
 
-  constructor(private db: Db, private audit: AuditService, private access: AccessService, private ids: IdentityService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private audit: AuditService, private access: AccessService, private ids: IdentityService, @Inject(CONFIG) private config: Config, private throttle: Throttle) {}
 
   private get callbackUrl() {
     if (!this.config.publicApiUrl) throw new ServiceUnavailableException({ error: "sso_unavailable", message: "Single sign-on needs PUBLIC_API_URL set on the SampMail API, so your provider can send people back." });
@@ -138,6 +139,7 @@ export class SsoService {
 
   async start(email: string, req: Request) {
     const origin = this.webOrigin(req);
+    await this.throttle.limit(`sso-ip:${clientIp(req) ?? "unknown"}`, 60, 10 * 60_000);
     const c = await this.forEmail(email);
     if (!c) return { sso: false as const };
     const provider = await this.provider(c).catch(() => { throw new ServiceUnavailableException({ error: "sso_provider", message: `${c.org_name}'s sign-in provider isn't answering. Try again in a few minutes, or ask your IT team.` }); });

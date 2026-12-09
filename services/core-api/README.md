@@ -209,12 +209,19 @@ npm start -w @sampmail/core-api
 ```
 Or `docker compose up` in this folder (local development). The Dockerfile has not yet been built in CI.
 
+### Running several API servers
+The API can run on several servers behind a load balancer, all using the same PostgreSQL.
+- **Background work** (email delivery, webhooks, campaigns, automation, billing) is queued in PostgreSQL and each job is claimed with `FOR UPDATE SKIP LOCKED`, so every server's workers can run at once without sending anything twice (tested with two servers racing over 60 emails). A job is queued in the same transaction that records it, so nothing is lost if a server stops. Set `RUN_DELIVERY_WORKER=false` on servers that should only answer web requests.
+- **Sign-in limits** (wrong passwords per account and per network, wrong mailbox passwords, invalid API keys, floods of sign-ups, reset requests and SSO/passkey starts) are counted in Redis when `REDIS_URL` is set, so they add up across servers. Without it each server counts on its own, which is right for one server. If Redis stops answering, each server counts in its own memory until it's back and `/health` reports `redis: "unreachable"`; sign-in keeps working.
+- Set `TRUST_PROXY` so the limits see people's real addresses rather than the load balancer's.
+- Redis holds only short-lived counters: no persistence is needed, and it should not be reachable from the internet.
+
 ## Tests
 - `npm test -w @sampmail/core-api`: unit tests (TOTP RFC vectors, password hashing, encryption, DNS checker, audit hashing).
-- `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database.
+- `TEST_DATABASE_URL=postgres://… npm run test:e2e -w @sampmail/core-api`: the whole API against a real PostgreSQL. **It drops the database's public schema**, so use a throwaway database. Add `TEST_REDIS_URL=redis://…` (a throwaway Redis; it is emptied) to include the shared sign-in limit tests.
 
 ## Not built yet
-Online payment through a gateway, Redis-backed sign-in throttling for multi-node deployments.
+Online payment through a gateway.
 
 ## Using it from the web app
 Build `apps/cloud-web` with `NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.yourdomain` and set `CORS_ORIGINS` on the API to the web app's origin. Live mode turns on sign-in, MFA, organisations, the Domains screen and account security in Settings; other screens still show labelled simulated data. Without the variable the app runs as the simulated prototype. `apps/cloud-web/e2e/live-flow.mjs` tests the live flow in a browser.

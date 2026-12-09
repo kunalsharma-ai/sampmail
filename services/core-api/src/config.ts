@@ -37,6 +37,8 @@ export interface Config {
   platformAdmins?: string[];
   /** SampMail's own model server (vLLM's OpenAI-compatible API). Null: AI features are off and say so. */
   ai?: { baseUrl: string; model: string; apiKey: string | null; timeoutMs: number; monthlyRequests: number } | null;
+  /** Redis that every API server shares for sign-in throttling. Unset: each server counts on its own (one server). */
+  redisUrl?: string | null;
   /** Allow identity providers on plain http (local testing only). */
   ssoAllowHttp?: boolean;
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
@@ -76,6 +78,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     relayInboundToken: env.RELAY_INBOUND_TOKEN ? (env.RELAY_INBOUND_TOKEN.length >= 24 ? env.RELAY_INBOUND_TOKEN : (() => { throw new Error("RELAY_INBOUND_TOKEN must be at least 24 characters."); })()) : null,
     allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
     ssoAllowHttp: env.SSO_ALLOW_HTTP_ISSUERS === "true",
+    redisUrl: env.REDIS_URL || null,
     systemMail: env.SYSTEM_MAIL_MODULE ? (() => {
       const [orgSlug, moduleSlug, extra] = env.SYSTEM_MAIL_MODULE.split("/").map((x) => x.trim());
       if (!orgSlug || !moduleSlug || extra !== undefined) throw new Error("SYSTEM_MAIL_MODULE must look like frequent-research/sampmail-system.");

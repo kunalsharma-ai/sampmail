@@ -50,7 +50,7 @@ const S: Record<string, any> = {};
 test("health check reaches the database", async () => {
   const r = await fetch(base.replace("/v1", "") + "/health");
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { ok: true, service: "sampmail-core-api" });
+  assert.deepEqual(await r.json(), { ok: true, service: "sampmail-core-api", throttle: "memory", redis: null });
 });
 
 test("CORS allows only the configured web app origin", async () => {
