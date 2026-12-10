@@ -29,6 +29,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+      - name: Python and PHP clients for Sampledge products
+        run: |
+          (cd packages/sampmail-python && python3 -m unittest -v)
+          php packages/sampmail-php/tests/run.php
       - run: npm run typecheck
       - run: npm run build
       - run: npm run test:e2e

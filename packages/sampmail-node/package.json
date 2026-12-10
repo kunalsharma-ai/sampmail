@@ -1,0 +1,11 @@
+{
+  "name": "@sampmail/node",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SampMail Core client for Sampledge products: send email, check status, verify webhooks. No dependencies.",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "test": "node --experimental-strip-types --no-warnings --test src/*.test.ts" },
+  "engines": { "node": ">=22" }
+}
