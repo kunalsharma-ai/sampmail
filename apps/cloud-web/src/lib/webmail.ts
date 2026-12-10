@@ -7,7 +7,7 @@ export const store = {
   set: (t: string | null) => { try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch { /* blocked */ } },
 };
 
-export async function wm<T = any>(method: "GET" | "POST" | "PUT", path: string, body?: unknown, raw = false): Promise<T> {
+export async function wm<T = any>(method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown, raw = false): Promise<T> {
   const token = store.get();
   let res: Response;
   try {

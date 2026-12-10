@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon, Clock, AlarmClock } from "lucide-react";
 import { ApiError, serverMeta, type ServerMeta } from "@/lib/api";
+import { CalendarView, ContactsView, TasksView } from "@/views/MailWorkspace";
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
@@ -98,6 +99,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [err, setErr] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<MailPrefs | null>(null);
   const [settings, setSettings] = useState(false);
+  const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks">("mail");
+  const failed = useCallback((e: ApiError) => { if (e.status === 401) { notify(e.message); onExpired(); } else setErr(e.message); }, [notify, onExpired]);
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   useEffect(() => { serverMeta().then(setMeta).catch(() => null); }, []);
 
@@ -182,7 +185,15 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
         <button className="btn" onClick={() => setSettings(!settings)} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> Mail settings</button>
         <button className="btn" onClick={onSignOut}><LogOut size={16} /> Close mailbox</button>
       </div>
+      <div role="tablist" aria-label="My Email" className="flex gap-1 mt-3 flex-wrap">
+        {([["mail", "Mail"], ["contacts", "Contacts"], ["calendar", "Calendar"], ["tasks", "Tasks"]] as const).map(([k, l]) => (
+          <button key={k} role="tab" aria-selected={view === k} className={`btn btn-sm ${view === k ? "btn-primary" : ""}`} onClick={() => { setView(k); setErr(null); }}>{l}</button>))}
+      </div>
       {err && <div role="alert" className="glass p-3 mt-3 tone-danger text-[14px]">{err}</div>}
+      {view === "contacts" && <ContactsView me={me.address} onFail={failed} onWrite={(to) => setDraft({ to, cc: "", bcc: "", subject: "", text: sig("new") })} />}
+      {view === "calendar" && <CalendarView me={me.address} onFail={failed} />}
+      {view === "tasks" && <TasksView me={me.address} onFail={failed} />}
+      {view === "mail" && <>
       {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">Automatic reply is on{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>Change</button></div>}
       {settings && prefs ? <MailSettings prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); }} onExpired={onExpired} /> : (
 
@@ -236,6 +247,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             onSnooze={meta?.webmailSnooze && folder !== draftsPath && folder !== SNOOZED ? (iso) => snooze(open, iso) : undefined} />}
         </section>
       </div>)}
+      </>}
 
       {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired} canSchedule={!!meta?.webmailSchedule}
         onScheduled={(iso) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(`Scheduled for ${fmt(iso)}.`); if (wasDraft) { setOpen(null); void loadList(); void loadFolders(); } }}
@@ -293,6 +305,15 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
 function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled, canSchedule }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onSaved: () => void; onExpired: () => void; onScheduled: (iso: string) => void; canSchedule: boolean }) {
   const [later, setLater] = useState(false);
   const [d, setD] = useState(draft);
+  const [sugs, setSugs] = useState<{ name: string; address: string; source: string }[]>([]);
+  const lastToken = (v: string) => v.split(/[,;]/).pop()!.trim();
+  useEffect(() => {
+    const t = lastToken(d.to);
+    if (t.length < 1 || t.includes("@") && /\.[a-z]{2,}$/i.test(t)) { setSugs([]); return; }
+    const h = setTimeout(() => { wm<{ name: string; address: string; source: string }[]>("GET", `/contacts/suggest?q=${encodeURIComponent(t)}`).then(setSugs).catch(() => setSugs([])); }, 200);
+    return () => clearTimeout(h);
+  }, [d.to]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pickSug = (a: string) => { const parts = d.to.split(/[,;]/); parts[parts.length - 1] = ` ${a}`; setD({ ...d, to: `${parts.join(",").trim()}, ` }); setSugs([]); };
   const [showCc, setShowCc] = useState(!!(draft.cc || draft.bcc));
   const [err, setErr] = useState<ApiError | null>(null);
   const [fileErr, setFileErr] = useState<string | null>(null);
@@ -347,7 +368,8 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
       <form onSubmit={send} className="glass glass-panel w-full sm:max-w-[760px] p-4 grid gap-2 max-h-[100dvh] overflow-auto" noValidate>
         <div className="flex items-center"><b className="flex-1">{d.draftUid ? "Draft" : d.inReplyTo ? "Reply" : "New message"}</b><button type="button" className="icon-btn" aria-label="Close without sending" onClick={onClose}><X size={16} /></button></div>
         <span className="text-[13px] muted">From {from.name} &lt;{from.address}&gt;</span>
-        <div className="field"><label htmlFor="c-to">To</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder="name@example.com, …" autoFocus={!d.to} />{fieldErr("to") && <span className="text-[13px] tone-danger">{fieldErr("to")}</span>}</div>
+        <div className="field"><label htmlFor="c-to">To</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder="name@example.com, …" autoFocus={!d.to} autoComplete="off" role="combobox" aria-expanded={sugs.length > 0} aria-controls="c-to-sugs" />
+          {sugs.length > 0 && <ul id="c-to-sugs" role="listbox" aria-label="Suggestions" className="list-none m-0 p-1 glass grid">{sugs.map((x) => <li key={x.address} role="option" aria-selected={false}><button type="button" className="w-full text-left px-2 py-1 rounded-[8px] cursor-pointer text-[14px]" onClick={() => pickSug(x.address)}>{x.name ? <><b>{x.name}</b> <span className="muted">{x.address}</span></> : x.address}{x.source === "organisation" && <span className="chip text-[11px] ml-2">Colleague</span>}</button></li>)}</ul>}{fieldErr("to") && <span className="text-[13px] tone-danger">{fieldErr("to")}</span>}</div>
         {!showCc ? <button type="button" className="btn btn-sm justify-self-start" onClick={() => setShowCc(true)}>Add Cc or Bcc</button> : (
           <div className="grid sm:grid-cols-2 gap-2">
             <div className="field"><label htmlFor="c-cc">Cc</label><input id="c-cc" className="input" value={d.cc} onChange={(e) => setD({ ...d, cc: e.target.value })} />{fieldErr("cc") && <span className="text-[13px] tone-danger">{fieldErr("cc")}</span>}</div>
