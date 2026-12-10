@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon, Clock, AlarmClock, Lock, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon, Clock, AlarmClock, Lock, ShieldAlert, ShieldCheck, Bookmark, ListTodo } from "lucide-react";
 import { ApiError, serverMeta, type ServerMeta } from "@/lib/api";
 import { keep, offline } from "@/lib/offline";
 import { CalendarView, ContactsView, NotesView, TasksView } from "@/views/MailWorkspace";
+import { BookmarksView, PeopleView, PromisesView, TaskFromMail } from "@/views/MailExtras";
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
@@ -105,7 +106,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [err, setErr] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<MailPrefs | null>(null);
   const [settings, setSettings] = useState(false);
-  const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks" | "notes">("mail");
+  const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks" | "notes" | "bookmarks" | "promises" | "people">("mail");
   // Kept in a ref so loaders don't re-run (and screens don't reload) whenever a toast or the parent re-renders.
   const cb = useRef({ notify, onExpired }); cb.current = { notify, onExpired };
   const failed = useCallback((e: ApiError) => { if (e.status === 401) { cb.current.notify(e.message); cb.current.onExpired(); } else setErr(e.message); }, []);
@@ -147,6 +148,12 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     const m = await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(folder)}`));
     if (m) { setOpen(m); setList((l) => l && { ...l, messages: l.messages.map((x) => (x.uid === uid ? { ...x, seen: true } : x)) }); void loadFolders(); }
   };
+  /** Opens a message from another tab (a bookmark or a promise), switching to its folder. */
+  const openAt = async (f: string, uid: number) => {
+    const m = await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(f)}`));
+    if (m) { setView("mail"); setSettings(false); setPage(1); setQuery(""); setQ(""); setFolder(f); setOpen(m); }
+  };
+  const bookmark = async (m: Msg) => { if (await guard(wm("POST", "/bookmarks", { kind: "message", folder: m.folder, uid: m.uid }))) notify("Bookmarked. Find it under Bookmarks."); };
   const flag = async (m: Row | Msg, b: { seen?: boolean; flagged?: boolean }) => {
     if (await guard(wm("POST", `/messages/${m.uid}/flags`, { folder, ...b }))) {
       setList((l) => l && { ...l, messages: l.messages.map((x) => (x.uid === m.uid ? { ...x, ...b } : x)) });
@@ -194,7 +201,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
         <button className="btn" onClick={onSignOut}><LogOut size={16} /> Close mailbox</button>
       </div>
       <div role="tablist" aria-label="My Email" className="flex gap-1 mt-3 flex-wrap">
-        {([["mail", "Mail"], ["contacts", "Contacts"], ["calendar", "Calendar"], ["tasks", "Tasks"], ["notes", "Notes"]] as const).map(([k, l]) => (
+        {([["mail", "Mail"], ["contacts", "Contacts"], ["calendar", "Calendar"], ["tasks", "Tasks"], ["notes", "Notes"], ["bookmarks", "Bookmarks"], ["promises", "Promises"], ["people", "People"]] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={view === k} className={`btn btn-sm ${view === k ? "btn-primary" : ""}`} onClick={() => { setView(k); setErr(null); }}>{l}</button>))}
       </div>
       {err && <div role="alert" className="glass p-3 mt-3 tone-danger text-[14px]">{err}</div>}
@@ -202,6 +209,9 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       {view === "calendar" && <CalendarView me={me.address} onFail={failed} />}
       {view === "tasks" && <TasksView me={me.address} onFail={failed} />}
       {view === "notes" && <NotesView onFail={failed} />}
+      {view === "bookmarks" && <BookmarksView onFail={failed} onOpen={openAt} />}
+      {view === "promises" && <PromisesView onFail={failed} onOpen={openAt} />}
+      {view === "people" && <PeopleView onFail={failed} onWrite={(to) => setDraft({ to, cc: "", bcc: "", subject: "", text: sig("new") })} />}
       {view === "mail" && <>
       {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">Automatic reply is on{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>Change</button></div>}
       {settings && prefs ? <MailSettings address={me.address} name={me.name} prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
@@ -253,7 +263,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
         <section className={`glass p-4 min-w-0 content-start grid gap-3 ${open ? "" : "hidden lg:grid"}`} aria-label="Message">
           {!open ? <span className="muted">Choose a message to read it.</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
             onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} onEditDraft={folder === draftsPath ? () => editDraft(open) : undefined}
-            onSnooze={meta?.webmailSnooze && folder !== draftsPath && folder !== SNOOZED ? (iso) => snooze(open, iso) : undefined} />}
+            onSnooze={meta?.webmailSnooze && folder !== draftsPath && folder !== SNOOZED ? (iso) => snooze(open, iso) : undefined}
+            onBookmark={() => void bookmark(open)} onFail={failed} onTaskSaved={() => notify("Added to Tasks.")} />}
         </section>
       </div>)}
       </>}
@@ -266,8 +277,10 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   );
 }
 
-function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash, onEditDraft, onSnooze }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean; onEditDraft?: () => void; onSnooze?: (iso: string) => Promise<boolean> }) {
+function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash, onEditDraft, onSnooze, onBookmark, onFail, onTaskSaved }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean; onEditDraft?: () => void; onSnooze?: (iso: string) => Promise<boolean>; onBookmark: () => void; onFail: (e: ApiError) => void; onTaskSaved: () => void }) {
   const [images, setImages] = useState(false);
+  const [tasking, setTasking] = useState(false);
+  useEffect(() => setTasking(false), [m.uid]);
   const [snoozing, setSnoozing] = useState(false);
   useEffect(() => setSnoozing(false), [m.uid]);
   useEffect(() => setImages(false), [m.uid]);
@@ -288,10 +301,13 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
           <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? "Unflag" : "Flag"}</button>
           <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> Mark unread</button>
           {onSnooze && <button className="btn btn-sm" onClick={() => setSnoozing(!snoozing)} aria-expanded={snoozing}><AlarmClock size={14} /> Snooze</button>}
+          <button className="btn btn-sm" onClick={onBookmark}><Bookmark size={14} /> Bookmark</button>
+          <button className="btn btn-sm" onClick={() => setTasking(!tasking)} aria-expanded={tasking}><ListTodo size={14} /> Make task</button>
         </>}
         <button className="btn btn-sm" onClick={onDelete}><Trash2 size={14} /> {inTrash ? "Delete for good" : "Delete"}</button>
       </div>
       {snoozing && onSnooze && <WhenPicker title="Snooze until" onClose={() => setSnoozing(false)} onPick={(iso) => void onSnooze(iso)} />}
+      {tasking && <TaskFromMail folder={m.folder} uid={m.uid} onFail={onFail} onClose={() => setTasking(false)} onDone={() => { setTasking(false); onTaskSaved(); }} />}
       <div><h2 className="text-[20px] font-bold break-words m-0">{m.subject || "(no subject)"}</h2>
         <div className="text-[13px] mt-1 grid gap-0.5">
           <span><span className="muted">From </span>{full(m.from)}</span>
