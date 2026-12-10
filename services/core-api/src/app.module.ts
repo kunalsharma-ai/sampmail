@@ -76,6 +76,11 @@ import { WorkspaceController, WorkspaceService } from "./dav/workspace.js";
 import { MailProductivityController, MailProductivityService } from "./webmail/productivity.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
+import { InfraController } from "./infra/infra.controller.js";
+import { CloudsService, CloudWorker } from "./infra/clouds.js";
+import { AutoscaleService, AutoscaleWorker } from "./infra/autoscale.js";
+import { HealingService, HealingWorker } from "./infra/healing.js";
+import { TwinService } from "./infra/twin.js";
 import { DevtoolsController } from "./devtools/devtools.controller.js";
 import { PreflightService } from "./devtools/preflight.js";
 import { SimulatorService, SimulatorWorker } from "./devtools/simulator.js";
@@ -117,7 +122,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [MailProductivityController, DevtoolsController, SmimeController, PgpController, ComplianceController, ImportController, NotesController, WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController, MtaStsPolicyController, MtaStsController, PlatformPoolsController, OrgPoolsController, MetricsController, OpenApiController],
+      controllers: [InfraController, MailProductivityController, DevtoolsController, SmimeController, PgpController, ComplianceController, ImportController, NotesController, WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController, MtaStsPolicyController, MtaStsController, PlatformPoolsController, OrgPoolsController, MetricsController, OpenApiController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
@@ -126,6 +131,7 @@ export class AppModule {
         { provide: Throttle, useFactory: () => (config.redisUrl ? new RedisThrottle(config.redisUrl) : new MemoryThrottle()) },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_INTERCEPTOR, useClass: FeatureGate },
+        CloudsService, CloudWorker, AutoscaleService, AutoscaleWorker, HealingService, HealingWorker, TwinService,
         PreflightService, SimulatorService, SimulatorWorker, TraceService, SlaService, SlaWorker, MailProductivityService,
         FeatureSwitches, GeoService, FxRates, Metrics, PoolsService, MtaStsService, ServersService, PlatformAccess, StaffService, RolesService,
         LaterService, LaterWorker, DavStore, DavServer, WorkspaceService, NotesService, ImportService, ImportWorker, ComplianceService, RetentionWorker, SmimeService, PgpService, AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, MailSettingsService, ListsService, CampaignsService, CampaignWorker, SegmentsService, ContactsService, IntelligenceService, DeliveryGuard, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, AddonsService, ResellerService, PlatformService, AiService, AiModels, AiRegistryService, DocumentsService, EvalService, EmployeesService, StudioService, AiWorker, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,

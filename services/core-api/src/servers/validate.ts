@@ -9,7 +9,7 @@ import type { Size } from "./recommend.js";
  * happens: DNS lookups, SSH to the machine, commands run on it. A server can only be deployed when none failed.
  */
 export type Status = "pass" | "warn" | "fail";
-export interface Check { id: string; title: string; status: Status; message: string; fix?: string }
+export interface Check { id: string; title: string; status: Status; message: string; fix?: string; data?: Record<string, unknown> }
 
 export interface ServerUnderTest {
   hostname: string; ipv4: string; ipv6: string | null; sshPort: number; sshUser: string; privateKey: string; publicKey: string;
