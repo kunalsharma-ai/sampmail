@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 /** Configuration from environment variables. Fails fast on anything missing or unsafe. */
 export interface Config {
   databaseUrl: string;
+  /** Connections each API process keeps to Postgres (DB_POOL_MAX). */
+  dbPoolMax?: number;
   /** 32-byte key (base64) that encrypts TOTP secrets and DKIM private keys at rest. */
   secretKey: Buffer;
   port: number;
@@ -81,7 +83,9 @@ export interface Config {
     apiUrl: string; apiNetworks: string[]; tlsMode: "letsencrypt" | "selfsigned"; letsencryptEmail: string | null; monitoringNetworks: string[];
   } | null;
   /** Server checks: hosts tried for outgoing port 25, and DNS blocklists (DNSBL zones). */
-  serverChecks?: { port25Hosts: string[]; dnsbl: string[]; healthMinutes: number; probePorts?: Record<number, number>; healthCommand?: string };
+  serverChecks?: { port25Hosts: string[]; dnsbl: string[]; healthMinutes: number; probePorts?: Record<number, number>; healthCommand?: string; blocklistMinutes?: number };
+  /** TLS when the delivery worker hands mail to SampMail's own mail servers (their API relay port). Default require. */
+  serverRelayTls?: "require" | "opportunistic" | "none";
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
@@ -99,6 +103,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (product !== "core" && product !== "cloud") throw new Error("SAMPMAIL_PRODUCT must be core or cloud.");
   return {
     databaseUrl: need("DATABASE_URL"),
+    dbPoolMax: Math.max(2, Number(env.DB_POOL_MAX ?? 20) || 20),
     secretKey,
     port: Number(env.PORT ?? 4000),
     product,
@@ -120,6 +125,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bounceDomain: env.BOUNCE_DOMAIN || null,
     relayInboundToken: env.RELAY_INBOUND_TOKEN ? (env.RELAY_INBOUND_TOKEN.length >= 24 ? env.RELAY_INBOUND_TOKEN : (() => { throw new Error("RELAY_INBOUND_TOKEN must be at least 24 characters."); })()) : null,
     allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
+    serverRelayTls: ((v) => (v === "require" || v === "opportunistic" || v === "none" ? v : (() => { throw new Error("SERVER_RELAY_TLS must be require, opportunistic or none."); })()))(env.SERVER_RELAY_TLS ?? "require"),
     ssoAllowHttp: env.SSO_ALLOW_HTTP_ISSUERS === "true",
     redisUrl: env.REDIS_URL || null,
     systemMail: env.SYSTEM_MAIL_MODULE ? (() => {
@@ -209,6 +215,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       port25Hosts: (env.PORT25_PROBE_HOSTS ?? "gmail-smtp-in.l.google.com,mx1.mail.icloud.com,mta5.am0.yahoodns.net").split(",").map((s) => s.trim()).filter(Boolean),
       dnsbl: (env.DNSBL_ZONES ?? "zen.spamhaus.org,b.barracudacentral.org,bl.spamcop.net").split(",").map((s) => s.trim()).filter(Boolean),
       healthMinutes: Number(env.SERVER_HEALTH_MINUTES ?? 10),
+      blocklistMinutes: Number(env.POOL_BLOCKLIST_MINUTES ?? 60),
     },
     platformAdmins: (env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),

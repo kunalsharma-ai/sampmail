@@ -7,6 +7,7 @@ import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { CampaignWorker } from "./campaigns/campaigns.js";
 import { BillingWorker } from "./billing/billing.js";
 import { ServersService } from "./servers/servers.js";
+import { PoolsService } from "./servers/pools.js";
 import { AutomationWorker } from "./automation/automation.js";
 import { AiWorker } from "./ai/worker.js";
 import { DeliveryGuard } from "./reports/intelligence.js";
@@ -27,6 +28,7 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(DeliveryGuard).start();
   app.get(BillingWorker).start();
   app.get(ServersService).startHealthChecks();
+  app.get(PoolsService).startBlocklistChecks();
   app.get(LaterWorker).start();
   app.get(ImportWorker).start();
   app.get(RetentionWorker).start();

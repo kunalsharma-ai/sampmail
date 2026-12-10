@@ -1,7 +1,7 @@
 import { HttpException, HttpStatus, Inject, Injectable, type CallHandler, type ExecutionContext, type NestInterceptor } from "@nestjs/common";
 import type { Request } from "express";
 import type { Observable } from "rxjs";
-import { Db } from "../db/db.service.js";
+import { Db, type Queryable } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 
 /**
@@ -41,17 +41,29 @@ export class FeatureSwitches {
   private cache: { at: number; off: Set<string> } | null = null;
   constructor(private db: Db) {}
 
-  private async off(): Promise<Set<string>> {
+  private loading: Promise<Set<string>> | null = null;
+
+  /**
+   * q: inside a transaction pass its client, so a stale cache is re-read on that connection.
+   * Taking a second pool connection while holding row locks can starve the pool under load.
+   */
+  private async off(q?: Queryable): Promise<Set<string>> {
     if (this.cache && Date.now() - this.cache.at < TTL_MS) return this.cache.off;
-    const rows = (await this.db.query("SELECT key FROM platform_features WHERE NOT enabled")).rows as { key: string }[];
-    this.cache = { at: Date.now(), off: new Set(rows.map((r) => r.key)) };
-    return this.cache.off;
+    if (!q && this.loading) return this.loading;
+    const load = (async () => {
+      const rows = (await (q ? q.query("SELECT key FROM platform_features WHERE NOT enabled") : this.db.query("SELECT key FROM platform_features WHERE NOT enabled"))).rows as { key: string }[];
+      this.cache = { at: Date.now(), off: new Set(rows.map((r) => r.key)) };
+      return this.cache.off;
+    })();
+    if (q) return load;
+    this.loading = load.finally(() => { this.loading = null; });
+    return this.loading;
   }
 
   /** Read the switches again on the next check. */
   forget() { this.cache = null; }
 
-  async isOn(k: Switch) { return !(await this.off()).has(k); }
+  async isOn(k: Switch, q?: Queryable) { return !(await this.off(q)).has(k); }
   async require(k: Switch) { if (!(await this.isOn(k))) throw featureOff(k); }
 
   async all(): Promise<Record<Switch, boolean>> {

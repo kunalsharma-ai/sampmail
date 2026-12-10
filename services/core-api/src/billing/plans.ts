@@ -143,7 +143,7 @@ export class PlanService {
 
   /** For a single API send: throws a clear error when there's no room. */
   async takeSend(c: Q, orgId: string) {
-    if (!(await this.switches.isOn("transactional"))) throw featureOff("transactional");
+    if (!(await this.switches.isOn("transactional", c))) throw featureOff("transactional");
     const e = await this.entitlements(c, orgId, true);
     if (!e) return;
     if (e.blocked) throw paymentRequired("plan_blocked", e.blocked);
