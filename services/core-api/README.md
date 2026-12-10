@@ -220,6 +220,19 @@ Every mailbox has an address book (`contacts`), a calendar (`calendar`, events) 
 - Web app API (webmail session): `GET/POST /v1/webmail/contacts`, `PUT/DELETE /v1/webmail/contacts/:id`, `GET /v1/webmail/contacts/suggest?q=` (contacts, then colleagues in the same organisation, for the To field); `GET/POST/PATCH/DELETE /v1/webmail/calendars`; `GET /v1/webmail/events?from&to` (recurring events expanded: daily, weekly by day, monthly by date or nth weekday, yearly; INTERVAL, COUNT, UNTIL, EXDATE and moved occurrences; wall-clock times kept across daylight saving); `GET/POST/PUT/DELETE /v1/webmail/events/:calendar[/:id]`; `GET /v1/webmail/tasks`, `POST/PUT/DELETE /v1/webmail/tasks/:list[/:id]`.
 - Inviting people to an event emails them an iCalendar invitation (`METHOD:REQUEST`, RFC 6047) from the mailbox through its own SMTP sign-in; moving it can send an update, and deleting sends a cancellation.
 
+## Notes
+Notes are kept in the mailbox itself, as messages in an IMAP folder called `Notes` (created on first use), in the format Apple Notes and other IMAP notes apps use (`X-Uniform-Type-Identifier: com.apple.mail-note`, one `<div>` per line, the first line is the title). So an iPhone or Mac with the mail account added shows and edits the same notes, and they're backed up, moved and imported with the rest of the mail. Editing replaces the stored message but keeps the note's `X-Universally-Unique-Identifier` and created date, as those apps expect.
+- API (webmail session): `GET /v1/webmail/notes`, `GET /v1/webmail/notes/:uid`, `POST /v1/webmail/notes`, `PUT /v1/webmail/notes/:uid` (returns the new uid), `DELETE /v1/webmail/notes/:uid`. A blank title takes the first line of the text.
+- Tested against real Dovecot in `test/e2e/notes.test.ts` and in the browser with `apps/cloud-web/e2e/live-notes.mjs`.
+
+## Importing mail from another provider
+My Email → Mail settings → Import mail copies a person's mail from their old IMAP server (Gmail, Zoho, Yahoo, cPanel hosts…) into their mailbox: every folder (INBOX, Sent, Drafts, Archive mapped to this mailbox's own; `INBOX.` prefixes from Courier/cPanel removed), read/starred/answered marks, keywords and original dates. Trash, Junk and Gmail's All Mail / Starred / Important views are left out. The old mailbox is opened read-only and never changed.
+- The old server's password is checked when the import starts (wrong passwords show straight away), kept sealed with the server key while it runs, and deleted when it ends.
+- `ImportWorker` copies in the background through the Dovecot master user (`MAIL_MASTER_*`; without it, imports are off), a few minutes per turn, saving progress per folder (UIDVALIDITY + last UID), so it resumes after restarts and on any server. Messages whose Message-ID is already in the target folder are skipped, so running it again only brings what's new. Messages over 50 MB are skipped. Network errors retry after 1, 5, 15 and 60 minutes, then stop.
+- The server name is resolved once and must be a public address (no internal networks); TLS or STARTTLS with a valid certificate is required. `MAIL_IMPORT_ALLOW_PRIVATE=true` lifts both, for tests or an old server on the same private network.
+- API (webmail session): `GET /v1/webmail/imports`, `POST /v1/webmail/imports` `{host, port, tls, username, password}`, `GET /v1/webmail/imports/:id`, `POST /v1/webmail/imports/:id/cancel`.
+- Tested against real Dovecot in `test/e2e/mail-import.test.ts` and in the browser with `apps/cloud-web/e2e/live-import.mjs`.
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).
