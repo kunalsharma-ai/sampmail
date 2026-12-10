@@ -74,6 +74,15 @@ export class WebhookService implements OnModuleDestroy {
         WHERE m.id = $1 AND md.webhook_url IS NOT NULL`, [messageId, event, JSON.stringify(data)]);
   }
 
+  /** Webhook calls about a simulated message (sandbox key): same shape as real ones, marked "sandbox": true. */
+  async enqueueSandbox(q: Queryable, sandboxId: string, event: HookEvent, data: Record<string, unknown> = {}) {
+    await q.query(
+      `INSERT INTO webhook_deliveries (module_id, sandbox_message_id, event, payload)
+       SELECT m.module_id, m.id, $2::text, jsonb_build_object('event', $2::text, 'message_id', m.id, 'to', m.to_email, 'template', m.template_slug, 'status', m.status, 'at', now(), 'sandbox', true, 'data', $3::jsonb)
+         FROM sandbox_messages m JOIN mail_modules md ON md.id = m.module_id
+        WHERE m.id = $1 AND md.webhook_url IS NOT NULL`, [sandboxId, event, JSON.stringify(data)]);
+  }
+
   start(intervalMs = 2000) {
     this.timer = setInterval(() => void this.tick().then(() => heartbeat("webhooks"), (e) => { heartbeat("webhooks", false); this.log.error(e); }), intervalMs);
   }
@@ -90,7 +99,7 @@ export class WebhookService implements OnModuleDestroy {
          WHERE w.id IN (SELECT id FROM webhook_deliveries WHERE status = 'pending' AND next_attempt_at <= now() AND (claimed_until IS NULL OR claimed_until < now())
                          ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED)
            AND md.id = w.module_id
-        RETURNING w.id, w.module_id, w.event, w.payload, w.attempts, md.webhook_url, md.webhook_secret_enc`, [batch])).rows;
+        RETURNING w.id, w.module_id, w.event, w.payload, w.attempts, w.replays, md.webhook_url, md.webhook_secret_enc`, [batch])).rows;
       for (const r of rows) await this.deliver(r);
       return rows.length;
     } finally {
@@ -98,12 +107,19 @@ export class WebhookService implements OnModuleDestroy {
     }
   }
 
-  private async deliver(r: { id: string; module_id: string; event: string; payload: unknown; attempts: number; webhook_url: string | null; webhook_secret_enc: string | null }) {
-    const done = (status: "delivered" | "failed" | "pending", resp: string, retryMin?: number) => this.db.query(
-      `UPDATE webhook_deliveries SET status = $2, last_response = $3, claimed_until = NULL, next_attempt_at = now() + make_interval(mins => $4) WHERE id = $1`,
-      [r.id, status, resp.slice(0, 500), retryMin ?? 0]);
+  private async deliver(r: { id: string; module_id: string; event: string; payload: unknown; attempts: number; replays: number; webhook_url: string | null; webhook_secret_enc: string | null }) {
+    const started = Date.now();
+    let httpStatus: number | null = null;
+    const done = async (status: "delivered" | "failed" | "pending", resp: string, retryMin?: number) => {
+      // Every attempt is kept, so the trace view and replay show the whole history, not only the last answer.
+      await this.db.query("INSERT INTO webhook_attempts (delivery_id, attempt, http_status, response, ms) VALUES ($1,$2,$3,$4,$5)", [r.id, r.attempts, httpStatus, resp.slice(0, 500), Date.now() - started]);
+      await this.db.query(
+        `UPDATE webhook_deliveries SET status = $2, last_response = $3, claimed_until = NULL, next_attempt_at = now() + make_interval(mins => $4) WHERE id = $1`,
+        [r.id, status, resp.slice(0, 500), retryMin ?? 0]);
+    };
     if (!r.webhook_url || !r.webhook_secret_enc) return done("failed", "No webhook configured");
-    const body = JSON.stringify({ id: String(r.id), ...(r.payload as object) });
+    const { replay_base: _base, ...payload } = r.payload as Record<string, unknown>;
+    const body = JSON.stringify({ id: String(r.id), ...payload, ...(r.replays ? { replay: r.replays } : {}) });
     let resp: string, ok = false;
     try {
       await this.assertSafeUrl(r.webhook_url);
@@ -113,17 +129,52 @@ export class WebhookService implements OnModuleDestroy {
         headers: { "content-type": "application/json", "user-agent": "SampMail-Webhooks/1", "sampmail-event": r.event, "sampmail-delivery": String(r.id), "sampmail-signature": sign(secret, body) },
         body,
       });
+      httpStatus = res.status;
       ok = res.status >= 200 && res.status < 300;
       resp = `HTTP ${res.status}`;
     } catch (e) {
       resp = (e as Error).message;
     }
     if (ok) return done("delivered", resp);
-    const wait = RETRY_MINUTES[r.attempts - 1];
+    // A replay gets one fresh round of retries from where it was restarted.
+    const wait = RETRY_MINUTES[r.attempts - 1 - this.replayBase(r)];
     return wait === undefined ? done("failed", `Gave up after ${r.attempts} attempts: ${resp}`) : done("pending", resp, wait);
   }
 
-  async deliveries(moduleId: string) {
-    return (await this.db.query("SELECT id::text, event, message_id, status, attempts, last_response, created_at FROM webhook_deliveries WHERE module_id = $1 ORDER BY id DESC LIMIT 100", [moduleId])).rows;
+  /** Attempts made before the latest replay, so a replayed call gets the full retry schedule again. */
+  private replayBase(r: { payload: unknown }) { return Number((r.payload as { replay_base?: number }).replay_base ?? 0); }
+
+  async deliveries(moduleId: string, f: { status?: "pending" | "delivered" | "failed"; event?: string; before?: string } = {}) {
+    return (await this.db.query(
+      `SELECT id::text, event, coalesce(message_id, sandbox_message_id) AS message_id, sandbox_message_id IS NOT NULL AS sandbox, status, attempts, replays, last_response, created_at
+         FROM webhook_deliveries WHERE module_id = $1 AND ($2::text IS NULL OR status = $2) AND ($3::text IS NULL OR event = $3) AND ($4::bigint IS NULL OR id < $4)
+        ORDER BY id DESC LIMIT 100`, [moduleId, f.status ?? null, f.event ?? null, f.before ?? null])).rows;
+  }
+
+  /** Every attempt at one webhook call. */
+  async attempts(moduleId: string, deliveryId: string) {
+    const d = await this.db.one("SELECT id::text, event, status, attempts, replays, payload, created_at FROM webhook_deliveries WHERE id = $1 AND module_id = $2", [deliveryId, moduleId]);
+    if (!d) return null;
+    const attempts = (await this.db.query("SELECT attempt, http_status, response, ms, at FROM webhook_attempts WHERE delivery_id = $1 ORDER BY id", [deliveryId])).rows;
+    return { ...d, attempts };
+  }
+
+  /**
+   * Failed-event replay: sends finished webhook calls again, with a fresh round of retries. Either the ids given,
+   * or every failed call in a time range (optionally one event type). Returns how many were queued again.
+   */
+  async replay(moduleId: string, sel: { ids?: string[]; from?: string; to?: string; event?: string; includeDelivered?: boolean }) {
+    const r = await this.db.query(
+      `UPDATE webhook_deliveries SET status = 'pending', next_attempt_at = now(), claimed_until = NULL, replays = replays + 1,
+              payload = payload || jsonb_build_object('replay_base', attempts)
+        WHERE module_id = $1 AND status <> 'pending'
+          AND ($6::boolean OR $2::bigint[] IS NOT NULL OR status = 'failed')
+          AND ($2::bigint[] IS NULL OR id = ANY($2::bigint[]))
+          AND ($3::timestamptz IS NULL OR created_at >= $3) AND ($4::timestamptz IS NULL OR created_at < $4)
+          AND ($5::text IS NULL OR event = $5)
+          AND id IN (SELECT id FROM webhook_deliveries WHERE module_id = $1 ORDER BY id DESC LIMIT 10000)
+        RETURNING id`,
+      [moduleId, sel.ids?.length ? sel.ids : null, sel.from ?? null, sel.to ?? null, sel.event ?? null, !!sel.includeDelivered]);
+    return r.rowCount ?? 0;
   }
 }

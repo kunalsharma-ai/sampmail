@@ -245,6 +245,7 @@ function Keys({ m, canManage }: { m: MailModule; canManage: boolean }) {
   const [keys, setKeys] = useState<ApiKey[] | null>(null);
   const [name, setName] = useState("");
   const [ips, setIps] = useState("");
+  const [sandbox, setSandbox] = useState(false);
   const [err, setErr] = useState<ApiError | null>(null);
   const [fresh, setFresh] = useState<{ key: string; notice: string } | null>(null);
   const load = useCallback(async () => { try { setKeys(await api<ApiKey[]>("GET", `/orgs/${orgId}/modules/${m.id}/keys`)); } catch (e) { notify(errText(e)); } }, [orgId, m.id, notify]);
@@ -252,8 +253,8 @@ function Keys({ m, canManage }: { m: MailModule; canManage: boolean }) {
   const create = async (e: FormEvent) => {
     e.preventDefault(); setErr(null);
     try {
-      const r = await api<ApiKey & { key: string; notice: string }>("POST", `/orgs/${orgId}/modules/${m.id}/keys`, { name, allowedIps: ips.split(/[\s,]+/).filter(Boolean) });
-      setFresh({ key: r.key, notice: r.notice }); setName(""); setIps(""); void load();
+      const r = await api<ApiKey & { key: string; notice: string }>("POST", `/orgs/${orgId}/modules/${m.id}/keys`, { name, allowedIps: ips.split(/[\s,]+/).filter(Boolean), sandbox });
+      setFresh({ key: r.key, notice: r.notice }); setName(""); setIps(""); setSandbox(false); void load();
     } catch (x) { setErr(x as ApiError); }
   };
   const revoke = async (k: ApiKey) => {
@@ -267,7 +268,9 @@ function Keys({ m, canManage }: { m: MailModule; canManage: boolean }) {
         <form onSubmit={create} className="grid sm:grid-cols-[1fr_1fr_auto] gap-2 items-end" noValidate aria-label="Create API key">
           <Field id="key-name" label="Key name" error={err?.field("name")}><input id="key-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Production server" /></Field>
           <Field id="key-ips" label="Allowed IPs (optional)" error={err?.fields.find((f) => f.field.startsWith("allowedIps"))?.problem}><input id="key-ips" className="input" value={ips} onChange={(e) => setIps(e.target.value)} placeholder="Any, or 203.0.113.10/32, …" /></Field>
-          <button className="btn btn-primary" type="submit" disabled={!name.trim()}><Plus size={14} /> Create key</button>
+          <button className="btn btn-primary" type="submit" disabled={!name.trim()}><Plus size={14} /> Create {sandbox ? "sandbox " : ""}key</button>
+          <label className="flex items-center gap-2 text-[13px] sm:col-span-3"><input id="key-sandbox" type="checkbox" checked={sandbox} onChange={(e) => setSandbox(e.target.checked)} />
+            Sandbox key (smk_test_…): same checks as a live key, but messages are only simulated and never delivered. Use it in development and automated tests.</label>
         </form>
       )}
       {err && !err.fields.length && <span role="alert" className="text-[13px] tone-danger">{err.message}</span>}
@@ -276,7 +279,7 @@ function Keys({ m, canManage }: { m: MailModule; canManage: boolean }) {
           <thead><tr className="text-left muted"><th className="py-1 pr-3">Name</th><th className="pr-3">Key</th><th className="pr-3">Allowed IPs</th><th className="pr-3">Last used</th><th className="pr-3">State</th><th /></tr></thead>
           <tbody>{keys.map((k) => (
             <tr key={k.id} className="border-t border-[var(--border)]">
-              <td className="py-2 pr-3">{k.name}</td><td className="pr-3 mono">smk_…{k.last4}</td>
+              <td className="py-2 pr-3">{k.name}{k.sandbox && <span className="chip tone-info ml-2">Sandbox</span>}</td><td className="pr-3 mono">{k.sandbox ? "smk_test_" : "smk_"}…{k.last4}</td>
               <td className="pr-3 mono">{k.allowed_ips.length ? k.allowed_ips.join(", ") : "any"}</td>
               <td className="pr-3">{when(k.last_used_at)}</td>
               <td className="pr-3">{k.revoked_at ? <span className="chip tone-danger">Revoked</span> : <span className="chip tone-ok">Active</span>}</td>

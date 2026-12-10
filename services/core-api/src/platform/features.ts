@@ -98,6 +98,9 @@ interface Rule { re: RegExp; any: Feature[] | Switch[]; plan?: boolean; planRead
 const RULES: Rule[] = [
   { re: /^\/v1\/orgs\/([^/]+)\/(modules|suppressions|sampledge)(\/|$)/, any: ["transactional"] },
   { re: /^\/v1\/(send|messages)(\/|$)/, any: ["transactional"] },
+  // Developer tools: tracing, replay, simulator and SLAs are about app email; preflight also checks campaign drafts.
+  { re: /^\/v1\/orgs\/([^/]+)\/(trace|sla|simulator|messages)(\/|$)/, any: ["transactional"] },
+  { re: /^\/v1\/orgs\/([^/]+)\/preflight(\/|$)/, any: ["transactional", "campaigns"] },
   { re: /^\/v1\/orgs\/([^/]+)\/lists(\/|$)/, any: ["campaigns", "automation"], plan: true },
   { re: /^\/v1\/orgs\/([^/]+)\/campaigns(\/|$)/, any: ["campaigns"], plan: true },
   { re: /^\/v1\/orgs\/([^/]+)\/automations(\/|$)/, any: ["automation"], plan: true },
