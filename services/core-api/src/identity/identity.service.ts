@@ -9,6 +9,8 @@ import { open, seal } from "../crypto/secretbox.js";
 import type { AuthUser } from "../common/auth.js";
 import { ssoBlocks } from "./sso-policy.js";
 import { Throttle } from "../common/throttle.js";
+import { PlatformAccess, PLATFORM_ROLES } from "../platform/staff.js";
+import { permissionsOf, roleLabel } from "../orgs/access.service.js";
 
 export interface Ctx { ip: string | null; userAgent: string | null }
 
@@ -19,7 +21,7 @@ const MAX_FAILURES_PER_IP = 100;
 
 @Injectable()
 export class IdentityService {
-  constructor(private db: Db, private audit: AuditService, @Inject(CONFIG) private config: Config, private throttle: Throttle) {}
+  constructor(private db: Db, private audit: AuditService, @Inject(CONFIG) private config: Config, private throttle: Throttle, private staff: PlatformAccess) {}
 
   async createSession(userId: string, state: "active" | "mfa_pending", ctx: Ctx, method: "password" | "passkey" | "sso" = "password") {
     const token = newToken("sms");
@@ -136,14 +138,18 @@ export class IdentityService {
 
   async me(user: AuthUser) {
     const orgs = await this.db.query(
-      `SELECT o.id, o.name, o.slug, m.role, NULL AS managed_by FROM memberships m JOIN organisations o ON o.id = m.org_id WHERE m.user_id = $1
+      `SELECT o.id, o.name, o.slug, m.role, NULL AS managed_by, cr.name::text AS custom_role_name, cr.permissions AS custom_permissions
+         FROM memberships m JOIN organisations o ON o.id = m.org_id LEFT JOIN org_roles cr ON cr.id = m.custom_role_id WHERE m.user_id = $1
        UNION ALL
        -- Clients of resellers this person runs, unless they're also a member of the client.
-       SELECT c.id, c.name, c.slug, 'admin', r.brand_name FROM memberships m JOIN resellers r ON r.org_id = m.org_id
+       SELECT c.id, c.name, c.slug, 'admin', r.brand_name, NULL, NULL FROM memberships m JOIN resellers r ON r.org_id = m.org_id
          JOIN organisations c ON c.reseller_org_id = m.org_id
-        WHERE m.user_id = $1 AND m.role IN ('owner', 'admin') AND NOT EXISTS (SELECT 1 FROM memberships x WHERE x.org_id = c.id AND x.user_id = $1)
+        WHERE m.user_id = $1 AND m.role IN ('owner', 'admin', 'reseller_admin') AND NOT EXISTS (SELECT 1 FROM memberships x WHERE x.org_id = c.id AND x.user_id = $1)
        ORDER BY 2`, [user.id]);
+    const organisations = orgs.rows.map(({ custom_role_name, custom_permissions, ...o }) => ({ ...o, roleLabel: roleLabel(o.role, custom_role_name), permissions: permissionsOf(o.role, custom_permissions) }));
+    const platform = await this.staff.roleOf(user);
     const flags = await this.db.one("SELECT u.totp_enabled, (SELECT count(*)::int FROM passkeys p WHERE p.user_id = u.id) AS passkeys FROM users u WHERE u.id = $1", [user.id]);
-    return { id: user.id, email: user.email, name: user.name, mfaEnabled: flags!.totp_enabled as boolean, passkeys: flags!.passkeys as number, signedInWith: user.authMethod ?? "password", organisations: orgs.rows, platformAdmin: this.config.platformAdmins?.includes(user.email.toLowerCase()) ?? false };
+    return { id: user.id, email: user.email, name: user.name, mfaEnabled: flags!.totp_enabled as boolean, passkeys: flags!.passkeys as number, signedInWith: user.authMethod ?? "password", organisations, platformAdmin: !!platform,
+      platformRole: platform?.role ?? null, platformPermissions: platform ? PLATFORM_ROLES[platform.role].permissions : [] };
   }
 }

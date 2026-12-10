@@ -3,7 +3,7 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { Db } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
-import { AccessService, CAN } from "../orgs/access.service.js";
+import { AccessService, CAN, type Permission } from "../orgs/access.service.js";
 import { seal } from "../crypto/secretbox.js";
 import type { AuthUser } from "../common/auth.js";
 import { checkAll, recordsFor, type DnsResolver, type DomainDnsSpec } from "./dns-checker.js";
@@ -33,8 +33,9 @@ export class DomainsService {
     };
   }
 
-  private async load(user: AuthUser, orgId: string, domainId: string, roles = CAN.view) {
-    await this.access.require(user, orgId, roles);
+  private async load(user: AuthUser, orgId: string, domainId: string, roles: Permission = CAN.view) {
+    if (roles === CAN.view) await this.access.require(user, orgId, roles);
+    else await this.access.requireOn(user, orgId, roles, { type: "domain", id: domainId });
     const d = await this.db.one(`SELECT ${COLS} FROM domains WHERE id = $1 AND org_id = $2`, [domainId, orgId]);
     if (!d) throw new NotFoundException({ error: "not_found", message: "Domain not found in this organisation." });
     return d;
@@ -79,7 +80,7 @@ export class DomainsService {
   }
 
   async remove(user: AuthUser, orgId: string, domainId: string, ip: string | null) {
-    const d = await this.load(user, orgId, domainId, CAN.manageSettings);
+    const d = await this.load(user, orgId, domainId, CAN.deleteDomains);
     await this.db.query("DELETE FROM domains WHERE id = $1", [d.id]);
     await this.audit.record({ orgId, actorId: user.id, action: "domain.removed", target: d.name, ip });
     return { ok: true };

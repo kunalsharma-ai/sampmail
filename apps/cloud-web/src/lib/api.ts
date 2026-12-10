@@ -43,7 +43,14 @@ export async function api<T = any>(method: "GET" | "POST" | "PUT" | "PATCH" | "D
   return data as T;
 }
 
-export interface Me { id: string; email: string; name: string; mfaEnabled: boolean; organisations: { id: string; name: string; slug: string; role: string; managed_by?: string | null }[]; platformAdmin?: boolean; passkeys?: number; signedInWith?: "password" | "passkey" | "sso" }
+export interface Me { id: string; email: string; name: string; mfaEnabled: boolean; organisations: { id: string; name: string; slug: string; role: string; roleLabel?: string; permissions?: string[]; managed_by?: string | null }[]; platformAdmin?: boolean; platformRole?: string | null; platformPermissions?: string[]; passkeys?: number; signedInWith?: "password" | "passkey" | "sso" }
+
+/** Whether the person's role in this organisation includes a permission (see the API's access.service.ts). */
+export function can(org: { role: string; permissions?: string[] } | null | undefined, permission: string): boolean {
+  if (!org) return false;
+  if (org.permissions) return org.permissions.includes(permission);
+  return org.role === "owner" || org.role === "admin";
+}
 export type CheckStatus = "pass" | "warn" | "fail";
 export interface DnsCheck { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx"; status: CheckStatus; message: string; found: string[]; fix?: string }
 export interface DnsRecord { purpose: DnsCheck["id"]; type: "TXT" | "MX"; host: string; value: string; priority?: number }

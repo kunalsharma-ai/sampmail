@@ -7,7 +7,7 @@ import { Employees } from "./LiveAiEmployees";
 import { Studio } from "./LiveAiStudio";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 
 /** Live AI Centre: writing help on SampMail's own model server, the knowledge base, usage and the on/off switch. */
@@ -53,10 +53,10 @@ export function LiveAi() {
       {tab === "write" && <Writer onUsed={load} disabled={!st?.configured || !st?.enabled} />}
       {tab === "translate" && <Translate onUsed={load} disabled={!st?.configured || !st?.enabled} />}
       {tab === "docs" && <Documents onUsed={load} disabled={!st?.configured || !st?.enabled} vision={!!st?.models?.vision} />}
-      {tab === "employees" && <Employees canManage={["owner", "admin"].includes(org?.role ?? "")} models={models} />}
-      {tab === "studio" && <Studio canBuild={["owner", "admin", "developer", "member"].includes(org?.role ?? "")} disabled={!st?.configured || !st?.enabled} models={models} />}
-      {tab === "kb" && <Knowledge onChanged={load} meaning={st?.meaningSearch ?? null} canEdit={["owner", "admin", "developer", "member"].includes(org?.role ?? "")} />}
-      {tab === "usage" && st && <Usage st={st} canSet={["owner", "admin"].includes(org?.role ?? "")} onSaved={setSt} />}
+      {tab === "employees" && <Employees canManage={can(org, "ai.manage")} models={models} />}
+      {tab === "studio" && <Studio canBuild={can(org, "ai.use")} disabled={!st?.configured || !st?.enabled} models={models} />}
+      {tab === "kb" && <Knowledge onChanged={load} meaning={st?.meaningSearch ?? null} canEdit={can(org, "knowledge.manage")} />}
+      {tab === "usage" && st && <Usage st={st} canSet={can(org, "ai.manage")} onSaved={setSt} />}
     </div>
   );
 }

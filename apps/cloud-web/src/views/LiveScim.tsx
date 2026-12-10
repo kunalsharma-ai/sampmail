@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, RefreshCw, Trash2, Users } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, can } from "@/lib/api";
 
 type GroupRole = "admin" | "developer" | "billing" | "member";
 interface ScimState {
@@ -24,7 +24,7 @@ export function LiveScim() {
   const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
-  const canManage = org?.role === "owner" || org?.role === "admin";
+  const canManage = can(org, "security.manage");
 
   const load = useCallback(async () => {
     if (!orgId || !canManage) return;

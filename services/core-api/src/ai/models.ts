@@ -7,7 +7,7 @@ import { CONFIG, HOSTED_AI, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
 import { open, seal } from "../crypto/secretbox.js";
-import { requirePlatformAdmin } from "../platform/platform.js";
+import { PlatformAccess } from "../platform/staff.js";
 
 /**
  * The model registry: SampMail's own model servers, by kind. "chat" models write, "embedding" models turn text into
@@ -170,10 +170,10 @@ const ModelBody = z.object({
 
 @Injectable()
 export class AiRegistryService {
-  constructor(private db: Db, private models: AiModels, private audit: AuditService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private models: AiModels, private audit: AuditService, @Inject(CONFIG) private config: Config, private staff: PlatformAccess) {}
 
   async list(user: AuthUser) {
-    requirePlatformAdmin(this.config, user);
+    await this.staff.require(user, "platform.infrastructure");
     const rows = (await this.db.query(
       `SELECT m.id, m.name, m.kind, m.base_url, m.served_model AS model, m.api_key_enc IS NOT NULL AS has_key, m.enabled, m.is_default,
               m.context_tokens, m.notes, m.last_check_at, m.last_check_ok, m.last_check_detail, m.updated_at,
@@ -186,7 +186,7 @@ export class AiRegistryService {
   }
 
   async save(user: AuthUser, id: string | null, b: z.infer<typeof ModelBody>, ip: string | null) {
-    requirePlatformAdmin(this.config, user);
+    await this.staff.require(user, "platform.infrastructure");
     const out = await this.db.tx(async (c) => {
       if (b.isDefault && b.enabled) await c.query("UPDATE ai_models SET is_default = false WHERE kind = $1 AND is_default AND id IS DISTINCT FROM $2", [b.kind, id]);
       const row = id
@@ -210,7 +210,7 @@ export class AiRegistryService {
   }
 
   async remove(user: AuthUser, id: string, ip: string | null) {
-    requirePlatformAdmin(this.config, user);
+    await this.staff.require(user, "platform.infrastructure");
     const m = await this.db.one("DELETE FROM ai_models WHERE id = $1 RETURNING name, kind", [id]);
     if (!m) throw new NotFoundException({ error: "not_found", message: "Model not found." });
     this.models.forget();
@@ -219,7 +219,7 @@ export class AiRegistryService {
   }
 
   async check(user: AuthUser, id: string) {
-    requirePlatformAdmin(this.config, user);
+    await this.staff.require(user, "platform.infrastructure");
     const r = await this.db.one("SELECT id, name, kind, base_url, served_model, api_key_enc FROM ai_models WHERE id = $1", [id]);
     if (!r) throw new NotFoundException({ error: "not_found", message: "Model not found." });
     const ref: ModelRef = { id: r.id, name: r.name, kind: r.kind, baseUrl: r.base_url, model: r.served_model, apiKey: r.api_key_enc ? open(this.config.secretKey, r.api_key_enc, `ai-model:${r.id}`) : null, source: "registry" };
@@ -229,7 +229,7 @@ export class AiRegistryService {
   }
 
   async checkServer(user: AuthUser, kind: Kind) {
-    requirePlatformAdmin(this.config, user);
+    await this.staff.require(user, "platform.infrastructure");
     const m = this.models.serverModels().find((x) => x.kind === kind);
     if (!m) throw new BadRequestException({ error: "not_configured", message: "No model of that kind is set in the server settings." });
     return this.models.check(m);

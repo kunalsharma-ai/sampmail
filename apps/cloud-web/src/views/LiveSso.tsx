@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, ShieldCheck, Trash2 } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, can } from "@/lib/api";
 
 type Protocol = "oidc" | "saml";
 type SamlSource = "url" | "xml" | "manual";
@@ -43,7 +43,7 @@ export function LiveSso() {
   const [f, setF] = useState(blank);
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
-  const canManage = org?.role === "owner" || org?.role === "admin";
+  const canManage = can(org, "security.manage");
 
   const load = useCallback(async () => {
     if (!orgId || !canManage) return;

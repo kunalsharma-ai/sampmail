@@ -1,13 +1,12 @@
-import { BadRequestException, Body, Controller, Delete, Get, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Req } from "@nestjs/common";
 import type { Request } from "express";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
 import { AuditService } from "../audit/audit.service.js";
-import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
-import { requirePlatformAdmin } from "../platform/platform.js";
+import { PlatformAccess } from "../platform/staff.js";
 import { AiCallError, AiModels, type Kind, type ModelRef } from "./models.js";
 import { BASE, parseJson, PROMPTS, translatePrompt } from "./ai.js";
 
@@ -102,18 +101,18 @@ const RunBody = z.object({ suiteId: z.string().min(1).max(60), model: z.union([z
 
 @Injectable()
 export class EvalService {
-  constructor(private db: Db, private models: AiModels, private audit: AuditService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private models: AiModels, private audit: AuditService, private staff: PlatformAccess) {}
 
-  private check(user: AuthUser) { requirePlatformAdmin(this.config, user); }
+  private async check(user: AuthUser) { await this.staff.require(user, "platform.infrastructure"); }
 
   async suites(user: AuthUser) {
-    this.check(user);
+    await this.check(user);
     const own = (await this.db.query("SELECT id, name, kind, description, cases, updated_at FROM ai_eval_suites ORDER BY name")).rows;
     return [...BUILTIN_SUITES.map((s) => ({ ...s, builtin: true })), ...own.map((s) => ({ ...s, builtin: false }))];
   }
 
   async saveSuite(user: AuthUser, id: string | null, b: z.infer<typeof SuiteBody>, ip: string | null) {
-    this.check(user);
+    await this.check(user);
     const row = id
       ? await this.db.one("UPDATE ai_eval_suites SET name = $2, kind = $3, description = $4, cases = $5, updated_at = now() WHERE id = $1 RETURNING id", [id, b.name, b.kind, b.description, JSON.stringify(b.cases)])
       : await this.db.one("INSERT INTO ai_eval_suites (name, kind, description, cases, created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id", [b.name, b.kind, b.description, JSON.stringify(b.cases), user.id]);
@@ -123,7 +122,7 @@ export class EvalService {
   }
 
   async removeSuite(user: AuthUser, id: string) {
-    this.check(user);
+    await this.check(user);
     if (!(await this.db.one("DELETE FROM ai_eval_suites WHERE id = $1 RETURNING id", [id]))) throw new NotFoundException({ error: "not_found", message: "Test suite not found." });
     return { ok: true };
   }
@@ -136,7 +135,7 @@ export class EvalService {
   }
 
   async start(user: AuthUser, b: z.infer<typeof RunBody>, ip: string | null) {
-    this.check(user);
+    await this.check(user);
     const s = await this.suite(b.suiteId);
     if (!s) throw new NotFoundException({ error: "not_found", message: "Test suite not found." });
     let m: ModelRef | null;
@@ -156,7 +155,7 @@ export class EvalService {
   }
 
   async runs(user: AuthUser) {
-    this.check(user);
+    await this.check(user);
     return (await this.db.query(
       `SELECT r.id, r.model_id, r.model_label, r.model_kind, r.suite_name, r.status, r.total, r.passed, r.failed, r.error, r.created_at, r.finished_at,
               (SELECT round(avg(ms))::int FROM ai_eval_results x WHERE x.run_id = r.id AND x.error IS NULL) AS avg_ms
@@ -164,7 +163,7 @@ export class EvalService {
   }
 
   async run(user: AuthUser, id: string) {
-    this.check(user);
+    await this.check(user);
     const r = await this.db.one(
       `SELECT id, model_id, model_label, model_kind, suite_name, status, total, passed, failed, error, created_at, finished_at,
               (SELECT round(avg(ms))::int FROM ai_eval_results x WHERE x.run_id = r.id AND x.error IS NULL) AS avg_ms FROM ai_eval_runs r WHERE id = $1`, [id]);
@@ -174,7 +173,7 @@ export class EvalService {
   }
 
   async cancel(user: AuthUser, id: string) {
-    this.check(user);
+    await this.check(user);
     await this.db.query("UPDATE ai_eval_runs SET status = 'cancelled', finished_at = now() WHERE id = $1 AND status IN ('queued', 'running')", [id]);
     return this.run(user, id);
   }

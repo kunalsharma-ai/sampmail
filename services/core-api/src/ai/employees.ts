@@ -60,7 +60,7 @@ export class EmployeesService {
   }
 
   async save(user: AuthUser, orgId: string, id: string | null, b: z.infer<typeof EmployeeBody>, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageAi);
     const ok = (await this.db.query("SELECT id FROM shared_inboxes WHERE org_id = $1 AND id = ANY($2)", [orgId, b.inboxIds])).rows.length;
     if (ok !== new Set(b.inboxIds).size) throw new BadRequestException({ error: "invalid_request", message: "Choose shared inboxes of this organisation.", fields: [{ field: "inboxIds", problem: "Unknown inbox." }] });
     if (b.modelId && !(await this.db.one("SELECT 1 FROM ai_models WHERE id = $1 AND kind = 'chat' AND enabled", [b.modelId]))) throw new BadRequestException({ error: "invalid_request", message: "That model isn't available.", fields: [{ field: "modelId", problem: "Choose a model from the list." }] });
@@ -80,7 +80,7 @@ export class EmployeesService {
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageAi);
     const e = await this.db.one("DELETE FROM ai_employees WHERE id = $1 AND org_id = $2 RETURNING name", [id, orgId]);
     if (!e) throw new NotFoundException({ error: "not_found", message: "AI employee not found." });
     await this.audit.record({ orgId, actorId: user.id, action: "ai.employee_deleted", target: e.name, ip });

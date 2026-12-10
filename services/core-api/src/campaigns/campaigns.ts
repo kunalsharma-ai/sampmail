@@ -162,7 +162,7 @@ export class CampaignsService {
   }
 
   async update(user: AuthUser, orgId: string, id: string, b: CampaignInput, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     const k = await this.get(orgId, id);
     if (k.status !== "draft") throw new ConflictException({ error: "not_draft", message: "Only drafts can be changed. Unschedule it first, or duplicate it." });
     await this.check(orgId, b);
@@ -173,7 +173,7 @@ export class CampaignsService {
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     const k = await this.get(orgId, id);
     if (k.status !== "draft") throw new ConflictException({ error: "not_draft", message: "Only drafts can be deleted. Sent campaigns stay for their report." });
     await this.db.query("DELETE FROM campaigns WHERE id = $1", [id]);
@@ -182,7 +182,7 @@ export class CampaignsService {
   }
 
   async duplicate(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     const k = await this.get(orgId, id);
     const n = await this.db.one(
       `INSERT INTO campaigns (org_id, name, module_id, list_id, subject, html, text_body, created_by, segment_id, track, variants, ab_test_percent, ab_metric, ab_wait_minutes)
@@ -195,7 +195,7 @@ export class CampaignsService {
 
   /** One real email to one address, through the sender's normal checks. The unsubscribe link in a test does nothing. */
   async test(user: AuthUser, orgId: string, id: string, to: string, version: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     const k = await this.get(orgId, id);
     const content = versionsOf(k)[VERSIONS.indexOf(version as typeof VERSIONS[number])];
     if (!content) throw new BadRequestException({ error: "invalid_request", message: `This campaign has no version ${version}.` });
@@ -207,7 +207,7 @@ export class CampaignsService {
   }
 
   async schedule(user: AuthUser, orgId: string, id: string, b: z.infer<typeof ScheduleBody>, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     if (!this.config.publicApiUrl) throw new ServiceUnavailableException({ error: "campaigns_unavailable", message: "Campaigns can't be sent until the server's public address (PUBLIC_API_URL) is set, because every email needs a working unsubscribe link." });
     const k = await this.get(orgId, id);
     if (k.status !== "draft") throw new ConflictException({ error: "not_draft", message: "This campaign has already been scheduled or sent." });
@@ -245,7 +245,7 @@ export class CampaignsService {
   }
 
   async unschedule(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     const k = await this.get(orgId, id);
     const r = await this.db.one("UPDATE campaigns SET status = 'draft', scheduled_at = NULL, local_send_at = NULL, fallback_timezone = NULL, segment_rules = NULL, ab_test_size = NULL, updated_at = now() WHERE id = $1 AND status = 'scheduled' RETURNING id", [id]);
     if (!r) throw new ConflictException({ error: "not_scheduled", message: k.status === "sending" ? "It has started sending. Cancel it instead." : "It isn't scheduled." });
@@ -269,7 +269,7 @@ export class CampaignsService {
 
   /** Stops a campaign: nothing more is queued, and emails still waiting are not sent. Emails already handed to the relay can't be recalled. */
   async cancel(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id });
     const k = await this.get(orgId, id);
     const stopped = await this.db.tx(async (c) => {
       // A campaign that has queued everyone can still be cancelled while some of its emails are waiting.

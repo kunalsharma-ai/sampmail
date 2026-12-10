@@ -144,7 +144,7 @@ export class StudioService {
   }
 
   async save(user: AuthUser, orgId: string, id: string | null, b: AppBodyT, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.useAi);
     if (b.modelId && !(await this.db.one("SELECT 1 FROM ai_models WHERE id = $1 AND kind IN ('chat', 'vision') AND enabled", [b.modelId]))) throw bad("That model isn't available.", "modelId");
     // The address other systems call stays put when an app is renamed, unless it's changed on purpose.
     const slug = b.slug || (id ? null : slugify(b.name));
@@ -170,7 +170,7 @@ export class StudioService {
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.useAi);
     const a = await this.db.one("DELETE FROM ai_apps WHERE id = $1 AND org_id = $2 RETURNING name", [id, orgId]);
     if (!a) throw new NotFoundException({ error: "not_found", message: "App not found." });
     await this.audit.record({ orgId, actorId: user.id, action: "ai.app_deleted", target: a.name, ip });
@@ -178,7 +178,7 @@ export class StudioService {
   }
 
   async publish(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.useAi);
     const a = await this.db.one("SELECT * FROM ai_apps WHERE id = $1 AND org_id = $2", [id, orgId]) as AppRow | undefined;
     if (!a) throw new NotFoundException({ error: "not_found", message: "App not found." });
     await this.db.query("UPDATE ai_apps SET published = $2, version = version + 1, published_at = now() WHERE id = $1", [id, JSON.stringify(snapshotOf(a))]);
@@ -187,7 +187,7 @@ export class StudioService {
   }
 
   async unpublish(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.useAi);
     const a = await this.db.one("UPDATE ai_apps SET published = NULL, published_at = NULL WHERE id = $1 AND org_id = $2 RETURNING name", [id, orgId]);
     if (!a) throw new NotFoundException({ error: "not_found", message: "App not found." });
     await this.audit.record({ orgId, actorId: user.id, action: "ai.app_unpublished", target: a.name, ip });
@@ -196,7 +196,7 @@ export class StudioService {
 
   /** Try the app as it is now in the studio (unpublished changes included). */
   async test(user: AuthUser, orgId: string, id: string, inputs: RunInputs) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.useAi);
     const a = await this.db.one("SELECT * FROM ai_apps WHERE id = $1 AND org_id = $2", [id, orgId]) as AppRow | undefined;
     if (!a) throw new NotFoundException({ error: "not_found", message: "App not found." });
     return this.execute(a, snapshotOf(a), a.version, "studio", inputs, user.id);

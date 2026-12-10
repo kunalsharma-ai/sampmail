@@ -84,7 +84,7 @@ export class SampledgeService {
 
   async connect(user: AuthUser, orgId: string, productId: string, b: ConnectInput, ip: string | null) {
     const p = this.product(productId);
-    await this.access.require(user, orgId, CAN.manageDomains);
+    await this.access.require(user, orgId, CAN.manageModules);
     const taken = await this.db.one("SELECT id, slug FROM mail_modules WHERE org_id = $1 AND product = $2", [orgId, p.id]);
     if (taken) throw new ConflictException({ error: "already_connected", message: `${p.name} is already connected as module “${taken.slug}”.`, moduleId: taken.id });
     // Check the webhook before creating anything, so a bad URL doesn't leave a half-connected product.
@@ -92,7 +92,7 @@ export class SampledgeService {
 
     let mod;
     if (b.existingModuleId) {
-      mod = await this.mods.module(user, orgId, b.existingModuleId, CAN.manageDomains);
+      mod = await this.mods.module(user, orgId, b.existingModuleId, CAN.manageModules);
       const cur = await this.db.one("SELECT product FROM mail_modules WHERE id = $1", [mod.id]);
       if (cur.product) throw new ConflictException({ error: "module_in_use", message: `Module “${mod.slug}” already belongs to another product.` });
     } else {
@@ -120,7 +120,7 @@ export class SampledgeService {
   /** Adds missing starter templates, and puts the catalogue version back for the slugs in `restore`. */
   async sync(user: AuthUser, orgId: string, productId: string, restore: string[], ip: string | null) {
     const p = this.product(productId);
-    await this.access.require(user, orgId, CAN.manageDomains);
+    await this.access.require(user, orgId, CAN.manageModules);
     const m = await this.db.one("SELECT id FROM mail_modules WHERE org_id = $1 AND product = $2", [orgId, p.id]);
     if (!m) throw new NotFoundException({ error: "not_connected", message: `Connect ${p.name} first.` });
     const unknown = restore.filter((s) => !p.templates.some((t) => t.slug === s));

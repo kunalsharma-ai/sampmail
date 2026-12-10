@@ -3,7 +3,7 @@ import type { Request } from "express";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
 import { AuditService } from "../audit/audit.service.js";
-import { AccessService, CAN } from "../orgs/access.service.js";
+import { AccessService, CAN, type Permission } from "../orgs/access.service.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
 import { AutomationEnroller } from "../automation/automation.js";
@@ -73,7 +73,7 @@ export function contactsFromCsv(csv: string) {
 export class ListsService {
   constructor(private db: Db, private access: AccessService, private audit: AuditService, private enroller: AutomationEnroller) {}
 
-  async list(user: AuthUser, orgId: string, id: string, roles = CAN.view) {
+  async list(user: AuthUser, orgId: string, id: string, roles: Permission = CAN.view) {
     await this.access.require(user, orgId, roles);
     const l = await this.db.one("SELECT id, name, created_at FROM contact_lists WHERE id = $1 AND org_id = $2", [id, orgId]);
     if (!l) throw new NotFoundException({ error: "not_found", message: "List not found." });

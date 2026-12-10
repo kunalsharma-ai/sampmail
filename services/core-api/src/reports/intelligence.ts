@@ -178,7 +178,7 @@ export class IntelligenceService {
   }
 
   async setWarmup(user: AuthUser, orgId: string, moduleId: string, enabled: boolean, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageDomains);
+    await this.access.requireOn(user, orgId, CAN.manageModules, { type: "module", id: moduleId });
     const m = await this.db.one("UPDATE mail_modules SET warmup = $3 WHERE id = $1 AND org_id = $2 RETURNING name", [moduleId, orgId, enabled]);
     if (!m) throw new NotFoundException({ error: "not_found", message: "Sender not found." });
     await this.audit.record({ orgId, actorId: user.id, action: enabled ? "module.warmup_on" : "module.warmup_off", target: m.name, ip });
@@ -187,7 +187,7 @@ export class IntelligenceService {
 
   /** Lets a held campaign carry on (after the list has been cleaned, for example). */
   async resume(user: AuthUser, orgId: string, campaignId: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageCampaigns, { type: "campaign", id: campaignId });
     const k = await this.db.tx(async (c) => {
       const r = (await c.query("UPDATE campaigns SET held_at = NULL, held_reason = NULL WHERE id = $1 AND org_id = $2 AND held_at IS NOT NULL RETURNING name", [campaignId, orgId])).rows[0];
       if (!r) throw new ConflictException({ error: "not_held", message: "This campaign isn't on hold." });
@@ -200,7 +200,7 @@ export class IntelligenceService {
   }
 
   async clearThrottle(user: AuthUser, orgId: string, moduleId: string, domain: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageDomains);
+    await this.access.requireOn(user, orgId, CAN.manageModules, { type: "module", id: moduleId });
     const r = await this.db.one("DELETE FROM delivery_throttles WHERE module_id = $1 AND org_id = $2 AND domain = $3 RETURNING domain", [moduleId, orgId, domain]);
     if (!r) throw new NotFoundException({ error: "not_found", message: "That domain isn't slowed down." });
     await this.db.query("INSERT INTO delivery_actions (org_id, module_id, kind, detail) VALUES ($1,$2,'throttle_cleared',$3)", [orgId, moduleId, `${domain}: slow-down ended early by ${user.email}.`]);

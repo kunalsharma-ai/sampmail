@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
@@ -34,7 +34,7 @@ export class ResellerService {
   /** The reseller's own record, wholesale prices and its clients with what they cost and what they're charged. */
   async overview(user: AuthUser, orgId: string) {
     this.requireCloud();
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageReseller);
     const org = await this.db.one("SELECT reseller_org_id FROM organisations WHERE id = $1", [orgId]);
     const reseller = await this.row(orgId);
     const own = await this.plans.subscription(this.db.pool, orgId);
@@ -63,7 +63,7 @@ export class ResellerService {
 
   async apply(user: AuthUser, orgId: string, b: Brand, ip: string | null) {
     this.requireCloud();
-    await this.access.require(user, orgId, ["owner"]);
+    if (await this.access.require(user, orgId, CAN.manageReseller) !== "owner") throw new ForbiddenException({ error: "forbidden", message: "Only an owner can apply to become a reseller." });
     const org = await this.db.one("SELECT reseller_org_id FROM organisations WHERE id = $1", [orgId]);
     if (org?.reseller_org_id) throw new ConflictException({ error: "is_client", message: "This organisation is a reseller's client, so it can't become a reseller itself." });
     try {
@@ -78,7 +78,7 @@ export class ResellerService {
 
   async setBrand(user: AuthUser, orgId: string, b: Brand, ip: string | null) {
     this.requireCloud();
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageReseller);
     try {
       const r = await this.db.one("UPDATE resellers SET brand_name = $2, brand_colour = $3, support_email = $4, portal_host = $5, updated_at = now() WHERE org_id = $1 RETURNING org_id",
         [orgId, b.brandName, b.brandColour, b.supportEmail, b.portalHost || null]);
@@ -101,7 +101,7 @@ export class ResellerService {
 
   async createClient(user: AuthUser, orgId: string, b: z.infer<typeof ClientBody>, ip: string | null) {
     this.requireCloud();
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageReseller);
     const out = await this.db.tx(async (c) => {
       const { r, s } = await this.requireActive(c, orgId);
       const p = await this.plan(c, b.planId, undefined, s.currency);
@@ -127,7 +127,7 @@ export class ResellerService {
 
   async updateClient(user: AuthUser, orgId: string, clientId: string, b: z.infer<typeof ClientChange>, ip: string | null) {
     this.requireCloud();
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageReseller);
     const change = await this.db.tx(async (c) => {
       const { s } = await this.requireActive(c, orgId);
       const cs = (await c.query(
@@ -198,7 +198,7 @@ export class ResellerService {
   }
 
   async platformList(user: AuthUser) {
-    this.billing.requirePlatform(user);
+    await this.billing.requirePlatform(user);
     return (await this.db.query(
       `SELECT r.org_id, o.name AS org_name, r.status, r.brand_name, r.support_email, r.portal_host, r.applied_at, r.decided_at,
               (SELECT count(*)::int FROM organisations c WHERE c.reseller_org_id = r.org_id) AS clients, r.min_seats,
@@ -207,7 +207,7 @@ export class ResellerService {
   }
 
   async platformDecide(user: AuthUser, orgId: string, status: "active" | "suspended", ip: string | null) {
-    this.billing.requirePlatform(user);
+    await this.billing.requirePlatform(user);
     const r = await this.db.one("UPDATE resellers SET status = $2, decided_at = now(), decided_by = $3, updated_at = now() WHERE org_id = $1 RETURNING brand_name", [orgId, status, user.id]);
     if (!r) throw new NotFoundException({ error: "not_found", message: "No such reseller." });
     await this.audit.record({ orgId, actorId: user.id, action: status === "active" ? "reseller.approved" : "reseller.suspended", target: r.brand_name, ip });

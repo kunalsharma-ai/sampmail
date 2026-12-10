@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, CircleAlert, CircleCheck, Flame, Gauge, Info, PauseCircle, ShieldCheck, TriangleAlert } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, can } from "@/lib/api";
 
 /** Delivery intelligence: forecasts before sending, the self-healing guard's actions, and warm-up insights. */
 
@@ -89,7 +89,7 @@ function WarmupChart({ s }: { s: Sender }) {
 export function SenderHealth() {
   const { orgId, org } = useSession();
   const { notify } = useStore();
-  const canManage = ["owner", "admin", "developer"].includes(org?.role ?? "");
+  const canManage = can(org, "modules.manage");
   const [h, setH] = useState<Health | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => { try { setH(await api<Health>("GET", `/orgs/${orgId}/reports/health`)); setErr(null); } catch (e) { setErr(errText(e)); } }, [orgId]);

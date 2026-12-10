@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, KeyRound, Pause, Play, Plus, Search, Trash2, X } from "lucide-react";
-import { api, ApiError, serverMeta, type Domain, type ServerMeta } from "@/lib/api";
+import { api, ApiError, serverMeta, type Domain, type ServerMeta, can } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { InfoButton } from "@/components/InfoButton";
@@ -29,7 +29,7 @@ function Secret({ title, value, notice, onClose }: { title: string; value: strin
 export function LiveAccounts() {
   const { orgId, org } = useSession();
   const { notify } = useStore();
-  const canManage = org?.role === "owner" || org?.role === "admin";
+  const canManage = can(org, "mailboxes.manage");
   const [boxes, setBoxes] = useState<Mailbox[] | null>(null);
   const [aliases, setAliases] = useState<Alias[]>([]);
   const [domains, setDomains] = useState<Domain[]>([]);

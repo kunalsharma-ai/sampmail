@@ -6,8 +6,7 @@ import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import {
   api, ApiError, API_URL, serverMeta, type ServerMeta,
-  type ApiKey, type MailModule, type MailTemplate, type MessageDetail, type MessageRow, type MessageStatus, type Suppression, type WebhookDelivery,
-} from "@/lib/api";
+  type ApiKey, type MailModule, type MailTemplate, type MessageDetail, type MessageRow, type MessageStatus, type Suppression, type WebhookDelivery, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 import { LiveSampledge } from "./LiveSampledge";
 
@@ -59,7 +58,7 @@ function OnceSecret({ label, value, notice, onClose }: { label: string; value: s
 
 export function LiveModules() {
   const { orgId, org } = useSession();
-  const canManage = ["owner", "admin", "developer"].includes(org?.role ?? "");
+  const canManage = can(org, "modules.manage");
   const [mods, setMods] = useState<MailModule[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
@@ -509,7 +508,7 @@ function Suppressions({ canManage }: { canManage: boolean }) {
   const [email, setEmail] = useState("");
   const [filter, setFilter] = useState("");
   const [err, setErr] = useState<ApiError | null>(null);
-  const canRemove = ["owner", "admin"].includes(org?.role ?? "");
+  const canRemove = can(org, "suppressions.remove");
   const load = useCallback(async () => { try { setRows(await api<Suppression[]>("GET", `/orgs/${orgId}/suppressions`)); } catch (e) { notify(errText(e)); } }, [orgId, notify]);
   useEffect(() => { void load(); }, [load]);
   const add = async (e: FormEvent) => {

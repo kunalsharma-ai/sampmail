@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { ArrowLeft, Check, CircleAlert, FileText, HardDrive, Minus, Plus, Printer, RefreshCw, Send, Server, Sparkles } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
-import { api, ApiError, serverMeta } from "@/lib/api";
+import { api, ApiError, serverMeta, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 import { approx, inr, money, type Currency, type Local, type Pricing } from "@/lib/money";
 import { LiveReseller } from "./LiveReseller";
@@ -56,7 +56,7 @@ export function LiveBilling() {
   const [o, setO] = useState<Overview | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [err, setErr] = useState<string | null>(null);
-  const canBill = ["owner", "admin", "billing"].includes(org?.role ?? "");
+  const canBill = can(org, "billing.manage");
   const load = useCallback(async () => {
     try { const [x, p] = await Promise.all([api<Overview>("GET", `/orgs/${orgId}/billing`), api<Plan[]>("GET", "/plans")]); setO(x); setPlans(p); setErr(null); } catch (e) { setErr(errText(e)); }
   }, [orgId]);
@@ -65,7 +65,7 @@ export function LiveBilling() {
 
   const tabs: [typeof tab, string][] = [["plan", "Plan and usage"]];
   if (!o?.managedBy) tabs.push(["invoices", "Invoices"], ["details", "Billing details"]);
-  if (o && !o.managedBy && ["owner", "admin"].includes(org?.role ?? "")) tabs.push(["reseller", "Reseller"]);
+  if (o && !o.managedBy && can(org, "reseller.manage")) tabs.push(["reseller", "Reseller"]);
 
   if (enabled === false) return <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2"><h1 className="text-[26px] font-extrabold">Billing</h1><p className="muted m-0">This is SampMail Core, run by Frequent Research for its own products, so there are no plans or invoices here.</p></div>;
   if (!canBill) return <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2"><h1 className="text-[26px] font-extrabold">Billing</h1><p className="muted m-0">Only owners, admins and billing members can see the plan and invoices.</p></div>;

@@ -225,7 +225,7 @@ export class PaymentsService {
   // Platform team ---------------------------------------------------------------------------------------------------
 
   async pending(user: AuthUser, status: string) {
-    this.billing.requirePlatform(user);
+    await this.billing.requirePlatform(user);
     return (await this.db.query(
       `SELECT p.id, p.method, p.status, p.currency, p.amount_paise::int, p.reference, p.note, p.reject_reason, p.created_at, p.decided_at,
               i.id AS invoice_id, i.number, i.status AS invoice_status, i.total_paise::int, o.name AS org_name, u.email AS claimed_by
@@ -234,7 +234,7 @@ export class PaymentsService {
   }
 
   async decide(user: AuthUser, id: string, b: z.infer<typeof DecideBody>, ip: string | null) {
-    this.billing.requirePlatform(user);
+    await this.billing.requirePlatform(user);
     const r = await this.db.tx(async (c: pg.PoolClient) => {
       const p = (await c.query("SELECT id, invoice_id, org_id, method, status, reference FROM payments WHERE id = $1 FOR UPDATE", [id])).rows[0];
       if (!p || p.method === "online") throw new NotFoundException({ error: "not_found", message: "Payment not found." });

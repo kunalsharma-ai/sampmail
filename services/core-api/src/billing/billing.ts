@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, Param, ParseUUIDPipe, Post, Put, Req, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, Param, ParseUUIDPipe, Post, Put, Req, ServiceUnavailableException } from "@nestjs/common";
 import type { Request } from "express";
 import type pg from "pg";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import { Zod } from "../common/zod.js";
 import { financialYear, gst, money, prorate, SAC_CODE, validGstin } from "./money.js";
 import { cycleMonths, PlanService, rateSql, TRIAL_SENDS, type Cycle } from "./plans.js";
 import { paymentMethods } from "./payment-methods.js";
+import { PlatformAccess } from "../platform/staff.js";
 
 /**
  * SampMail Cloud billing: choosing a plan and seats, GST invoices, and what happens when they aren't paid.
@@ -31,7 +32,7 @@ export async function settleInvoice(c: pg.PoolClient, i: { id: string; org_id: s
 
 @Injectable()
 export class BillingService {
-  constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService, private staff: PlatformAccess, @Inject(CONFIG) private config: Config) {}
 
   private requireCloud() {
     if (!this.plans.enabled) throw new NotFoundException({ error: "not_found", message: "Billing is part of SampMail Cloud only." });
@@ -276,7 +277,7 @@ export class BillingService {
 
   /** Platform team: a bank transfer arrived. Brings an overdue organisation back to active once nothing else is overdue. */
   async markPaid(user: AuthUser, id: string, reference: string, ip: string | null) {
-    this.requirePlatform(user);
+    await this.requirePlatform(user);
     const r = await this.db.tx(async (c) => {
       const i = (await c.query("SELECT id, org_id, number, status FROM invoices WHERE id = $1 FOR UPDATE", [id])).rows[0];
       if (!i) throw new NotFoundException({ error: "not_found", message: "Invoice not found." });
@@ -289,7 +290,7 @@ export class BillingService {
   }
 
   async voidInvoice(user: AuthUser, id: string, reason: string, ip: string | null) {
-    this.requirePlatform(user);
+    await this.requirePlatform(user);
     const i = (await this.db.query("UPDATE invoices SET status = 'void', void_reason = $2 WHERE id = $1 AND status = 'open' RETURNING org_id, number", [id, reason])).rows[0];
     if (!i) throw new ConflictException({ error: "not_open", message: "Only open invoices can be voided." });
     await this.audit.record({ orgId: i.org_id, actorId: user.id, action: "billing.invoice_void", target: i.number, detail: { reason }, ip });
@@ -297,16 +298,16 @@ export class BillingService {
   }
 
   async openInvoices(user: AuthUser) {
-    this.requirePlatform(user);
+    await this.requirePlatform(user);
     return (await this.db.query(
       `SELECT i.id, i.number, i.currency, i.total_paise::int, i.issued_at, i.due_at, o.name AS org_name, i.buyer->>'legalName' AS buyer
          FROM invoices i JOIN organisations o ON o.id = i.org_id WHERE i.status = 'open' ORDER BY i.due_at`)).rows;
   }
 
-  requirePlatform(user: AuthUser) {
+  /** Platform team with the billing permission (super admins and finance admins), with MFA. */
+  async requirePlatform(user: AuthUser) {
     this.requireCloud();
-    if (!this.config.platformAdmins?.includes(user.email.toLowerCase())) throw new ForbiddenException({ error: "forbidden", message: "Only SampMail's platform team can do this." });
-    if (!user.totpEnabled) throw new ForbiddenException({ error: "mfa_required", message: "Turn on two-step sign-in (MFA) for your account first; platform actions need it." });
+    await this.staff.require(user, "platform.billing");
   }
 
   /** Period ends, trials ending, overdue invoices. Run by the worker; safe to run on several servers. */
