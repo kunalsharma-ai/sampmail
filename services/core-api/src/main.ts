@@ -20,6 +20,7 @@ import { SlaWorker } from "./devtools/sla.js";
 import { CloudWorker } from "./infra/clouds.js";
 import { AutoscaleWorker } from "./infra/autoscale.js";
 import { HealingWorker } from "./infra/healing.js";
+import { ThreatWorker } from "./security/threats.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
@@ -44,6 +45,7 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(CloudWorker).start();
   app.get(AutoscaleWorker).start();
   app.get(HealingWorker).start();
+  app.get(ThreatWorker).start();
 }
 if (config.smtpSubmission) await app.get(SmtpSubmission).start();
 console.log(`SampMail ${config.product} API listening on :${config.port}`);

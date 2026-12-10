@@ -44,9 +44,9 @@ for (const who of [ADDRESS, RAVI]) await imap(who, async (c) => {
 });
 
 // These tools need MFA on the account.
-await p.goto(base + "#security"); await p.waitForSelector("text=Turn on two-step sign-in first");
+await p.goto(base + "#security"); await p.click("role=tab[name='Retention and eDiscovery']"); await p.waitForSelector("text=Turn on two-step sign-in first");
 await db.query("UPDATE users SET totp_enabled = true WHERE email = $1", [`kunal+${RUN}@fr.example`]);
-await p.reload(); await p.waitForSelector("role=tablist[name='Compliance sections']");
+await p.reload(); await p.click("role=tab[name='Retention and eDiscovery']"); await p.waitForSelector("role=tablist[name='Compliance sections']");
 
 // Retention.
 await p.click("role=button[name='Deleted items (Trash)']"); await p.click("role=button[name='All mail']");

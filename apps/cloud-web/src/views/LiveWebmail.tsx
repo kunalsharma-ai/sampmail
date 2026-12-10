@@ -9,6 +9,7 @@ import { BookmarksView, PeopleView, PromisesView, TaskFromMail } from "@/views/M
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
+import { HeldList, ThreatBanner, type Threat } from "@/views/MailSecurity";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
@@ -19,7 +20,7 @@ import { saveFile } from "@/lib/native";
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
 interface Row { uid: number; subject: string; date: string | null; from: Addr[]; to: Addr[]; seen: boolean; flagged: boolean; answered: boolean; size: number; attachments: boolean }
-interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[]; smime?: Smime | null; pgp?: Pgp | null }
+interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[]; smime?: Smime | null; pgp?: Pgp | null; threat?: Threat | null }
 interface Smime { signed: boolean; encrypted: boolean; valid?: boolean; trusted?: boolean; signer?: string | null; problem?: string }
 interface Pgp { signed: boolean; encrypted: boolean; valid?: boolean; signer?: string | null; fingerprint?: string | null; problem?: string }
 interface Sec { has: boolean; sign: boolean; encrypt: boolean; missing: string[] }
@@ -45,7 +46,7 @@ const when = (d: string | null, long = false) => {
 const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const ICON: Record<string, typeof Inbox> = { "\\Inbox": Inbox, "\\Sent": Send, "\\Trash": Trash2, "\\Drafts": FileText, "\\Archive": Archive };
 /** Not IMAP folders: the list of scheduled messages, and the Snoozed folder shown with when each message returns. */
-const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed";
+const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed", HELD = "\u0000held";
 const ORDER = ["\\Inbox", "\\Drafts", "\\Sent", "\\Archive", "\\Junk", "\\Trash"];
 
 export function LiveWebmail() {
@@ -136,7 +137,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const loadFolders = useCallback(async () => { const f = await guard(wm<Folder[]>("GET", "/folders")); if (f) setFolders(f); }, [guard]);
   const loadList = useCallback(async () => {
     setErr(null);
-    if (folder === SCHEDULED || folder === SNOOZED) return;
+    if (folder === SCHEDULED || folder === SNOOZED || folder === HELD) return;
     const r = await guard(wm("GET", `/messages?folder=${encodeURIComponent(folder)}&page=${page}${query ? `&q=${encodeURIComponent(query)}` : ""}`));
     if (r) setList(r);
   }, [guard, folder, page, query]);
@@ -235,6 +236,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             </button>); })}
           {meta?.webmailSchedule && <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === SCHEDULED ? "var(--surface)" : undefined }} aria-current={folder === SCHEDULED} onClick={() => { setFolder(SCHEDULED); setOpen(null); }}>
             <Clock size={16} aria-hidden="true" /><span className="flex-1">{t("Scheduled")}</span></button>}
+          <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === HELD ? "var(--surface)" : undefined }} aria-current={folder === HELD} onClick={() => { setFolder(HELD); setOpen(null); }}>
+            <ShieldAlert size={16} aria-hidden="true" /><span className="flex-1">{t("Held for safety")}</span></button>
         </nav>
 
         <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label={t("Messages")}>
@@ -243,6 +246,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             const m = uid ? await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(draftsPath)}`)) : undefined;
             if (m) editDraft(m);
           }} onError={(e) => setErr(e.message)} />
+          : folder === HELD ? <HeldList onError={(e) => setErr(e.message)} />
           : folder === SNOOZED ? <SnoozedList onReturned={() => { notify(t("Returned to the inbox.")); void loadFolders(); }} onError={(e) => setErr(e.message)} /> : <>
           <form role="search" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
             <label htmlFor="wm-q" className="sr-only">{t("Search this folder")}</label>
@@ -329,6 +333,7 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
           {m.smime && <SmimeBadge s={m.smime} />}
           {m.pgp && <PgpBadge s={m.pgp} />}
         </div></div>
+      {m.threat && <ThreatBanner t={m.threat} />}
       {m.attachments.length > 0 && (
         <div className="flex gap-2 flex-wrap">{m.attachments.map((a) => (
           <button key={a.index} className="chip cursor-pointer" onClick={() => onDownload(a)} aria-label={`Download ${a.filename}`}><Paperclip size={12} /> {a.filename} · {size(a.size)}</button>))}</div>)}

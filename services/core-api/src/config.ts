@@ -26,6 +26,8 @@ export interface Config {
   relayInboundToken: string | null;
   /** Allow webhooks to private/loopback addresses. Only for tests and closed networks. */
   allowPrivateWebhooks: boolean;
+  /** Let organisations point customer-held keys at a key service (Vault/OpenBao) on a private address or plain http. Tests and closed networks only. */
+  allowPrivateKeyService?: boolean;
   /** SMTP relay (the hosting team's Postfix) that takes outgoing mail. Unset: mail stays queued. */
   relay: { host: string; port: number; user?: string; pass?: string; tls: "require" | "opportunistic" | "none" } | null;
   /** Module that sends SampMail's own emails (password resets, invitations), as "<org-slug>/<module-slug>". Unset: no such emails. */
@@ -131,6 +133,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bounceDomain: env.BOUNCE_DOMAIN || null,
     relayInboundToken: env.RELAY_INBOUND_TOKEN ? (env.RELAY_INBOUND_TOKEN.length >= 24 ? env.RELAY_INBOUND_TOKEN : (() => { throw new Error("RELAY_INBOUND_TOKEN must be at least 24 characters."); })()) : null,
     allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
+    allowPrivateKeyService: env.KEY_SERVICE_ALLOW_PRIVATE === "true",
     serverRelayTls: ((v) => (v === "require" || v === "opportunistic" || v === "none" ? v : (() => { throw new Error("SERVER_RELAY_TLS must be require, opportunistic or none."); })()))(env.SERVER_RELAY_TLS ?? "require"),
     ssoAllowHttp: env.SSO_ALLOW_HTTP_ISSUERS === "true",
     rspamd: env.RSPAMD_URL ? { url: env.RSPAMD_URL.replace(/\/+$/, ""), password: env.RSPAMD_PASSWORD || null } : null,

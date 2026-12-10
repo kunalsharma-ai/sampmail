@@ -3,6 +3,38 @@
     name: "{{ ['dovecot-imapd', 'dovecot-lmtpd', 'dovecot-pgsql'] + (['dovecot-pop3d'] if pop3_enabled else []) }}"
     state: present
 
+- name: Sieve with external programs, for threat protection
+  ansible.builtin.apt: { name: dovecot-sieve, state: present }
+  when: threat_protection
+
+- name: Threat protection folders
+  ansible.builtin.file: { path: "{{ item }}", state: directory, mode: "0755" }
+  loop: [/etc/dovecot/sieve, /usr/local/lib/sampmail/sieve-filter]
+  when: threat_protection
+
+- name: Threat protection API access (readable by the mail user only)
+  ansible.builtin.copy:
+    dest: /etc/sampmail/scan.env
+    owner: root
+    group: vmail
+    mode: "0640"
+    content: |
+      SAMPMAIL_API_URL={{ sampmail_api_url }}
+      SAMPMAIL_RELAY_TOKEN={{ sampmail_relay_token }}
+  when: threat_protection
+
+- name: Threat protection filter and script
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: sampmail-scan, dest: /usr/local/lib/sampmail/sieve-filter/sampmail-scan, mode: "0755" }
+    - { src: sampmail-scan.sieve, dest: /etc/dovecot/sieve/sampmail-scan.sieve, mode: "0644" }
+  register: scan_files
+  when: threat_protection
+  notify: Restart dovecot
+
 - name: Dovecot settings
   ansible.builtin.template:
     src: "{{ item.src }}"
@@ -20,6 +52,11 @@
     regexp: '^!include auth-system\.conf\.ext'
     line: '#!include auth-system.conf.ext'
   notify: Restart dovecot
+
+- name: Compile the threat protection script (needs the settings above for its extensions)
+  ansible.builtin.command: sievec /etc/dovecot/sieve/sampmail-scan.sieve
+  when: threat_protection
+  changed_when: scan_files.changed
 
 - name: Dovecot configuration is valid
   ansible.builtin.command: doveconf -n

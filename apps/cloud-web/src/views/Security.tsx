@@ -6,6 +6,7 @@ import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
 import { LIVE } from "@/lib/api";
 import { LiveCompliance } from "./LiveCompliance";
+import { LiveThreats } from "./LiveThreats";
 
 type Tab = "overview" | "signin" | "sessions" | "audit" | "retention" | "quarantine";
 
@@ -55,14 +56,25 @@ function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 }
 
 export function Security() {
-  if (LIVE) return (
+  if (LIVE) return <LiveSecurityPage />;
+  return <DemoSecurity />;
+}
+
+type LiveTab = "overview" | "quarantine" | "rules" | "lookalikes" | "keys" | "compliance";
+const LIVE_TABS: [LiveTab, string][] = [["overview", "Threats"], ["quarantine", "Quarantine"], ["rules", "Protection rules"], ["lookalikes", "Lookalike domains"], ["keys", "Encryption keys"], ["compliance", "Retention and eDiscovery"]];
+
+function LiveSecurityPage() {
+  const [tab, setTab] = useState<LiveTab>("overview");
+  return (
     <div className="max-w-[1240px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap"><h1 className="text-[32px] font-extrabold">Security</h1><InfoButton id="security" /></div>
-      <p className="muted mt-1 max-w-[780px]">How long mail is kept, legal holds, and searching everyone&rsquo;s mail for legal and compliance requests. Two-step sign-in, sessions, single sign-on and provisioning are in Settings.</p>
-      <LiveCompliance />
+      <p className="muted mt-1 max-w-[780px]">Lookalike and impersonation protection, attachment checks and held mail, who holds your encryption key, and retention, legal holds and eDiscovery. Two-step sign-in, sessions, single sign-on and provisioning are in Settings.</p>
+      <div className="tabs mt-5 scroll-x" role="tablist" aria-label="Security sections">
+        {LIVE_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+      </div>
+      {tab === "compliance" ? <LiveCompliance /> : <LiveThreats tab={tab} />}
     </div>
   );
-  return <DemoSecurity />;
 }
 
 function DemoSecurity() {

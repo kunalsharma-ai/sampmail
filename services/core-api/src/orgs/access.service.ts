@@ -30,6 +30,7 @@ export const PERMISSIONS = {
   "servers.manage": "The organisation's own mail servers and IP pools",
   "compliance.manage": "Retention rules, legal holds and eDiscovery search across everyone's mail",
   "data.export": "Download a full copy of the organisation's data (portability and backup)",
+        "threats.manage": "Threat protection: lookalike and impersonation rules, attachment checks, the quarantine and releasing held mail",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
@@ -53,6 +54,8 @@ export const BUILT_IN_ROLES: Record<Exclude<Role, "custom">, { label: string; de
   ai_admin: { label: "AI Administrator", description: "AI settings, knowledge base and usage", permissions: ["org.view", "ai.manage", "ai.use", "knowledge.manage"] },
   security_admin: { label: "Security Administrator", description: "Single sign-on, provisioning, MFA rule and the audit log", permissions: ["org.view", "security.manage", "audit.read"] },
   compliance_officer: { label: "Compliance Officer", description: "Audit log, retention, legal holds, eDiscovery and data exports", permissions: ["org.view", "audit.read", "compliance.manage", "data.export"] },
+        MFA rule, audit log, threat protection and the quarantine", "threats.manage"] },
+        legal holds and eDiscovery", "compliance.manage"] },
   support_executive: { label: "Support Executive", description: "Answers shared inboxes", permissions: ["org.view", "inbox.work", "ai.use"] },
   infrastructure_admin: { label: "Infrastructure Admin", description: "Own mail servers, IP pools and domains", permissions: ["org.view", "servers.manage", "domains.manage"] },
   reseller_admin: { label: "Reseller Admin", description: "Reseller clients and branding; admin in client organisations", permissions: ["org.view", "reseller.manage", "billing.manage"] },
@@ -84,6 +87,7 @@ export const CAN = {
   manageServers: "servers.manage",
   manageCompliance: "compliance.manage",
   exportData: "data.export",
+        manageThreats: "threats.manage",
 } as const satisfies Record<string, Permission>;
 
 export type ScopeType = "module" | "domain" | "mailbox" | "campaign" | "workflow" | "server" | "app" | "agent";
