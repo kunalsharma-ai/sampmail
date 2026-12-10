@@ -114,7 +114,7 @@ function Preflight({ mods }: { mods: MailModule[] }) {
           <label className="grid gap-1 text-[13px]">HTML<textarea id="pf-html" className="input mono text-[12px]" rows={12} value={f.html} onChange={(e) => setF({ ...f, html: e.target.value })} spellCheck={false} /></label>
         </>}
         <label className="grid gap-1 text-[13px]">Sample values, one per line (name=value)<textarea id="pf-vars" className="input mono text-[12px]" rows={2} value={f.vars} onChange={(e) => setF({ ...f, vars: e.target.value })} /></label>
-        <div className="tabs" role="radiogroup" aria-label="Kind of email">{(["transactional", "marketing"] as const).map((p) => <button type="button" key={p} role="radio" aria-checked={f.purpose === p} aria-selected={f.purpose === p} className="tab" onClick={() => setF({ ...f, purpose: p })}>{p === "transactional" ? "App email" : "Campaign (bulk)"}</button>)}</div>
+        <div className="tabs" role="radiogroup" aria-label="Kind of email">{(["transactional", "marketing"] as const).map((p) => <button type="button" key={p} role="radio" aria-checked={f.purpose === p} className="tab" onClick={() => setF({ ...f, purpose: p })}>{p === "transactional" ? "App email" : "Campaign (bulk)"}</button>)}</div>
         <label className="flex items-center gap-2 text-[13px]"><input id="pf-links" type="checkbox" checked={f.checkLinks} onChange={(e) => setF({ ...f, checkLinks: e.target.checked })} /> Also open every link to check it works (up to 25)</label>
         <Alert err={err} />
         <button className="btn btn-primary" disabled={busy}>{busy ? "Checking…" : "Check this email"}</button>
@@ -418,7 +418,7 @@ function Replay({ mods }: { mods: MailModule[] }) {
       </section>
       <section className="glass p-5 grid gap-3" aria-label="Webhook calls">
         <div className="flex items-center gap-2 flex-wrap"><h2 className="text-[18px] font-bold m-0 flex-1">Webhook calls</h2>
-          <div className="tabs" role="radiogroup" aria-label="Show">{([["failed", "Failed"], ["pending", "Retrying"], ["delivered", "Delivered"], ["", "All"]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={status === k} aria-selected={status === k} className="tab" onClick={() => setStatus(k)}>{l}</button>)}</div>
+          <div className="tabs" role="radiogroup" aria-label="Show">{([["failed", "Failed"], ["pending", "Retrying"], ["delivered", "Delivered"], ["", "All"]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={status === k} className="tab" onClick={() => setStatus(k)}>{l}</button>)}</div>
           {manage && picked.size > 0 && <button className="btn btn-sm btn-primary" onClick={() => void act(async () => { const r = await api<{ requeued: number }>("POST", `/orgs/${orgId}/modules/${moduleId}/webhook-calls/replay`, { ids: [...picked] }); return `${r.requeued} call${r.requeued === 1 ? "" : "s"} queued again.`; })}>Replay {picked.size} selected</button>}
         </div>
         {calls === null ? <span className="muted">Loading…</span> : calls.length === 0 ? <span className="muted text-[14px]">Nothing here.</span> : (
