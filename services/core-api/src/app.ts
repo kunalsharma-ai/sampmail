@@ -41,6 +41,9 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use("/v1/tls-reports", raw({ type: () => true, limit: "5mb" }));
   // Gateway webhooks are signed over the exact bytes sent, so they're kept raw.
   app.use("/v1/payments/razorpay/webhook", raw({ type: () => true, limit: "1mb" }));
+  // WhatsApp delivery updates are signed by Meta over the exact bytes; SMS gateways post JSON or forms.
+  app.use(/^\/v1\/channels\/[^/]+\/whatsapp$/, raw({ type: () => true, limit: "1mb" }));
+  app.use(/^\/v1\/channels\/[^/]+\/status$/, urlencoded({ extended: false, limit: "100kb" }));
   // CardDAV and CalDAV for phones and mail apps (contacts, calendars, tasks). Outside /v1: clients expect plain WebDAV paths.
   app.use(["/dav", "/.well-known/carddav", "/.well-known/caldav"], raw({ type: () => true, limit: "3mb" }), (req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
     app.get(DavServer).handle(req, res).catch(next);

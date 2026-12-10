@@ -26,6 +26,9 @@ export type Line = { description: string; sac: string; quantity: number; unit_pa
 /** Marks a locked, open invoice paid and brings the organisation back to active once nothing else is overdue. */
 export async function settleInvoice(c: pg.PoolClient, i: { id: string; org_id: string }, reference: string) {
   await c.query("UPDATE invoices SET status = 'paid', paid_at = now(), payment_ref = $2 WHERE id = $1", [i.id, reference]);
+  // A wallet top-up: the money goes into the communication wallet once, when its invoice is paid.
+  const t = (await c.query("UPDATE wallet_topups SET credited_at = now() WHERE invoice_id = $1 AND credited_at IS NULL RETURNING org_id, amount_minor, currency", [i.id])).rows[0];
+  if (t) await c.query("INSERT INTO wallet_ledger (org_id, kind, amount_minor, currency, description, ref) VALUES ($1, 'topup', $2, $3, 'Wallet top-up', $4)", [t.org_id, t.amount_minor, t.currency, reference]);
   const still = (await c.query("SELECT 1 FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [i.org_id])).rowCount;
   if (!still) await c.query("UPDATE subscriptions SET status = 'active', updated_at = now() WHERE org_id = $1 AND status IN ('past_due', 'suspended')", [i.org_id]);
 }
@@ -313,6 +316,10 @@ export class BillingService {
   /** Period ends, trials ending, overdue invoices. Run by the worker; safe to run on several servers. */
   async tick(now = new Date()) {
     if (!this.plans.enabled) return { rolled: 0 };
+    // An unpaid wallet top-up is not a debt: void it when it falls due, so it never makes an organisation overdue.
+    await this.db.query(
+      `UPDATE invoices SET status = 'void', void_reason = 'Wallet top-up not paid by the due date; nothing is owed.'
+        WHERE status = 'open' AND due_at <= $1 AND id IN (SELECT invoice_id FROM wallet_topups WHERE credited_at IS NULL)`, [now]);
     await this.db.query("UPDATE subscriptions SET status = 'expired', updated_at = now() WHERE status = 'trialing' AND trial_ends_at <= $1", [now]);
     await this.db.query("UPDATE subscriptions SET status = 'cancelled', updated_at = now() WHERE status IN ('active', 'past_due') AND cancel_at_period_end AND current_period_end <= $1", [now]);
     let rolled = 0;

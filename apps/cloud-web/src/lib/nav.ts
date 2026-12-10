@@ -1,4 +1,4 @@
-import {
+import { MessageSquare,
   Activity, Bot, Database, FlaskConical, History, Wand2, BookOpen, Building2, ChartColumn, Code2, CreditCard, Globe, Home, Inbox, Layers,
   LayoutTemplate, LifeBuoy, Mail, Megaphone, Plus, Server, Settings, ShieldCheck, Sparkles, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
@@ -26,6 +26,7 @@ export const nav: NavItem[] = [
   { label: msg("Domains"), icon: Globe, route: "domains", mode: "simple", ready: true },
   { label: msg("Mail Servers"), icon: Server, route: "servers", mode: "expert", ready: true },
   { label: msg("Transactional Emails"), icon: Zap, route: "transactional", mode: "professional", ready: true },
+  { label: msg("SMS and WhatsApp"), icon: MessageSquare, route: "messaging", mode: "professional", ready: true },
   { label: msg("Campaigns"), icon: Megaphone, route: "campaigns", mode: "professional", ready: true },
   { label: msg("Templates"), icon: LayoutTemplate, route: "templates", mode: "professional", ready: true },
   { label: msg("Automation"), icon: Workflow, route: "automation", mode: "professional", ready: true },
@@ -52,6 +53,7 @@ export const placeholderInfo: Partial<Record<Route, { title: string; icon: Lucid
   ai: { title: "AI Centre", icon: Bot, summary: "Private, self-hosted AI: writing help, summaries, AI employees and model management.", guide: "ai-employee", phase: 9 },
   delivery: { title: "Delivery Intelligence", icon: ChartColumn, summary: "Every message's journey, bounce reasons in plain language, and domain and IP health.", phase: 5 },
   developer: { title: "Developer Centre", icon: Code2, summary: "API keys, SMTP settings, webhooks, SDKs and OpenAPI documentation.", guide: "transactional", phase: 5 },
+  messaging: { title: "SMS and WhatsApp", icon: MessageSquare, summary: "Send SMS and WhatsApp messages from your own provider accounts, paid from the communication wallet.", phase: 11 },
   security: { title: "Security", icon: ShieldCheck, summary: "MFA, passkeys, SSO, sessions, audit logs, retention and quarantine.", phase: 2 },
 };
 

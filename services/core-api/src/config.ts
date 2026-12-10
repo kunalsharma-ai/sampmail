@@ -61,6 +61,8 @@ export interface Config {
   geo?: { header: string | null; dbPath: string | null; defaultCountry: string };
   /** Daily exchange rates for showing prices in local currencies (European Central Bank reference rates). Null: off. */
   fxRatesUrl?: string | null;
+  /** WhatsApp Cloud API base, version included (WHATSAPP_GRAPH_URL). Changeable when Meta retires a version. */
+  whatsappGraphUrl?: string;
   /** Online payment gateway for invoices. Unset: online payment isn't offered (UPI and bank transfer still are). */
   payments?: { gateway: "razorpay"; keyId: string; keySecret: string; webhookSecret: string | null; apiUrl: string } | null;
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
@@ -200,6 +202,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       dbPath: env.GEOIP_DB?.trim() || null,
       defaultCountry: (() => { const c = (env.DEFAULT_BILLING_COUNTRY ?? "IN").trim().toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) throw new Error("DEFAULT_BILLING_COUNTRY must be a two-letter country code such as IN or US."); return c; })(),
     },
+    whatsappGraphUrl: (env.WHATSAPP_GRAPH_URL || "https://graph.facebook.com/v23.0").replace(/\/$/, ""),
     fxRatesUrl: env.FX_RATES_URL === "off" ? null : (env.FX_RATES_URL || "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"),
     provisioning: env.MAIL_DB_PASSWORD ? (() => {
       if (!env.RELAY_INBOUND_TOKEN) throw new Error("Deploying mail servers needs RELAY_INBOUND_TOKEN (the servers use it to reach the API).");

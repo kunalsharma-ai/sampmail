@@ -346,6 +346,7 @@
  "Rules saved on the mail server.": "नियम मेल सर्वर पर सहेजे गए।",
  "S/MIME": "S/MIME",
  "S/MIME signs your mail so people can tell it really came from you and wasn’t changed, and encrypts it so only the people it’s for can read it. You need a certificate for your address from a certificate authority (or your company’s own). Your private key is stored locked with your mailbox password: if that password changes, add the certificate again.": "S/MIME आपकी मेल पर हस्ताक्षर करता है ताकि लोग जान सकें कि यह सच में आपकी ओर से आई है और बदली नहीं गई, और इसे एन्क्रिप्ट करता है ताकि सिर्फ़ वही लोग पढ़ सकें जिनके लिए है। इसके लिए आपके पते का किसी सर्टिफ़िकेट अथॉरिटी (या आपकी कंपनी) से मिला प्रमाणपत्र चाहिए। आपकी निजी कुंजी आपके मेलबॉक्स पासवर्ड से लॉक करके रखी जाती है: पासवर्ड बदले तो प्रमाणपत्र फिर से जोड़ें।",
+ "SMS and WhatsApp": "SMS और WhatsApp",
  "Safe Playground": "सुरक्षित अभ्यास क्षेत्र",
  "Same as this device ({language})": "इस डिवाइस जैसी ({language})",
  "SampMail can't be reached right now.": "SampMail से अभी संपर्क नहीं हो पा रहा है।",

@@ -346,6 +346,7 @@
  "Rules saved on the mail server.": "Reglas guardadas en el servidor de correo.",
  "S/MIME": "S/MIME",
  "S/MIME signs your mail so people can tell it really came from you and wasn’t changed, and encrypts it so only the people it’s for can read it. You need a certificate for your address from a certificate authority (or your company’s own). Your private key is stored locked with your mailbox password: if that password changes, add the certificate again.": "S/MIME firma tu correo para que se sepa que es tuyo y no se ha modificado, y lo cifra para que solo puedan leerlo sus destinatarios. Necesitas un certificado para tu dirección de una autoridad de certificación (o de tu empresa). Tu clave privada se guarda protegida con la contraseña del buzón: si la cambias, vuelve a añadir el certificado.",
+ "SMS and WhatsApp": "SMS y WhatsApp",
  "Safe Playground": "Zona de práctica segura",
  "Same as this device ({language})": "Igual que este dispositivo ({language})",
  "SampMail can't be reached right now.": "Ahora mismo no se puede conectar con SampMail.",
