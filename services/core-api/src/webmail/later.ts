@@ -57,7 +57,7 @@ export class LaterService {
     const at = new Date(b.sendAt);
     if (at.getTime() < Date.now() + 60_000) throw new BadRequestException({ error: "invalid_request", message: "Some fields need fixing.", fields: [{ field: "sendAt", problem: "Choose a time at least a minute from now." }] });
     if (at.getTime() > Date.now() + MAX_AHEAD_DAYS * 864e5) throw new BadRequestException({ error: "invalid_request", message: "Some fields need fixing.", fields: [{ field: "sendAt", problem: "Choose a time within a year." }] });
-    if (b.smime?.sign || b.smime?.encrypt) throw new BadRequestException({ error: "smime_not_scheduled", message: "Signed or encrypted messages can't be scheduled yet. Send it now, or schedule it without signing." });
+    if (b.smime?.sign || b.smime?.encrypt || b.pgp?.sign || b.pgp?.encrypt) throw new BadRequestException({ error: "smime_not_scheduled", message: "Signed or encrypted messages can't be scheduled yet. Send it now, or schedule it without signing." });
     // Built now (attachments from stored messages are read now), with Bcc kept so it can be turned back into a draft.
     const needsImap = !!b.include?.indexes.length;
     const raw = needsImap ? await this.wm.withImap(ctx, (c) => this.wm.compose(ctx, c, b, true)) : await this.wm.compose(ctx, null, b, true);
