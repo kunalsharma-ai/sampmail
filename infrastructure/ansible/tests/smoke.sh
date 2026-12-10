@@ -13,11 +13,11 @@ wait_for() { # wait_for <seconds> <command…>
 newest() { ls -t "$maildir"/new/* "$maildir"/cur/* 2>/dev/null | head -1; }
 
 # 1. Postfix reads SampMail's database.
-[ "$(postmap -q "$D" pgsql:/etc/postfix/sql/domains.cf)" = "$D" ] || fail "domain lookup"
-postmap -q "$A" pgsql:/etc/postfix/sql/mailboxes.cf | grep -q "$D/anita/" || fail "mailbox lookup"
-[ "$(postmap -q "sales@$D" pgsql:/etc/postfix/sql/aliases.cf)" = "$A" ] || fail "alias lookup"
-[ "$(postmap -q "sales@$D" pgsql:/etc/postfix/sql/sender-logins.cf)" = "$A" ] || fail "sender login lookup"
-[ -z "$(postmap -q "nobody@$D" pgsql:/etc/postfix/sql/mailboxes.cf)" ] || fail "unknown address found"
+[ "$(postmap -q "$D" pgsql:/etc/postfix/pgsql/domains.cf)" = "$D" ] || fail "domain lookup"
+postmap -q "$A" pgsql:/etc/postfix/pgsql/mailboxes.cf | grep -q "$D/anita/" || fail "mailbox lookup"
+[ "$(postmap -q "sales@$D" pgsql:/etc/postfix/pgsql/aliases.cf)" = "$A" ] || fail "alias lookup"
+[ "$(postmap -q "sales@$D" pgsql:/etc/postfix/pgsql/sender-logins.cf)" = "$A" ] || fail "sender login lookup"
+[ -z "$(postmap -q "nobody@$D" pgsql:/etc/postfix/pgsql/mailboxes.cf)" ] || fail "unknown address found"
 pass "postfix lookups in SampMail's database"
 
 # 2. Dovecot signs the mailbox in with the API's password hash.
@@ -66,11 +66,15 @@ done
 pass "submission on 587 and 465 with DKIM"
 
 # 6. Port 25 is not an open relay; the API relay port takes mail from the API's network only and honours pools.
-out=$(swaks --server 127.0.0.1:25 --from ravi@partner.example --to someone@elsewhere.example 2>&1) && fail "open relay on port 25" "$out"
+# From the machine's own outside address (127.0.0.0/8 is the trusted local network, as on any mail server).
+ext=$(hostname -I | awk '{print $1}')
+out=$(swaks --server "$ext:25" --local-interface "$ext" --from ravi@partner.example --to someone@elsewhere.example 2>&1) && fail "open relay on port 25" "$out"
+echo "$out" | grep -E "^<~?\*+ +[45][0-9][0-9]" | tail -1
 pass "no open relay"
 since=$(date '+%Y-%m-%d %H:%M:%S')
 out=$(swaks --server 127.0.0.1:2525 --from "noreply@$D" --to ci-pool@sampmail-ci.invalid --header "X-SampMail-Pool: transactional" 2>&1) || fail "API relay refused mail from the API network" "$out"
 wait_for 60 bash -c "journalctl --since '$since' --no-pager | grep -q 'pool-transactional'" || fail "pool transport not used" "$(journalctl --since "$since" --no-pager | tail -30)"
+postsuper -d ALL >/dev/null 2>&1 || true
 pass "API relay port with IP pool"
 
 # 6b. Outgoing mail honours MTA-STS: gmail.com publishes an enforce policy.

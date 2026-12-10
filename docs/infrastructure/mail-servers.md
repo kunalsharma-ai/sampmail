@@ -148,6 +148,14 @@ Suspended mailboxes still can't be reached, because the user lookup goes through
 Scheduled messages leave through the same relay as module mail (`SMTP_RELAY_HOST`), DKIM-signed by the API with the
 domain's key, from the mailbox's own address.
 
+### Contacts and calendar sync (CardDAV / CalDAV)
+
+The API serves CardDAV and CalDAV itself at `/dav/`. Route `/dav/` and `/.well-known/carddav`, `/.well-known/caldav` on
+the public HTTPS host to the API (the web app's nginx or the load balancer), keeping the `Authorization` header and allowing
+the WebDAV methods (PROPFIND, PROPPATCH, REPORT, MKCOL, MKCALENDAR). People enter that host name, their mailbox address
+and mailbox password on their phone. Optional DNS for automatic setup: `_carddavs._tcp` and `_caldavs._tcp` SRV records
+pointing at the host on 443.
+
 ## Notes
 
 - Deleting a mailbox in SampMail stops sign-in and delivery immediately. The stored mail under `/var/vmail/<domain>/<local>/`
