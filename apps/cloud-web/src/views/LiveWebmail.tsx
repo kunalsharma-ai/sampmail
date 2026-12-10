@@ -11,6 +11,7 @@ import { MailSettings, type MailPrefs } from "@/views/MailSettings";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
+import { t, msg } from "@/lib/i18n";
 
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
@@ -57,12 +58,12 @@ export function LiveWebmail() {
   if (available === false) {
     return (
       <div className="max-w-[720px] mx-auto glass p-6 mt-6 grid gap-2">
-        <h1 className="text-[26px] font-extrabold">My Email</h1>
-        <p className="muted m-0">Webmail isn't switched on for this server yet. Until it is, read and send mail with a mail app: the settings are under Email Accounts → Mail app settings.</p>
+        <h1 className="text-[26px] font-extrabold">{t("My Email")}</h1>
+        <p className="muted m-0">{t("Webmail isn't switched on for this server yet. Until it is, read and send mail with a mail app: the settings are under Email Accounts → Mail app settings.")}</p>
       </div>
     );
   }
-  if (signedIn === undefined || available === null) return <div className="muted p-6" role="status">Loading…</div>;
+  if (signedIn === undefined || available === null) return <div className="muted p-6" role="status">{t("Loading…")}</div>;
   if (!signedIn) return <MailboxSignIn onDone={setSignedIn} />;
   return <Mailbox me={signedIn} onSignOut={async () => { await wm("POST", "/logout").catch(() => null); await offline.clear(signedIn.address); offline.use(null); store.set(null); setSignedIn(null); }} onExpired={() => { offline.use(null); store.set(null); setSignedIn(null); }} />;
 }
@@ -80,13 +81,13 @@ function MailboxSignIn({ onDone }: { onDone: (m: { address: string; name: string
   };
   return (
     <div className="max-w-[460px] mx-auto glass p-6 mt-6 grid gap-4">
-      <div className="flex items-center gap-3"><Mail size={22} /><h1 className="text-[24px] font-extrabold m-0">Open your mailbox</h1></div>
-      <p className="muted text-[14px] m-0">Use your mailbox address and its password. That's the password you use in mail apps, not your SampMail sign-in.</p>
+      <div className="flex items-center gap-3"><Mail size={22} /><h1 className="text-[24px] font-extrabold m-0">{t("Open your mailbox")}</h1></div>
+      <p className="muted text-[14px] m-0">{t("Use your mailbox address and its password. That's the password you use in mail apps, not your SampMail sign-in.")}</p>
       <form className="grid gap-3" onSubmit={submit} noValidate>
-        <div className="field"><label htmlFor="wm-address">Mailbox address</label><input id="wm-address" className="input" type="email" autoComplete="username" value={address} onChange={(e) => setAddress(e.target.value)} />{err?.field("address") && <span className="text-[13px] tone-danger">{err.field("address")}</span>}</div>
-        <div className="field"><label htmlFor="wm-password">Mailbox password</label><input id="wm-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+        <div className="field"><label htmlFor="wm-address">{t("Mailbox address")}</label><input id="wm-address" className="input" type="email" autoComplete="username" value={address} onChange={(e) => setAddress(e.target.value)} />{err?.field("address") && <span className="text-[13px] tone-danger">{err.field("address")}</span>}</div>
+        <div className="field"><label htmlFor="wm-password">{t("Mailbox password")}</label><input id="wm-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
-        <button className="btn btn-primary justify-center" type="submit" disabled={busy || !address || !password}>{busy ? "Opening…" : "Open mailbox"}</button>
+        <button className="btn btn-primary justify-center" type="submit" disabled={busy || !address || !password}>{busy ? t("Opening…") : t("Open mailbox")}</button>
       </form>
     </div>
   );
@@ -157,7 +158,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   };
   const snooze = async (m: Msg, until: string) => {
     const r = await guard(wm("POST", `/messages/${m.uid}/snooze`, { folder, until }));
-    if (r) { notify(`Snoozed until ${fmt(until)}.`); setOpen(null); void loadList(); void loadFolders(); }
+    if (r) { notify(t("Snoozed until {when}.", { when: fmt(until) })); setOpen(null); void loadList(); void loadFolders(); }
     return !!r;
   };
   const remove = async (uid: number) => {
@@ -187,13 +188,13 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   return (
     <div className="max-w-[1400px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap">
-        <h1 className="text-[28px] font-extrabold flex-1 basis-full sm:basis-auto m-0">My Email <span className="text-[14px] muted font-normal break-all">{me.address}</span></h1>
-        <button className="btn btn-primary" onClick={() => setDraft({ to: "", cc: "", bcc: "", subject: "", text: sig("new") })}><PenSquare size={16} /> Write</button>
-        <button className="btn" onClick={() => { void loadFolders(); void loadList(); }} aria-label="Check for new mail"><RefreshCw size={16} /></button>
-        <button className="btn" onClick={() => setSettings(!settings)} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> Mail settings</button>
-        <button className="btn" onClick={onSignOut}><LogOut size={16} /> Close mailbox</button>
+        <h1 className="text-[28px] font-extrabold flex-1 basis-full sm:basis-auto m-0">{t("My Email")}{" "}<span className="text-[14px] muted font-normal break-all">{me.address}</span></h1>
+        <button className="btn btn-primary" onClick={() => setDraft({ to: "", cc: "", bcc: "", subject: "", text: sig("new") })}><PenSquare size={16} /> {t("Write")}</button>
+        <button className="btn" onClick={() => { void loadFolders(); void loadList(); }} aria-label={t("Check for new mail")}><RefreshCw size={16} /></button>
+        <button className="btn" onClick={() => setSettings(!settings)} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> {t("Mail settings")}</button>
+        <button className="btn" onClick={onSignOut}><LogOut size={16} /> {t("Close mailbox")}</button>
       </div>
-      <div role="tablist" aria-label="My Email" className="flex gap-1 mt-3 flex-wrap">
+      <div role="tablist" aria-label={t("My Email")} className="flex gap-1 mt-3 flex-wrap">
         {([["mail", "Mail"], ["contacts", "Contacts"], ["calendar", "Calendar"], ["tasks", "Tasks"], ["notes", "Notes"]] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={view === k} className={`btn btn-sm ${view === k ? "btn-primary" : ""}`} onClick={() => { setView(k); setErr(null); }}>{l}</button>))}
       </div>
@@ -203,55 +204,55 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       {view === "tasks" && <TasksView me={me.address} onFail={failed} />}
       {view === "notes" && <NotesView onFail={failed} />}
       {view === "mail" && <>
-      {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">Automatic reply is on{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>Change</button></div>}
+      {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">{t("Automatic reply is on")}{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>{t("Change")}</button></div>}
       {settings && prefs ? <MailSettings address={me.address} name={me.name} prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
 
       <div className="grid lg:grid-cols-[220px_minmax(300px,420px)_1fr] gap-3 mt-4">
-        <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label="Folders">
+        <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label={t("Folders")}>
           {sorted.map((f) => { const I = ICON[f.specialUse ?? ""] ?? Mail; return (
             <button key={f.path} className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === f.path ? "var(--surface)" : undefined }} aria-current={folder === f.path} onClick={() => { setFolder(f.path); setPage(1); setOpen(null); setQuery(""); setQ(""); }}>
-              <I size={16} aria-hidden="true" /><span className="flex-1">{f.path === "INBOX" ? "Inbox" : f.name}</span>{f.unseen > 0 && <span className="chip tone-info">{f.unseen}</span>}
+              <I size={16} aria-hidden="true" /><span className="flex-1">{f.path === "INBOX" ? t("Inbox") : f.name}</span>{f.unseen > 0 && <span className="chip tone-info">{f.unseen}</span>}
             </button>); })}
           {meta?.webmailSchedule && <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === SCHEDULED ? "var(--surface)" : undefined }} aria-current={folder === SCHEDULED} onClick={() => { setFolder(SCHEDULED); setOpen(null); }}>
-            <Clock size={16} aria-hidden="true" /><span className="flex-1">Scheduled</span></button>}
+            <Clock size={16} aria-hidden="true" /><span className="flex-1">{t("Scheduled")}</span></button>}
         </nav>
 
-        <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label="Messages">
+        <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label={t("Messages")}>
           {folder === SCHEDULED ? <ScheduledList onEdit={async (uid) => {
-            notify("Not scheduled any more. It's in Drafts."); setFolder(draftsPath); void loadFolders();
+            notify(t("Not scheduled any more. It's in Drafts.")); setFolder(draftsPath); void loadFolders();
             const m = uid ? await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(draftsPath)}`)) : undefined;
             if (m) editDraft(m);
           }} onError={(e) => setErr(e.message)} />
-          : folder === SNOOZED ? <SnoozedList onReturned={() => { notify("Returned to the inbox."); void loadFolders(); }} onError={(e) => setErr(e.message)} /> : <>
+          : folder === SNOOZED ? <SnoozedList onReturned={() => { notify(t("Returned to the inbox.")); void loadFolders(); }} onError={(e) => setErr(e.message)} /> : <>
           <form role="search" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
-            <label htmlFor="wm-q" className="sr-only">Search this folder</label>
-            <input id="wm-q" className="input flex-1" placeholder="Search this folder" value={q} onChange={(e) => setQ(e.target.value)} />
-            <button className="btn btn-sm" type="submit" aria-label="Search"><Search size={14} /></button>
-            {query && <button className="btn btn-sm" type="button" onClick={() => { setQ(""); setQuery(""); }} aria-label="Clear search"><X size={14} /></button>}
+            <label htmlFor="wm-q" className="sr-only">{t("Search this folder")}</label>
+            <input id="wm-q" className="input flex-1" placeholder={t("Search this folder")} value={q} onChange={(e) => setQ(e.target.value)} />
+            <button className="btn btn-sm" type="submit" aria-label={t("Search")}><Search size={14} /></button>
+            {query && <button className="btn btn-sm" type="button" onClick={() => { setQ(""); setQuery(""); }} aria-label={t("Clear search")}><X size={14} /></button>}
           </form>
-          {list === null ? <span className="muted p-3" role="status">Loading…</span> : list.messages.length === 0 ? <span className="muted p-3">{query ? "Nothing matches." : "No messages here."}</span> : (
+          {list === null ? <span className="muted p-3" role="status">{t("Loading…")}</span> : list.messages.length === 0 ? <span className="muted p-3">{query ? t("Nothing matches.") : t("No messages here.")}</span> : (
             <ul className="list-none m-0 p-0 grid">
               {list.messages.map((m) => (
                 <li key={m.uid}>
                   <button className="w-full text-left px-3 py-2 rounded-[12px] grid gap-0.5 cursor-pointer border-b border-[var(--border)]" style={{ background: open?.uid === m.uid ? "var(--surface)" : undefined }} onClick={() => show(m.uid)} aria-label={`${m.seen ? "" : "Unread. "}${who(m.from)}: ${m.subject}`}>
                     <span className="flex items-center gap-2"><span className={`flex-1 truncate ${m.seen ? "" : "font-bold"}`}>{folder.toLowerCase().includes("sent") ? `To ${who(m.to)}` : who(m.from)}</span>
-                      {m.attachments && <Paperclip size={12} aria-label="Has attachments" />}{m.flagged && <Flag size={12} className="tone-warn" aria-label="Flagged" />}{m.answered && <Reply size={12} aria-label="Replied" />}
+                      {m.attachments && <Paperclip size={12} aria-label={t("Has attachments")} />}{m.flagged && <Flag size={12} className="tone-warn" aria-label={t("Flagged")} />}{m.answered && <Reply size={12} aria-label={t("Replied")} />}
                       <span className="text-[12px] muted whitespace-nowrap">{when(m.date)}</span></span>
-                    <span className={`truncate text-[14px] ${m.seen ? "muted" : ""}`}>{m.subject || "(no subject)"}</span>
+                    <span className={`truncate text-[14px] ${m.seen ? "muted" : ""}`}>{m.subject || t("(no subject)")}</span>
                   </button>
                 </li>))}
             </ul>)}
           {list && pages > 1 && (
             <div className="flex items-center gap-2 justify-between text-[13px] px-2">
-              <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>Newer</button>
-              <span className="muted">Page {page} of {pages}</span>
-              <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Older</button>
+              <button className="btn btn-sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t("Newer")}</button>
+              <span className="muted">{t("Page {page} of {pages}", { page, pages })}</span>
+              <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>{t("Older")}</button>
             </div>)}
           </>}
         </section>
 
-        <section className={`glass p-4 min-w-0 content-start grid gap-3 ${open ? "" : "hidden lg:grid"}`} aria-label="Message">
-          {!open ? <span className="muted">Choose a message to read it.</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
+        <section className={`glass p-4 min-w-0 content-start grid gap-3 ${open ? "" : "hidden lg:grid"}`} aria-label={t("Message")}>
+          {!open ? <span className="muted">{t("Choose a message to read it.")}</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
             onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} onEditDraft={folder === draftsPath ? () => editDraft(open) : undefined}
             onSnooze={meta?.webmailSnooze && folder !== draftsPath && folder !== SNOOZED ? (iso) => snooze(open, iso) : undefined} />}
         </section>
@@ -259,9 +260,9 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       </>}
 
       {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired} canSchedule={!!meta?.webmailSchedule}
-        onScheduled={(iso) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(`Scheduled for ${fmt(iso)}.`); if (wasDraft) { setOpen(null); void loadList(); void loadFolders(); } }}
+        onScheduled={(iso) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(t("Scheduled for {when}.", { when: fmt(iso) })); if (wasDraft) { setOpen(null); void loadList(); void loadFolders(); } }}
         onSent={(saved) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open || wasDraft) { if (wasDraft && folder === draftsPath) setOpen(null); void loadList(); } }}
-        onSaved={() => { notify("Draft saved."); void loadFolders(); if (folder === draftsPath) { setOpen(null); void loadList(); } }} />}
+        onSaved={() => { notify(t("Draft saved.")); void loadFolders(); if (folder === draftsPath) { setOpen(null); void loadList(); } }} />}
     </div>
   );
 }
@@ -277,36 +278,36 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
   return (
     <>
       <div className="flex items-center gap-1 flex-wrap">
-        <button className="btn btn-sm lg:hidden" onClick={onBack}><ArrowLeft size={14} /> Back</button>
-        {onEditDraft ? <button className="btn btn-sm btn-primary" onClick={onEditDraft}><Pencil size={14} /> Edit draft</button> : <>
-          <button className="btn btn-sm" onClick={onReply}><Reply size={14} /> Reply</button>
-          <button className="btn btn-sm" onClick={onReplyAll}><ReplyAll size={14} /> Reply all</button>
-          <button className="btn btn-sm" onClick={onForward}><Forward size={14} /> Forward</button>
+        <button className="btn btn-sm lg:hidden" onClick={onBack}><ArrowLeft size={14} /> {t("Back")}</button>
+        {onEditDraft ? <button className="btn btn-sm btn-primary" onClick={onEditDraft}><Pencil size={14} /> {t("Edit draft")}</button> : <>
+          <button className="btn btn-sm" onClick={onReply}><Reply size={14} /> {t("Reply")}</button>
+          <button className="btn btn-sm" onClick={onReplyAll}><ReplyAll size={14} /> {t("Reply all")}</button>
+          <button className="btn btn-sm" onClick={onForward}><Forward size={14} /> {t("Forward")}</button>
         </>}
         <span className="flex-1" />
         {!onEditDraft && <>
-          <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? "Unflag" : "Flag"}</button>
-          <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> Mark unread</button>
-          {onSnooze && <button className="btn btn-sm" onClick={() => setSnoozing(!snoozing)} aria-expanded={snoozing}><AlarmClock size={14} /> Snooze</button>}
+          <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? t("Unflag") : t("Flag")}</button>
+          <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> {t("Mark unread")}</button>
+          {onSnooze && <button className="btn btn-sm" onClick={() => setSnoozing(!snoozing)} aria-expanded={snoozing}><AlarmClock size={14} /> {t("Snooze")}</button>}
         </>}
-        <button className="btn btn-sm" onClick={onDelete}><Trash2 size={14} /> {inTrash ? "Delete for good" : "Delete"}</button>
+        <button className="btn btn-sm" onClick={onDelete}><Trash2 size={14} /> {inTrash ? t("Delete for good") : t("Delete")}</button>
       </div>
-      {snoozing && onSnooze && <WhenPicker title="Snooze until" onClose={() => setSnoozing(false)} onPick={(iso) => void onSnooze(iso)} />}
-      <div><h2 className="text-[20px] font-bold break-words m-0">{m.subject || "(no subject)"}</h2>
+      {snoozing && onSnooze && <WhenPicker title={t("Snooze until")} onClose={() => setSnoozing(false)} onPick={(iso) => void onSnooze(iso)} />}
+      <div><h2 className="text-[20px] font-bold break-words m-0">{m.subject || t("(no subject)")}</h2>
         <div className="text-[13px] mt-1 grid gap-0.5">
-          <span><span className="muted">From </span>{full(m.from)}</span>
-          <span><span className="muted">To </span>{full(m.to)}</span>
-          {m.cc.length > 0 && <span><span className="muted">Cc </span>{full(m.cc)}</span>}
-          {m.bcc.length > 0 && <span><span className="muted">Bcc </span>{full(m.bcc)}</span>}
+          <span><span className="muted">{t("From")}{" "}</span>{full(m.from)}</span>
+          <span><span className="muted">{t("To")}{" "}</span>{full(m.to)}</span>
+          {m.cc.length > 0 && <span><span className="muted">{t("Cc")}{" "}</span>{full(m.cc)}</span>}
+          {m.bcc.length > 0 && <span><span className="muted">{t("Bcc")}{" "}</span>{full(m.bcc)}</span>}
           <span className="muted">{when(m.date, true)}</span>
           {m.smime && <SmimeBadge s={m.smime} />}
         </div></div>
       {m.attachments.length > 0 && (
         <div className="flex gap-2 flex-wrap">{m.attachments.map((a) => (
           <button key={a.index} className="chip cursor-pointer" onClick={() => onDownload(a)} aria-label={`Download ${a.filename}`}><Paperclip size={12} /> {a.filename} · {size(a.size)}</button>))}</div>)}
-      {remote && !images && <div className="text-[13px] flex items-center gap-2 flex-wrap"><span className="flex items-start gap-2 flex-1 min-w-[220px]"><ImageIcon size={14} className="shrink-0 mt-0.5" aria-hidden="true" /> Pictures from the internet are hidden, so the sender can't tell you opened this.</span> <button className="btn btn-sm" onClick={() => setImages(true)}>Show pictures</button></div>}
+      {remote && !images && <div className="text-[13px] flex items-center gap-2 flex-wrap"><span className="flex items-start gap-2 flex-1 min-w-[220px]"><ImageIcon size={14} className="shrink-0 mt-0.5" aria-hidden="true" /> {t("Pictures from the internet are hidden, so the sender can't tell you opened this.")}</span> <button className="btn btn-sm" onClick={() => setImages(true)}>{t("Show pictures")}</button></div>}
       {doc
-        ? <iframe key={`${m.uid}-${images}`} title="Message" sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} className="w-full rounded-[12px] bg-white" style={{ height: "60vh", border: "1px solid var(--border)" }} />
+        ? <iframe key={`${m.uid}-${images}`} title={t("Message")} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={doc} className="w-full rounded-[12px] bg-white" style={{ height: "60vh", border: "1px solid var(--border)" }} />
         : <pre className="whitespace-pre-wrap text-[15px] m-0 font-sans">{m.text}</pre>}
     </>
   );
@@ -377,51 +378,51 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
     if (!list?.length) return;
     const picked = Array.from(list);
     const extra = picked.reduce((n, f) => n + f.size, 0);
-    if (limit && total + extra > limit) { setFileErr(`That would make ${size(total + extra)}; the limit is ${size(limit)} per message.`); return; }
-    if (files.length + kept.length + picked.length > 20) { setFileErr("At most 20 files per message."); return; }
+    if (limit && total + extra > limit) { setFileErr(t("That would make {size}; the limit is {limit} per message.", { size: size(total + extra), limit: size(limit) })); return; }
+    if (files.length + kept.length + picked.length > 20) { setFileErr(t("At most 20 files per message.")); return; }
     try { const read = await Promise.all(picked.map(readFile)); setD((x) => ({ ...x, files: [...(x.files ?? []), ...read] })); }
-    catch { setFileErr("Couldn't read that file."); }
+    catch { setFileErr(t("Couldn't read that file.")); }
     if (fileInput.current) fileInput.current.value = "";
   };
   const fieldErr = (k: string) => err?.fields.find((f) => f.field === k || f.field.startsWith(`${k}.`))?.problem;
   return (
-    <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4" style={{ background: "rgba(8,12,24,.55)" }} role="dialog" aria-modal="true" aria-label="Write a message">
+    <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4" style={{ background: "rgba(8,12,24,.55)" }} role="dialog" aria-modal="true" aria-label={t("Write a message")}>
       <form onSubmit={send} className="glass glass-panel w-full sm:max-w-[760px] p-4 grid gap-2 max-h-[100dvh] overflow-auto" noValidate>
-        <div className="flex items-center"><b className="flex-1">{d.draftUid ? "Draft" : d.inReplyTo ? "Reply" : "New message"}</b><button type="button" className="icon-btn" aria-label="Close without sending" onClick={onClose}><X size={16} /></button></div>
-        <span className="text-[13px] muted">From {from.name} &lt;{from.address}&gt;</span>
-        <div className="field"><label htmlFor="c-to">To</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder="name@example.com, …" autoFocus={!d.to} autoComplete="off" role="combobox" aria-expanded={sugs.length > 0} aria-controls="c-to-sugs" />
-          {sugs.length > 0 && <ul id="c-to-sugs" role="listbox" aria-label="Suggestions" className="list-none m-0 p-1 glass grid">{sugs.map((x) => <li key={x.address} role="option" aria-selected={false}><button type="button" className="w-full text-left px-2 py-1 rounded-[8px] cursor-pointer text-[14px]" onClick={() => pickSug(x.address)}>{x.name ? <><b>{x.name}</b> <span className="muted">{x.address}</span></> : x.address}{x.source === "organisation" && <span className="chip text-[11px] ml-2">Colleague</span>}</button></li>)}</ul>}{fieldErr("to") && <span className="text-[13px] tone-danger">{fieldErr("to")}</span>}</div>
-        {!showCc ? <button type="button" className="btn btn-sm justify-self-start" onClick={() => setShowCc(true)}>Add Cc or Bcc</button> : (
+        <div className="flex items-center"><b className="flex-1">{d.draftUid ? t("Draft") : d.inReplyTo ? t("Reply") : t("New message")}</b><button type="button" className="icon-btn" aria-label={t("Close without sending")} onClick={onClose}><X size={16} /></button></div>
+        <span className="text-[13px] muted">{t("From")} {from.name} &lt;{from.address}&gt;</span>
+        <div className="field"><label htmlFor="c-to">{t("To")}</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder={t("name@example.com, …")} autoFocus={!d.to} autoComplete="off" role="combobox" aria-expanded={sugs.length > 0} aria-controls="c-to-sugs" />
+          {sugs.length > 0 && <ul id="c-to-sugs" role="listbox" aria-label={t("Suggestions")} className="list-none m-0 p-1 glass grid">{sugs.map((x) => <li key={x.address} role="option" aria-selected={false}><button type="button" className="w-full text-left px-2 py-1 rounded-[8px] cursor-pointer text-[14px]" onClick={() => pickSug(x.address)}>{x.name ? <><b>{x.name}</b> <span className="muted">{x.address}</span></> : x.address}{x.source === "organisation" && <span className="chip text-[11px] ml-2">{t("Colleague")}</span>}</button></li>)}</ul>}{fieldErr("to") && <span className="text-[13px] tone-danger">{fieldErr("to")}</span>}</div>
+        {!showCc ? <button type="button" className="btn btn-sm justify-self-start" onClick={() => setShowCc(true)}>{t("Add Cc or Bcc")}</button> : (
           <div className="grid sm:grid-cols-2 gap-2">
-            <div className="field"><label htmlFor="c-cc">Cc</label><input id="c-cc" className="input" value={d.cc} onChange={(e) => setD({ ...d, cc: e.target.value })} />{fieldErr("cc") && <span className="text-[13px] tone-danger">{fieldErr("cc")}</span>}</div>
-            <div className="field"><label htmlFor="c-bcc">Bcc</label><input id="c-bcc" className="input" value={d.bcc} onChange={(e) => setD({ ...d, bcc: e.target.value })} />{fieldErr("bcc") && <span className="text-[13px] tone-danger">{fieldErr("bcc")}</span>}</div>
+            <div className="field"><label htmlFor="c-cc">{t("Cc")}</label><input id="c-cc" className="input" value={d.cc} onChange={(e) => setD({ ...d, cc: e.target.value })} />{fieldErr("cc") && <span className="text-[13px] tone-danger">{fieldErr("cc")}</span>}</div>
+            <div className="field"><label htmlFor="c-bcc">{t("Bcc")}</label><input id="c-bcc" className="input" value={d.bcc} onChange={(e) => setD({ ...d, bcc: e.target.value })} />{fieldErr("bcc") && <span className="text-[13px] tone-danger">{fieldErr("bcc")}</span>}</div>
           </div>)}
-        <div className="field"><label htmlFor="c-subject">Subject</label><input id="c-subject" className="input" value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></div>
-        <div className="field"><label htmlFor="c-body">Message</label><textarea id="c-body" className="input min-h-[240px]" value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} autoFocus={!!d.to} /></div>
+        <div className="field"><label htmlFor="c-subject">{t("Subject")}</label><input id="c-subject" className="input" value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></div>
+        <div className="field"><label htmlFor="c-body">{t("Message")}</label><textarea id="c-body" className="input min-h-[240px]" value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} autoFocus={!!d.to} /></div>
         <div className="grid gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <input ref={fileInput} id="c-files" type="file" multiple className="sr-only" onChange={(e) => void addFiles(e.target.files)} />
-            <label htmlFor="c-files" className="btn btn-sm cursor-pointer"><Paperclip size={14} /> Attach files</label>
+            <label htmlFor="c-files" className="btn btn-sm cursor-pointer"><Paperclip size={14} /> {t("Attach files")}</label>
             <span className="text-[12px] faint">{total ? `${size(total)}${limit ? ` of ${size(limit)}` : ""}` : `Plain text${limit ? `. Attachments up to ${size(limit)}` : ""}.`}</span>
           </div>
           {(files.length > 0 || kept.length > 0) && (
-            <ul className="list-none m-0 p-0 flex gap-2 flex-wrap" aria-label="Attachments">
+            <ul className="list-none m-0 p-0 flex gap-2 flex-wrap" aria-label={t("Attachments")}>
               {kept.map((k) => <li key={`k${k.index}`} className="chip"><Paperclip size={12} /> {k.filename} · {size(k.size)}<button type="button" className="ml-1 cursor-pointer" aria-label={`Remove ${k.filename}`} onClick={() => setD({ ...d, kept: { ...d.kept!, items: kept.filter((x) => x !== k) } })}><X size={12} /></button></li>)}
               {files.map((f) => <li key={f.id} className="chip"><Paperclip size={12} /> {f.filename} · {size(f.size)}<button type="button" className="ml-1 cursor-pointer" aria-label={`Remove ${f.filename}`} onClick={() => setD({ ...d, files: files.filter((x) => x !== f) })}><X size={12} /></button></li>)}
             </ul>)}
           {fileErr && <span role="alert" className="text-[13px] tone-danger">{fileErr}</span>}
         </div>
-        {sm.has && <div className="flex gap-4 flex-wrap items-center text-[14px]" role="group" aria-label="S/MIME">
-          <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={sm.sign} onChange={(e) => setSm({ ...sm, sign: e.target.checked })} /> <ShieldCheck size={14} style={{ color: "#00CFA6" }} /> Sign</label>
-          <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={sm.encrypt} onChange={(e) => setSm({ ...sm, encrypt: e.target.checked })} /> <Lock size={14} style={{ color: "#875CFF" }} /> Encrypt</label>
-          {sm.encrypt && sm.missing.length > 0 && <span className="text-[13px] tone-warn">No certificate yet for {sm.missing.join(", ")}: they need to send you a signed message first.</span>}
+        {sm.has && <div className="flex gap-4 flex-wrap items-center text-[14px]" role="group" aria-label={t("S/MIME")}>
+          <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={sm.sign} onChange={(e) => setSm({ ...sm, sign: e.target.checked })} /> <ShieldCheck size={14} style={{ color: "#00CFA6" }} /> {t("Sign")}</label>
+          <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={sm.encrypt} onChange={(e) => setSm({ ...sm, encrypt: e.target.checked })} /> <Lock size={14} style={{ color: "#875CFF" }} /> {t("Encrypt")}</label>
+          {sm.encrypt && sm.missing.length > 0 && <span className="text-[13px] tone-warn">{t("No certificate yet for {people}: they need to send you a signed message first.", { people: sm.missing.join(", ") })}</span>}
         </div>}
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
-        <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy || (sm.encrypt && sm.missing.length > 0)}><Send size={14} /> {busy === "send" ? "Sending…" : "Send"}</button>
-          {canSchedule && !(sm.sign || sm.encrypt) && <button type="button" className="btn" onClick={() => setLater(!later)} disabled={!!busy} aria-expanded={later}><Clock size={14} /> Send later</button>}
-          <button type="button" className="btn" onClick={() => void save()} disabled={!!busy}><Save size={14} /> {busy === "save" ? "Saving…" : "Save draft"}</button>
-          <button type="button" className="btn" onClick={onClose}>{d.draftUid ? "Close" : "Discard"}</button></div>
-        {later && <WhenPicker title="Send at" laterToday onClose={() => setLater(false)} onPick={(iso) => void schedule(iso)} busy={!!busy} />}
+        <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy || (sm.encrypt && sm.missing.length > 0)}><Send size={14} /> {busy === "send" ? t("Sending…") : t("Send")}</button>
+          {canSchedule && !(sm.sign || sm.encrypt) && <button type="button" className="btn" onClick={() => setLater(!later)} disabled={!!busy} aria-expanded={later}><Clock size={14} /> {t("Send later")}</button>}
+          <button type="button" className="btn" onClick={() => void save()} disabled={!!busy}><Save size={14} /> {busy === "save" ? t("Saving…") : t("Save draft")}</button>
+          <button type="button" className="btn" onClick={onClose}>{d.draftUid ? t("Close") : t("Discard")}</button></div>
+        {later && <WhenPicker title={t("Send at")} laterToday onClose={() => setLater(false)} onPick={(iso) => void schedule(iso)} busy={!!busy} />}
       </form>
     </div>
   );
@@ -433,10 +434,10 @@ function SmimeBadge({ s }: { s: Smime }) {
   const color = bad ? "#FF7185" : s.signed && s.trusted ? "#00CFA6" : "#E7C58B";
   return (
     <span role="status" className="mt-1 inline-flex flex-wrap items-center gap-2 text-[13px] px-2 py-1 rounded-[10px] justify-self-start" style={{ background: `${color}1c`, border: `1px solid ${color}66` }}>
-      {s.encrypted && <span className="inline-flex items-center gap-1" style={{ color: "#875CFF" }}><Lock size={13} /> Encrypted</span>}
+      {s.encrypted && <span className="inline-flex items-center gap-1" style={{ color: "#875CFF" }}><Lock size={13} /> {t("Encrypted")}</span>}
       {s.signed && (s.valid
-        ? <span className="inline-flex items-center gap-1" style={{ color }}><ShieldCheck size={13} /> Signed by {s.signer ?? "the sender"}{s.trusted ? "" : " (certificate from an authority SampMail doesn't know)"}</span>
-        : <span className="inline-flex items-center gap-1" style={{ color }}><ShieldAlert size={13} /> Signature doesn&rsquo;t check out</span>)}
+        ? <span className="inline-flex items-center gap-1" style={{ color }}><ShieldCheck size={13} /> {t("Signed by")}{" "}{s.signer ?? t("the sender")}{s.trusted ? "" : t(" (certificate from an authority SampMail doesn't know)")}</span>
+        : <span className="inline-flex items-center gap-1" style={{ color }}><ShieldAlert size={13} /> {t("Signature doesn’t check out")}</span>)}
       {s.problem && <span className="muted">{s.problem}</span>}
     </span>
   );

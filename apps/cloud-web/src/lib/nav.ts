@@ -3,6 +3,7 @@ import {
   LayoutTemplate, LifeBuoy, Mail, Megaphone, Plus, Server, Settings, ShieldCheck, Sparkles, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Mode, Route } from "./store";
+import { msg } from "./i18n";
 
 export interface NavItem {
   label: string;
@@ -17,25 +18,25 @@ export interface NavItem {
 
 // Order follows section 10 of the master prompt.
 export const nav: NavItem[] = [
-  { label: "Home", icon: Home, route: "home", mode: "simple", ready: true },
-  { label: "My Email", icon: Inbox, route: "inbox", mode: "simple", ready: true },
-  { label: "Create New", icon: Plus, route: "create", mode: "simple", ready: true },
-  { label: "Email Accounts", icon: Mail, route: "accounts", mode: "professional", ready: true },
-  { label: "Domains", icon: Globe, route: "domains", mode: "simple", ready: true },
-  { label: "Mail Servers", icon: Server, route: "servers", mode: "expert", ready: true },
-  { label: "Transactional Emails", icon: Zap, route: "transactional", mode: "professional", ready: true },
-  { label: "Campaigns", icon: Megaphone, route: "campaigns", mode: "professional", ready: true },
-  { label: "Templates", icon: LayoutTemplate, route: "templates", mode: "professional", ready: true },
-  { label: "Automation", icon: Workflow, route: "automation", mode: "professional", ready: true },
-  { label: "AI Centre", icon: Sparkles, route: "ai", mode: "professional", ready: true },
-  { label: "Delivery Intelligence", icon: Activity, route: "delivery", mode: "professional", ready: true },
-  { label: "Developer Centre", icon: Code2, route: "developer", mode: "expert", ready: true },
-  { label: "Security", icon: ShieldCheck, route: "security", mode: "professional", ready: true },
-  { label: "Billing", icon: CreditCard, route: "billing", mode: "professional", ready: true },
-  { label: "Super Admin", icon: Layers, route: "admin", mode: "expert", ready: true },
-  { label: "Help Centre", icon: LifeBuoy, route: "help", mode: "simple", ready: true },
-  { label: "Public website", icon: Building2, route: "site", mode: "simple", ready: true },
-  { label: "Settings", icon: Settings, route: "settings", mode: "simple", ready: true },
+  { label: msg("Home"), icon: Home, route: "home", mode: "simple", ready: true },
+  { label: msg("My Email"), icon: Inbox, route: "inbox", mode: "simple", ready: true },
+  { label: msg("Create New"), icon: Plus, route: "create", mode: "simple", ready: true },
+  { label: msg("Email Accounts"), icon: Mail, route: "accounts", mode: "professional", ready: true },
+  { label: msg("Domains"), icon: Globe, route: "domains", mode: "simple", ready: true },
+  { label: msg("Mail Servers"), icon: Server, route: "servers", mode: "expert", ready: true },
+  { label: msg("Transactional Emails"), icon: Zap, route: "transactional", mode: "professional", ready: true },
+  { label: msg("Campaigns"), icon: Megaphone, route: "campaigns", mode: "professional", ready: true },
+  { label: msg("Templates"), icon: LayoutTemplate, route: "templates", mode: "professional", ready: true },
+  { label: msg("Automation"), icon: Workflow, route: "automation", mode: "professional", ready: true },
+  { label: msg("AI Centre"), icon: Sparkles, route: "ai", mode: "professional", ready: true },
+  { label: msg("Delivery Intelligence"), icon: Activity, route: "delivery", mode: "professional", ready: true },
+  { label: msg("Developer Centre"), icon: Code2, route: "developer", mode: "expert", ready: true },
+  { label: msg("Security"), icon: ShieldCheck, route: "security", mode: "professional", ready: true },
+  { label: msg("Billing"), icon: CreditCard, route: "billing", mode: "professional", ready: true },
+  { label: msg("Super Admin"), icon: Layers, route: "admin", mode: "expert", ready: true },
+  { label: msg("Help Centre"), icon: LifeBuoy, route: "help", mode: "simple", ready: true },
+  { label: msg("Public website"), icon: Building2, route: "site", mode: "simple", ready: true },
+  { label: msg("Settings"), icon: Settings, route: "settings", mode: "simple", ready: true },
 ];
 
 export const placeholderInfo: Partial<Record<Route, { title: string; icon: LucideIcon; summary: string; guide?: string; phase: number }>> = {

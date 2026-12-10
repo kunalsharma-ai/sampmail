@@ -22,11 +22,11 @@ export const offline = {
   },
   async clear(address: string) {
     const a = address.toLowerCase();
-    await tx("readwrite", (s) => s.delete(IDBKeyRange.bound(`${a}|`, `${a}|￿`))).catch(() => null);
+    await idb("readwrite", (s) => s.delete(IDBKeyRange.bound(`${a}|`, `${a}|￿`))).catch(() => null);
   },
   async count(address: string) {
     const a = address.toLowerCase();
-    return (await tx("readonly", (s) => s.count(IDBKeyRange.bound(`${a}|`, `${a}|￿`))).catch(() => 0)) as number;
+    return (await idb("readonly", (s) => s.count(IDBKeyRange.bound(`${a}|`, `${a}|￿`))).catch(() => 0)) as number;
   },
 };
 
@@ -40,7 +40,7 @@ function open(): Promise<IDBDatabase> {
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
 }
-async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+async function idb<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const db = await open();
   try {
     return await new Promise<T>((res, rej) => { const t = db.transaction(STORE, mode); const q = fn(t.objectStore(STORE)); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); });
@@ -49,13 +49,13 @@ async function tx<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
 
 export async function keep(path: string, data: unknown) {
   if (!active || !KEEP.test(path) || typeof indexedDB === "undefined") return;
-  await tx("readwrite", (s) => s.put({ data, at: Date.now() }, `${active}|${path}`)).catch(() => null);
+  await idb("readwrite", (s) => s.put({ data, at: Date.now() }, `${active}|${path}`)).catch(() => null);
 }
 
 /** A kept answer for this path, or undefined. Tells the page it's showing saved data. */
 export async function kept(path: string): Promise<{ data: unknown; at: number } | undefined> {
   if (!active || !KEEP.test(path) || typeof indexedDB === "undefined") return undefined;
-  const r = await tx("readonly", (s) => s.get(`${active}|${path}`)).catch(() => undefined) as { data: unknown; at: number } | undefined;
+  const r = await idb("readonly", (s) => s.get(`${active}|${path}`)).catch(() => undefined) as { data: unknown; at: number } | undefined;
   if (r) window.dispatchEvent(new CustomEvent("sampmail:offline-data", { detail: { at: r.at } }));
   return r;
 }
