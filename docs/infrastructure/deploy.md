@@ -64,7 +64,8 @@ Each feature stays off, and says so in the app, until its settings are present.
 | Webmail | `WEBMAIL_IMAP_*`, `WEBMAIL_SMTP_*` | |
 | Shared inboxes | `RELAY_INBOUND_TOKEN` | Postfix pipes to `/v1/relay/shared`. |
 | Campaigns (one-click unsubscribe) | `PUBLIC_API_URL` | `/v1/unsubscribe` must be reachable without signing in. |
-| Single sign-on | `PUBLIC_API_URL` | Providers return to `/v1/auth/sso/callback`. |
+| Single sign-on | `PUBLIC_API_URL` | OpenID Connect providers return to `/v1/auth/sso/callback`; SAML providers post to `/v1/auth/saml/<org>/acs`. |
+| Provisioning (SCIM) | `PUBLIC_API_URL` | Providers call `/v1/scim/v2`. Allow `PATCH` and bodies up to 1 MB on that path at the load balancer. |
 | Billing and invoices (Cloud) | `SELLER_LEGAL_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_EMAIL`, `INVOICE_PREFIX` | Prices are placeholders until decided. |
 | Paying invoices | `SELLER_BANK_DETAILS` (bank transfer), `SELLER_UPI_ID` (UPI QR), `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (online) | Razorpay webhook: `PUBLIC_API_URL/v1/payments/razorpay/webhook`. The web app loads checkout.razorpay.com. |
 | Super admin | `PLATFORM_ADMIN_EMAILS` | Those accounts must turn on MFA. |

@@ -9,7 +9,8 @@ The first real backend for **SampMail Core** (Frequent Research's private platfo
 | Accounts and sign-in | `POST /auth/register`, `POST /auth/login`, `POST /auth/mfa/verify`, `POST /auth/logout`, `GET /me` |
 | MFA (TOTP) | `POST /auth/mfa/setup`, `POST /auth/mfa/enable` |
 | Passkeys | `POST /auth/passkeys/options`, `POST/GET /auth/passkeys`, `DELETE /auth/passkeys/:id`, `POST /auth/passkey/options`, `POST /auth/passkey`, `POST /auth/mfa/passkey/options`, `POST /auth/mfa/passkey` |
-| Single sign-on | `GET/PUT/DELETE /orgs/:orgId/sso`, `POST /auth/sso/start`, `GET /auth/sso/callback`, `POST /auth/sso/exchange` |
+| Single sign-on | `GET/PUT/DELETE /orgs/:orgId/sso`, `POST /auth/sso/start`, `GET /auth/sso/callback`, `POST /auth/sso/exchange`, SAML: `GET /auth/saml/:orgId/metadata`, `POST /auth/saml/:orgId/acs` |
+| Provisioning (SCIM 2.0) | Settings: `GET/PUT /orgs/:orgId/scim`, `POST /orgs/:orgId/scim/tokens`, `DELETE /orgs/:orgId/scim/tokens/:id`, `PUT /orgs/:orgId/scim/groups/:id`. For providers: `/scim/v2/Users`, `/scim/v2/Groups`, `/scim/v2/ServiceProviderConfig`, `/ResourceTypes`, `/Schemas` |
 | Sessions | `GET /auth/sessions`, `DELETE /auth/sessions/:id` |
 | Organisations | `POST /orgs`, `GET /orgs/:orgId`, `PATCH /orgs/:orgId` (name, requireMfa) |
 | Members and roles | `GET/POST /orgs/:orgId/members`, `PATCH/DELETE /orgs/:orgId/members/:userId` |
@@ -140,6 +141,15 @@ One identity provider per organisation: Microsoft Entra ID, Google Workspace, Ok
 - "SSO is the only way in" (owners only): password and passkey sign-in are refused for those domains, except for the organisation's owners, so a provider outage can't lock everyone out.
 - Failures go back to the web app as a short code (expired, denied, provider, domain, not_invited, disabled, unverified_email) and are written to the audit log; nothing from the provider is shown in the page.
 - `SSO_ALLOW_HTTP_ISSUERS=true` allows providers on plain http: local testing only.
+
+## Single sign-on (SAML 2.0) and provisioning (SCIM 2.0)
+
+The same SSO connection can use SAML instead of OpenID Connect (`protocol: "saml"`); domains, join role, "provider MFA" and "SSO is the only way in" work the same. Full set-up steps per provider, the security checks and the SCIM behaviour are in [docs/sso-saml-scim.md](../../docs/sso-saml-scim.md). In short:
+
+- SampMail is one SAML service provider per organisation: entity ID `PUBLIC_API_URL/v1/auth/saml/<org>/metadata`, ACS `.../acs`. SP-initiated only; the provider's details come from its metadata URL, pasted metadata XML, or entity ID + sign-in URL + certificate.
+- Answers must be signed (Response or Assertion) by a saved certificate, come from the saved entity ID, name this organisation's SampMail as audience, answer an open request (InResponseTo, 10 minutes, used once), and be in date; assertion IDs are remembered so they can't be replayed. Validation is node-saml + xml-crypto. Requests and seen assertions live in PostgreSQL, so any API server can take the answer.
+- SCIM: per-organisation bearer tokens (hashed, shown once, up to 5). Users on the organisation's verified domains only. `active: false` removes the membership (role remembered), ends every session, suspends their mailbox in that organisation and refuses SSO until switched back on. Groups can be given a role in Settings; owners are never changed by provisioning.
+- Both are part of the `sso` feature: the platform switch and the plan's `sso` flag cover them.
 
 ## AI Centre (own models only)
 Writing help through SampMail's own model server: vLLM's OpenAI-compatible API at `AI_BASE_URL` (see docs/infrastructure/ai-server.md). Addresses of hosted AI services (OpenAI, Anthropic, Google, Azure OpenAI, Groq, Together, Mistral, Cohere, OpenRouter, AWS…) are refused at start-up, as the master spec requires. Without `AI_BASE_URL` the AI Centre says the model server isn't connected; nothing pretends.
