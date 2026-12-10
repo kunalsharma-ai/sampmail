@@ -12,7 +12,9 @@ import { MailSettings, type MailPrefs } from "@/views/MailSettings";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
+import { takeMailto } from "@/lib/mailto";
 import { t, msg } from "@/lib/i18n";
+import { saveFile } from "@/lib/native";
 
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
@@ -115,6 +117,13 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const failed = useCallback((e: ApiError) => { if (e.status === 401) { cb.current.notify(e.message); cb.current.onExpired(); } else setErr(e.message); }, []);
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   useEffect(() => { serverMeta().then(setMeta).catch(() => null); }, []);
+  // A mailto: link opened in SampMail becomes a new message (once mail settings, for the signature, are loaded).
+  useEffect(() => {
+    if (!prefs) return;
+    const open = () => { const m = takeMailto(); if (m) setDraft({ to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, text: m.body + sig("new") }); };
+    open(); window.addEventListener("sampmail:mailto", open);
+    return () => window.removeEventListener("sampmail:mailto", open);
+  }, [prefs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
     try { return await p; } catch (e) {
@@ -172,13 +181,12 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   };
   const remove = async (uid: number) => {
     const r = await guard(wm<{ deleted?: boolean }>("POST", `/messages/${uid}/move`, { folder, to: "trash" }));
-    if (r) { notify(r.deleted ? "Deleted for good." : "Moved to Trash."); setOpen(null); void loadList(); void loadFolders(); }
+    if (r) { notify(r.deleted ? t("Deleted for good.") : t("Moved to Trash.")); setOpen(null); void loadList(); void loadFolders(); }
   };
   const download = async (m: Msg, a: Msg["attachments"][number]) => {
     const blob = await guard(wm<Blob>("GET", `/messages/${m.uid}/attachments/${a.index}?folder=${encodeURIComponent(m.folder)}`, undefined, true));
     if (!blob) return;
-    const u = URL.createObjectURL(blob); const link = document.createElement("a");
-    link.href = u; link.download = a.filename; link.click(); setTimeout(() => URL.revokeObjectURL(u), 10_000);
+    await saveFile(blob, a.filename);
   };
   const quote = (m: Msg) => `\n\nOn ${when(m.date, true)}, ${who(m.from)} wrote:\n${m.text.split("\n").map((l) => `> ${l}`).join("\n")}`;
   const refs = (m: Msg) => [...(Array.isArray(m.references) ? m.references : m.references ? [m.references] : []), ...(m.messageId ? [m.messageId] : [])];

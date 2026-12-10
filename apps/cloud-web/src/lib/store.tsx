@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ThemeId } from "@sampmail/fluent-4d";
+import { stashMailto } from "./mailto";
 
 export type Mode = "simple" | "professional" | "expert";
 export type Route =
@@ -45,6 +46,7 @@ const Ctx = createContext<Store | null>(null);
 const readRoute = (): Route => {
   if (typeof window === "undefined") return "home";
   const h = window.location.hash.replace(/^#/, "") as Route;
+  if (/^mailto(:|%3A)/i.test(h) && stashMailto(h)) { history.replaceState(null, "", "#inbox"); return "inbox"; }
   return ROUTES.includes(h) ? h : "home";
 };
 

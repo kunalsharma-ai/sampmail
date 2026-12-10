@@ -11,6 +11,8 @@ import { LiveScim } from "./LiveScim";
 import { LiveTeam } from "./LiveTeam";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { t, msg } from "@/lib/i18n";
+import { useEffect, useState } from "react";
+import { nativeApp, type NativeApp } from "@/lib/native";
 
 const MODES: { id: Mode; label: string; desc: string }[] = [
   { id: "simple", label: msg("Simple"), desc: msg("Everyday tasks only. Best for most people.") },
@@ -20,6 +22,8 @@ const MODES: { id: Mode; label: string; desc: string }[] = [
 
 export function Settings() {
   const { prefs, setPrefs } = useStore();
+  const [app, setApp] = useState<NativeApp | null>(null);
+  useEffect(() => setApp(nativeApp()), []);
   return (
     <div className="max-w-[1100px] mx-auto">
       <h1 className="text-[32px] font-extrabold">{t("Settings")}</h1>
@@ -34,6 +38,14 @@ export function Settings() {
         <LanguagePicker />
         <p className="text-[13px] faint m-0">{t("Menus, buttons and messages in My Email, sign-in and settings use this language. Other screens are in English for now. Translations were made with machine help: if something reads wrong, tell us.")}</p>
       </section>
+
+      {app?.settings && (
+        <section className="mt-7 glass p-5 grid gap-2 max-w-[560px]">
+          <h2 className="text-[20px] font-bold m-0">{t("SampMail app")}</h2>
+          <p className="text-[14px] muted m-0">{t("Change the server, turn App lock on or off, and see the app's version on this phone.")}</p>
+          <button className="btn justify-self-start" onClick={() => app.settings?.()}>{t("Open app settings")}</button>
+        </section>
+      )}
 
       <section className="mt-7">
         <div className="flex items-center gap-2 mb-3"><h2 className="text-[20px] font-bold">{t("Interface mode")}</h2><InfoButton id="interface-modes" /></div>

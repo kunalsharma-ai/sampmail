@@ -1,0 +1,14 @@
+{
+  "name": "@sampmail/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "SampMail for Windows, macOS and Linux (Tauri). Opens your SampMail server in its own window.",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon ../cloud-web/public/icons/icon-512.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

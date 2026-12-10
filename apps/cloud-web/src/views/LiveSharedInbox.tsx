@@ -6,6 +6,7 @@ import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, API_URL, ApiError, serverMeta, tokenStore, type Domain, can } from "@/lib/api";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
+import { saveFile } from "@/lib/native";
 
 /** Live shared inboxes: support@-style addresses the team answers together. */
 
@@ -284,8 +285,7 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
   const download = async (a: Att) => {
     const r = await fetch(`${API_URL}/v1/orgs/${orgId}/conversations/${id}/attachments/${a.id}`, { headers: { authorization: `Bearer ${tokenStore.get()}` } });
     if (!r.ok) { setErr("Couldn't download that file."); return; }
-    const u = URL.createObjectURL(await r.blob()); const link = document.createElement("a");
-    link.href = u; link.download = a.filename; link.click(); setTimeout(() => URL.revokeObjectURL(u), 10_000);
+    await saveFile(await r.blob(), a.filename);
   };
 
   if (!c) return <section className="glass p-5">{err ? <div role="alert" className="tone-danger">{err}</div> : <p className="muted m-0">Loading…</p>}</section>;
