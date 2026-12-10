@@ -17,6 +17,7 @@ import { Zod } from "../common/zod.js";
 import { clientIp, Public } from "../common/auth.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
 import { open, seal } from "../crypto/secretbox.js";
+import { SmimeService } from "./smime.js";
 
 const SESSION_HOURS = 12;
 const IDLE_MINUTES = 120;
@@ -35,7 +36,7 @@ const addrList = (a: AddressObject | AddressObject[] | undefined) =>
 
 @Injectable()
 export class WebmailService {
-  constructor(private db: Db, @Inject(CONFIG) private config: Config, private throttle: Throttle) {}
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private throttle: Throttle, private smime: SmimeService) {}
 
   private get cfg() {
     if (!this.config.webmail) throw new ServiceUnavailableException({ error: "webmail_unavailable", message: "Webmail isn't set up on this server yet. Use a mail app for now." });
@@ -155,8 +156,10 @@ export class WebmailService {
         const m = await c.fetchOne(String(uid), { source: true, flags: true }, { uid: true });
         if (!m || !m.source) throw new NotFoundException({ error: "not_found", message: "That message isn't in this folder any more." });
         if (!m.flags?.has("\\Seen")) await c.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
-        const p = await simpleParser(m.source);
+        const opened = await this.smime.openIncoming(ctx, m.source);
+        const p = await simpleParser(opened.source);
         return {
+          smime: opened.smime,
           uid, folder, subject: p.subject ?? "", date: p.date?.toISOString() ?? null, messageId: p.messageId ?? null, inReplyTo: p.inReplyTo ?? null, references: p.references ?? null,
           from: addrList(p.from), to: addrList(p.to), cc: addrList(p.cc), bcc: addrList(p.bcc), replyTo: addrList(p.replyTo),
           html: typeof p.html === "string" ? p.html : null,
@@ -169,12 +172,12 @@ export class WebmailService {
   }
 
   /** The attachments of one stored message, in the same order and numbering as read() shows them. */
-  private async attachmentsOf(c: ImapFlow, folder: string, uid: number) {
+  private async attachmentsOf(ctx: Ctx, c: ImapFlow, folder: string, uid: number) {
     const lock = await c.getMailboxLock(folder).catch(() => { throw new NotFoundException({ error: "no_folder", message: `There's no folder called “${folder}”.` }); });
     try {
       const m = await c.fetchOne(String(uid), { source: true }, { uid: true });
       if (!m || !m.source) throw new NotFoundException({ error: "not_found", message: "That message isn't in this folder any more." });
-      const p = await simpleParser(m.source);
+      const p = await simpleParser((await this.smime.openIncoming(ctx, m.source)).source);
       return p.attachments.filter((x) => x.contentDisposition !== "inline" || !x.cid)
         .map((a, i) => ({ filename: a.filename ?? `attachment-${i + 1}`, contentType: a.contentType || "application/octet-stream", content: a.content }));
     } finally { lock.release(); }
@@ -182,7 +185,7 @@ export class WebmailService {
 
   attachment(ctx: Ctx, folder: string, uid: number, index: number) {
     return this.withImap(ctx, async (c) => {
-      const a = (await this.attachmentsOf(c, folder, uid))[index];
+      const a = (await this.attachmentsOf(ctx, c, folder, uid))[index];
       if (!a) throw new NotFoundException({ error: "not_found", message: "That attachment doesn't exist." });
       return a;
     });
@@ -233,7 +236,7 @@ export class WebmailService {
     const cfg = this.cfg;
     const files: { filename: string; contentType: string; content: Buffer }[] = b.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType || "application/octet-stream", content: Buffer.from(a.content, "base64") }));
     if (b.include?.indexes.length) {
-      const kept = await this.attachmentsOf(c!, b.include.folder, b.include.uid);
+      const kept = await this.attachmentsOf(ctx, c!, b.include.folder, b.include.uid);
       for (const i of b.include.indexes) {
         const a = kept[i];
         if (!a) throw new BadRequestException({ error: "attachment_gone", message: "An attachment from the original message is no longer there. Remove it and try again." });
@@ -289,7 +292,8 @@ export class WebmailService {
 
   async send(ctx: Ctx, b: ComposeInput & { draftUid?: number }) {
     const needsImap = !!b.include?.indexes.length;
-    const raw = needsImap ? await this.withImap(ctx, (c) => this.compose(ctx, c, b, false)) : await this.compose(ctx, null, b, false);
+    const built = needsImap ? await this.withImap(ctx, (c) => this.compose(ctx, c, b, false)) : await this.compose(ctx, null, b, false);
+    const raw = await this.smime.protectOutgoing(ctx, built, [...b.to, ...b.cc, ...b.bcc], b.smime ?? {});
     await this.submit(ctx, [...b.to, ...b.cc, ...b.bcc], raw);
     // Keep a copy in Sent. If that fails the message has still gone, so say so rather than fail.
     let savedToSent = true;
@@ -309,8 +313,10 @@ export class WebmailService {
 }
 
 function hasAttachment(node: unknown): boolean {
-  const n = node as { disposition?: string; childNodes?: unknown[] } | undefined;
+  const n = node as { disposition?: string; type?: string; childNodes?: unknown[] } | undefined;
   if (!n) return false;
+  // S/MIME signatures and encrypted bodies are sent as "attachments" but aren't files people attached.
+  if (/^application\/(x-)?pkcs7-(signature|mime)$/i.test(n.type ?? "")) return false;
   if (n.disposition === "attachment") return true;
   return (n.childNodes ?? []).some(hasAttachment);
 }
@@ -335,6 +341,7 @@ export const ComposeBody = z.object({
   attachments: z.array(Attachment).max(20, "At most 20 files per message.").default([]),
   include: z.object({ folder: z.string().min(1).max(200), uid: z.number().int().positive(), indexes: z.array(z.number().int().min(0)).max(50) }).optional(),
   draftUid: z.number().int().positive().optional(),
+  smime: z.object({ sign: z.boolean().optional(), encrypt: z.boolean().optional() }).optional(),
 });
 export type ComposeInput = z.infer<typeof ComposeBody>;
 const SendBody = ComposeBody.refine((b) => b.to.length + b.cc.length + b.bcc.length > 0, { message: "Add at least one recipient.", path: ["to"] });

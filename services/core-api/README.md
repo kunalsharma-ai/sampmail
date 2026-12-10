@@ -240,6 +240,13 @@ My Email → Mail settings → Import mail copies a person's mail from their old
 - API (webmail session): `GET /v1/webmail/imports`, `POST /v1/webmail/imports` `{host, port, tls, username, password}`, `GET /v1/webmail/imports/:id`, `POST /v1/webmail/imports/:id/cancel`.
 - Tested against real Dovecot in `test/e2e/mail-import.test.ts` and in the browser with `apps/cloud-web/e2e/live-import.mjs`.
 
+## S/MIME signing and encryption
+My Email → Mail settings → Security (S/MIME): a person uploads their certificate as a `.p12`/`.pfx` file with its passphrase. The private key is kept sealed with a key derived (scrypt) from their mailbox password, so the server can only use it while they are signed in; it is never stored in the clear and never sent back.
+- Compose has Sign and Encrypt boxes (defaults set in settings). Signing is detached (`multipart/signed`, SHA-256), so mail apps without S/MIME still show the text. Encryption is AES-256-CBC to every recipient plus the sender (so Sent stays readable), and needs a certificate for each recipient: compose lists who is missing and won't send until they're removed or Encrypt is turned off. Signed or encrypted mail can't be scheduled ("Send later" is hidden).
+- Incoming mail is decrypted with the person's key and signatures are checked: the message shows a badge (signed and trusted, signed by an unknown authority, signature doesn't match, or encrypted). Trust uses the system's root certificates. When a valid signature's signer matches From, that certificate is kept, so replying encrypted just works.
+- API (webmail session): `GET/POST/DELETE /v1/webmail/smime`, `PUT /v1/webmail/smime/prefs`, `GET /v1/webmail/smime/peers?addresses=` and `smime: {sign, encrypt}` on send. reading a message (`GET /v1/webmail/messages/:uid`) includes `smime` {signed, encrypted, valid, trusted, signer}.
+- Checked against OpenSSL both ways (OpenSSL verifies and decrypts SampMail's mail; SampMail verifies and decrypts OpenSSL's) in `test/unit/smime.test.ts`, end to end with real Dovecot in `test/e2e/smime.test.ts`, and in the browser with `apps/cloud-web/e2e/live-smime.mjs`.
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).
