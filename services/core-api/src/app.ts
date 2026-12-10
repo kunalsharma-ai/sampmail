@@ -12,9 +12,13 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   // Writing mail in webmail carries attachments (base64), so those two routes take larger bodies.
   const big = Math.ceil(((config.webmail?.maxAttachmentBytes ?? 7 * 1048576) * 4) / 3) + 2_000_000;
-  if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts"], json({ limit: big }));
+  if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts", "/v1/webmail/schedule"], json({ limit: big }));
   // Contact imports and campaign content are bigger than ordinary requests.
   app.use(/^\/v1\/orgs\/[^/]+\/(lists\/[^/]+\/import|campaigns(\/[^/]+)?|automations(\/[^/]+)?|designs(\/[^/]+)?)$/, json({ limit: "6mb" }));
+  // Documents and pictures for AI analysis and AI Studio apps (10 MB files, base64-encoded).
+  app.use(/^\/v1\/(orgs\/[^/]+\/ai\/(documents|apps\/[^/]+\/(test|run))|ai\/apps\/[^/]+\/run)$/, json({ limit: "15mb" }));
+  // Writing and translation can carry long emails; AI Studio apps carry their instructions; test suites carry many cases.
+  app.use(/^\/v1\/(orgs\/[^/]+\/(ai\/(write|translate|apps(\/[^/]+)?|employees(\/[^/]+)?|suggestions\/[^/]+\/approve))|platform\/ai\/suites(\/[^/]+)?)$/, json({ limit: "1mb" }));
   // Mail for shared inboxes arrives whole, attachments included (25 MB of attachments, base64-encoded).
   app.use("/v1/relay/shared", raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
   // Replies written in a shared inbox can be long threads.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Image as ImageIcon, Lock, Mail, MessageSquare, Paperclip, PenSquare, Plus, RefreshCw, Search, Send, Settings, Sparkles, Tag, Trash2, UserRound, Users, X } from "lucide-react";
+import { ArrowLeft, Bot, FileSearch, Image as ImageIcon, Lock, Mail, MessageSquare, Paperclip, PenSquare, Plus, RefreshCw, Search, Send, Settings, Sparkles, Tag, Trash2, UserRound, Users, X } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, API_URL, ApiError, serverMeta, tokenStore, type Domain, can } from "@/lib/api";
@@ -13,8 +13,11 @@ type Status = "open" | "pending" | "closed" | "spam";
 interface Inbox { id: string; address: string; name: string; signature: string; hourly_limit: number; domain: string; receiving: boolean; open: number; unassigned: number; mine: number }
 interface ConvRow { id: string; subject: string; customer_email: string; customer_name: string; status: Status; assignee_id: string | null; assignee_name: string | null; tags: string[]; last_message_at: string; last_kind: "inbound" | "reply" | null; snippet: string | null; messages: number }
 interface Att { id: string; filename: string; contentType: string; size: number }
-interface Msg { id: string; kind: "inbound" | "reply" | "note"; from_email: string | null; from_name: string; to_email: string; cc: string; subject: string; text_body: string; html: string | null; auto_submitted: boolean; spam_flag: boolean; created_at: string; author_name: string | null; delivery_status: string | null; delivery_detail: string | null; attachments: Att[] }
+interface Msg { id: string; kind: "inbound" | "reply" | "note"; from_email: string | null; from_name: string; to_email: string; cc: string; subject: string; text_body: string; html: string | null; auto_submitted: boolean; spam_flag: boolean; created_at: string; author_name: string | null; ai_employee_id?: string | null; delivery_status: string | null; delivery_detail: string | null; attachments: Att[] }
 interface Conv extends Omit<ConvRow, "last_kind" | "snippet" | "messages"> { inbox_id: string; inbox_address: string; inbox_name: string; messages: Msg[]; team: { id: string; name: string }[]; history: { id: string; subject: string; status: Status; last_message_at: string }[] }
+
+interface Suggestion { id: string; status: "drafted" | "sent" | "approved" | "discarded" | "failed" | "skipped" | "queued"; category: string | null; priority: string | null; sentiment: string | null; summary: string | null; draft: string | null; answered: boolean | null; sources: { id: string; title: string }[]; note: string | null; employee_name: string; job_title: string; colour: string; mode: "suggest" | "auto" }
+interface DocResult { document: { filename: string; format: string; pages: number | null }; documentType?: string; summary?: string; keyPoints?: string[]; actionItems?: string[] }
 
 const STATUS: Record<Status, [string, string]> = { open: ["Open", "tone-info"], pending: ["Waiting on customer", ""], closed: ["Closed", "tone-ok"], spam: ["Spam", "tone-danger"] };
 const DELIVERY: Record<string, [string, string]> = { queued: ["Sending", ""], sending: ["Sending", ""], deferred: ["Retrying", "tone-warn"], accepted: ["Handed over", "tone-ok"], failed: ["Not delivered", "tone-danger"], bounced: ["Bounced", "tone-danger"], complained: ["Marked as spam", "tone-danger"] };
@@ -221,8 +224,25 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
   const [aiBusy, setAiBusy] = useState<"reply" | "summarise" | null>(null);
   const [summary, setSummary] = useState<string | null>(null);
   const [sources, setSources] = useState<{ id: string; title: string }[]>([]);
+  const [helpers, setHelpers] = useState<Suggestion[]>([]);
+  const [fromJob, setFromJob] = useState<string | null>(null);
+  const [doc, setDoc] = useState<{ att: Att; busy: boolean; r?: DocResult; err?: string } | null>(null);
   useEffect(() => { serverMeta().then((m) => setAi(!!m.ai)).catch(() => setAi(false)); }, []);
-  useEffect(() => { setSummary(null); setSources([]); }, [id]);
+  useEffect(() => { setSummary(null); setSources([]); setFromJob(null); setDoc(null); }, [id]);
+  const loadHelpers = useCallback(async () => { if (!ai) return; try { setHelpers(await api<Suggestion[]>("GET", `/orgs/${orgId}/ai/conversations/${id}`)); } catch { setHelpers([]); } }, [ai, orgId, id]);
+  useEffect(() => { void loadHelpers(); }, [loadHelpers, tick]);
+  const takeDraft = (h: Suggestion) => {
+    if (text.trim() && !window.confirm("Replace what you've written with this suggested reply?")) return;
+    setMode("reply"); setText(h.draft ?? ""); setSources(h.sources); setFromJob(h.id);
+  };
+  const discard = async (h: Suggestion) => {
+    try { await api("POST", `/orgs/${orgId}/ai/suggestions/${h.id}/discard`); if (fromJob === h.id) setFromJob(null); notify(`${h.employee_name}'s suggestion discarded.`); void loadHelpers(); } catch (e) { setErr(errText(e)); }
+  };
+  const analyse = async (att: Att) => {
+    setDoc({ att, busy: true });
+    try { setDoc({ att, busy: false, r: await api<DocResult>("POST", `/orgs/${orgId}/ai/documents`, { mode: "summary", attachment: { conversationId: id, attachmentId: att.id } }) }); }
+    catch (e) { setDoc({ att, busy: false, err: errText(e) }); }
+  };
   // Suggestions only: the person reads and edits them before anything is sent.
   const suggest = async (task: "reply" | "summarise") => {
     if (task === "reply" && text.trim() && !window.confirm("Replace what you've written with a suggested reply?")) return;
@@ -252,7 +272,10 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
       if (mode === "note") { setC(await api<Conv>("POST", `/orgs/${orgId}/conversations/${id}/notes`, { text })); notify("Note added. Only your team sees it."); }
       else {
         const list = cc.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
-        setC(await api<Conv>("POST", `/orgs/${orgId}/conversations/${id}/reply`, { text, cc: list, then }));
+        // A reply started from an AI employee's suggestion is recorded against it (sent as is, or edited).
+        if (fromJob && !list.length) setC(await api<Conv>("POST", `/orgs/${orgId}/ai/suggestions/${fromJob}/approve`, { text, then }));
+        else setC(await api<Conv>("POST", `/orgs/${orgId}/conversations/${id}/reply`, { text, cc: list, then }));
+        setFromJob(null); void loadHelpers();
         notify(then === "closed" ? "Reply sent and conversation closed." : "Reply sent.");
       }
       setText(""); setCc(""); setErr(null); onChanged();
@@ -287,8 +310,47 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
       </div>
 
       <ol className="list-none p-0 m-0 grid gap-2" aria-label="Messages">
-        {c.messages.map((m) => <Item key={m.id} m={m} inbox={c.inbox_address} onDownload={download} />)}
+        {c.messages.map((m) => <Item key={m.id} m={m} inbox={c.inbox_address} onDownload={download} onAnalyse={ai ? analyse : undefined} />)}
       </ol>
+
+      {doc && (
+        <section className="p-3 rounded-[14px] grid gap-1.5 text-[13px]" style={{ background: "var(--surface)" }} aria-label={`About ${doc.att.filename}`}>
+          <div className="flex items-center gap-2"><FileSearch size={14} /><b className="flex-1 truncate">{doc.att.filename}</b><button className="btn btn-sm" aria-label="Close" onClick={() => setDoc(null)}><X size={12} /></button></div>
+          {doc.busy && <p className="muted m-0">Reading the file on SampMail's own AI…</p>}
+          {doc.err && <p role="alert" className="tone-danger m-0">{doc.err}</p>}
+          {doc.r && <>
+            <div><span className="chip">{doc.r.documentType || doc.r.document.format}</span> <span className="faint">{doc.r.document.format}{doc.r.document.pages ? ` · ${doc.r.document.pages} page${doc.r.document.pages > 1 ? "s" : ""}` : ""}</span></div>
+            <p className="m-0">{doc.r.summary}</p>
+            {doc.r.keyPoints && doc.r.keyPoints.length > 0 && <ul className="m-0 pl-5">{doc.r.keyPoints.map((k) => <li key={k}>{k}</li>)}</ul>}
+            {doc.r.actionItems && doc.r.actionItems.length > 0 && <div><b>To do:</b> {doc.r.actionItems.join(" · ")}</div>}
+            <span className="faint">AI summary: check the file before relying on it.</span>
+          </>}
+        </section>
+      )}
+
+      {helpers.length > 0 && (
+        <section className="grid gap-2" aria-label="AI employees">
+          {helpers.map((h) => (
+            <div key={h.id} className="p-3 rounded-[14px] grid gap-1.5 text-[13px]" style={{ background: `color-mix(in srgb, ${h.colour} 10%, var(--surface))`, border: `1px solid color-mix(in srgb, ${h.colour} 35%, transparent)` }}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="grid place-items-center rounded-full text-white" style={{ background: h.colour, width: 24, height: 24 }}><Bot size={13} /></span>
+                <b>{h.employee_name}</b><span className="muted">{h.job_title || "AI employee"}</span>
+                {h.category && <span className="chip">{h.category}</span>}
+                {h.priority && h.priority !== "normal" && <span className={`chip ${h.priority === "urgent" || h.priority === "high" ? "tone-danger" : ""}`}>{h.priority}</span>}
+                {h.sentiment === "negative" && <span className="chip tone-warn">upset</span>}
+                <span className="faint ml-auto">{({ drafted: "Suggested a reply", sent: "Replied automatically", approved: "Reply sent by the team", discarded: "Discarded", failed: "Couldn't help", skipped: "Stepped aside", queued: "Working on it…" } as const)[h.status]}</span>
+              </div>
+              {h.summary && <p className="m-0">{h.summary}</p>}
+              {h.note && h.status !== "approved" && <p className="m-0 muted">{h.note}</p>}
+              {h.status === "drafted" && h.draft && <>
+                <div className="whitespace-pre-wrap p-2 rounded-[10px]" style={{ background: "var(--glass)" }} aria-label={`${h.employee_name}'s suggested reply`}>{h.draft}</div>
+                {h.sources.length > 0 && <span className="text-[12px] muted">From: {h.sources.map((x) => x.title).join(", ")}</span>}
+                <div className="flex gap-2 flex-wrap"><button className="btn btn-sm btn-primary" onClick={() => takeDraft(h)}><PenSquare size={13} /> Use this reply</button><button className="btn btn-sm" onClick={() => void discard(h)}>Discard</button></div>
+              </>}
+            </div>
+          ))}
+        </section>
+      )}
 
       {c.status === "spam" ? <p className="text-[13px] muted m-0">Marked as spam. Move it to Open to reply.</p> : (
         <form className="grid gap-2 p-3 rounded-[14px]" style={{ background: "var(--surface)" }} onSubmit={submit}>
@@ -301,6 +363,7 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
               <button type="button" className="btn btn-sm" disabled={!!aiBusy} onClick={() => void suggest("reply")}><Sparkles size={14} /> {aiBusy === "reply" ? "Writing…" : "Suggest a reply"}</button>
               <button type="button" className="btn btn-sm" disabled={!!aiBusy} onClick={() => void suggest("summarise")}>{aiBusy === "summarise" ? "Summarising…" : "Summarise"}</button>
               {sources.length > 0 && <span className="text-[12px] muted">Based on: {sources.map((x) => x.title).join(", ")}</span>}
+              {fromJob && <span className="chip"><Bot size={12} /> From an AI employee's suggestion<button type="button" className="ml-1" aria-label="Write my own instead" onClick={() => setFromJob(null)}><X size={11} /></button></span>}
             </div>
           )}
           {summary && <div className="text-[13px] p-3 rounded-[10px] whitespace-pre-wrap" style={{ background: "var(--glass)" }} aria-label="Summary"><b className="block mb-1">Summary (AI, check before relying on it)</b>{summary}</div>}
@@ -327,7 +390,7 @@ function Conversation({ id, tick, meId, onBack, onChanged }: { id: string; tick:
   );
 }
 
-function Item({ m, inbox, onDownload }: { m: Msg; inbox: string; onDownload: (a: Att) => void }) {
+function Item({ m, inbox, onDownload, onAnalyse }: { m: Msg; inbox: string; onDownload: (a: Att) => void; onAnalyse?: (a: Att) => void }) {
   const [images, setImages] = useState(false);
   const [showHtml, setShowHtml] = useState(true);
   const note = m.kind === "note", reply = m.kind === "reply";
@@ -339,6 +402,7 @@ function Item({ m, inbox, onDownload }: { m: Msg; inbox: string; onDownload: (a:
         {note ? <Lock size={12} /> : reply ? <Send size={12} /> : <MessageSquare size={12} />}
         <b className="text-[13px]">{who}</b>
         {reply && <span className="muted">replied as {inbox}{m.cc ? ` · cc ${m.cc}` : ""}</span>}
+        {reply && m.ai_employee_id && <span className="chip" style={{ color: "var(--violet, #875CFF)" }}><Bot size={11} /> AI employee, sent automatically</span>}
         {!note && !reply && m.from_name && <span className="muted break-all">{m.from_email}</span>}
         <span className="faint">{full(m.created_at)}</span>
         {note && <span className="tone-warn">Internal note · the customer can't see this</span>}
@@ -352,7 +416,7 @@ function Item({ m, inbox, onDownload }: { m: Msg; inbox: string; onDownload: (a:
           <iframe key={String(images)} title={`Message from ${who}`} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={mailDoc(m.html, images)} className="w-full rounded-[10px] bg-white" style={{ height: 320, border: "1px solid var(--border)" }} />
         </>
       ) : <div className="whitespace-pre-wrap break-words">{m.text_body}</div>}
-      {m.attachments.length > 0 && <div className="flex gap-1.5 flex-wrap">{m.attachments.map((a) => <button key={a.id} className="chip cursor-pointer" onClick={() => onDownload(a)} aria-label={`Download ${a.filename}`}><Paperclip size={12} /> {a.filename} · {size(a.size)}</button>)}</div>}
+      {m.attachments.length > 0 && <div className="flex gap-1.5 flex-wrap">{m.attachments.map((a) => <span key={a.id} className="flex gap-1"><button className="chip cursor-pointer" onClick={() => onDownload(a)} aria-label={`Download ${a.filename}`}><Paperclip size={12} /> {a.filename} · {size(a.size)}</button>{onAnalyse && <button className="chip cursor-pointer" onClick={() => onAnalyse(a)} aria-label={`Summarise ${a.filename} with AI`} title="Summarise with SampMail AI"><FileSearch size={12} /></button>}</span>)}</div>}
     </li>
   );
 }

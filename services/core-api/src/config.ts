@@ -32,7 +32,12 @@ export interface Config {
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number;
     /** ManageSieve (Dovecot Pigeonhole, usually port 4190) for mail rules and automatic replies. Unset: those are off. */
-    sieve?: { host: string; port: number; tls: "tls" | "starttls" | "none" } | null } | null;
+    sieve?: { host: string; port: number; tls: "tls" | "starttls" | "none" } | null;
+    /**
+     * A Dovecot master user, so SampMail can reach a mailbox when its owner isn't signed in: snoozed mail coming back,
+     * a scheduled message's copy in Sent, mail imports. Signs in as "<address><separator><user>". Unset: those are off.
+     */
+    master?: { user: string; password: string; separator: string } | null } | null;
   /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
   seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null;
     /** GST Letter of Undertaking (ARN): with it, invoices to customers outside India are exports without IGST. Without it, IGST is charged. */
@@ -51,7 +56,12 @@ export interface Config {
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
   platformAdmins?: string[];
   /** SampMail's own model server (vLLM's OpenAI-compatible API). Null: AI features are off and say so. */
-  ai?: { baseUrl: string; model: string; apiKey: string | null; timeoutMs: number; monthlyRequests: number } | null;
+  ai?: {
+    baseUrl: string; model: string; apiKey: string | null; timeoutMs: number; monthlyRequests: number;
+    /** Optional second and third models on SampMail's own servers: for knowledge search by meaning, and for pictures. */
+    embedding?: { baseUrl: string; model: string; apiKey: string | null } | null;
+    vision?: { baseUrl: string; model: string; apiKey: string | null } | null;
+  } | null;
   /** Redis that every API server shares for sign-in throttling. Unset: each server counts on its own (one server). */
   redisUrl?: string | null;
   /** Allow identity providers on plain http (local testing only). */
@@ -69,7 +79,7 @@ export interface Config {
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
-const HOSTED_AI = /(^|\.)(openai\.com|anthropic\.com|googleapis\.com|openai\.azure\.com|cognitiveservices\.azure\.com|openrouter\.ai|together\.xyz|together\.ai|groq\.com|mistral\.ai|cohere\.ai|cohere\.com|fireworks\.ai|deepseek\.com|x\.ai|perplexity\.ai|replicate\.com|huggingface\.co|amazonaws\.com)$/i;
+export const HOSTED_AI = /(^|\.)(openai\.com|anthropic\.com|googleapis\.com|openai\.azure\.com|cognitiveservices\.azure\.com|openrouter\.ai|together\.xyz|together\.ai|groq\.com|mistral\.ai|cohere\.ai|cohere\.com|fireworks\.ai|deepseek\.com|x\.ai|perplexity\.ai|replicate\.com|huggingface\.co|amazonaws\.com)$/i;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const need = (k: string) => {
@@ -128,6 +138,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         rejectUnauthorized: env.WEBMAIL_TLS_INSECURE !== "true",
         // Files attached to one message, before encoding. 7 MB stays under Postfix's default 10 MB message_size_limit once base64-encoded.
         maxAttachmentBytes: Math.round(Number(env.WEBMAIL_MAX_ATTACHMENT_MB ?? 7) * 1024 * 1024),
+        master: env.MAIL_MASTER_USER && env.MAIL_MASTER_PASSWORD ? { user: env.MAIL_MASTER_USER, password: env.MAIL_MASTER_PASSWORD, separator: env.MAIL_MASTER_SEPARATOR || "*" } : null,
         sieve: env.WEBMAIL_SIEVE_HOST ? { host: env.WEBMAIL_SIEVE_HOST, port: Number(env.WEBMAIL_SIEVE_PORT ?? 4190), tls: tls("WEBMAIL_SIEVE_TLS", "starttls") } : null,
       };
     })() : null,
@@ -155,7 +166,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       const url = new URL(env.AI_BASE_URL);
       // The master spec forbids hosted AI services in production: only SampMail's own model servers.
       if (HOSTED_AI.test(url.hostname)) throw new Error("AI_BASE_URL must point at SampMail's own model server (vLLM), not a hosted AI service.");
-      return { baseUrl: env.AI_BASE_URL.replace(/\/+$/, ""), model: need("AI_MODEL"), apiKey: env.AI_API_KEY || null, timeoutMs: Number(env.AI_TIMEOUT_MS ?? 60_000), monthlyRequests: Number(env.AI_MONTHLY_REQUESTS_PER_ORG ?? 2000) };
+      const extra = (prefix: "AI_EMBEDDING" | "AI_VISION") => {
+        if (!env[`${prefix}_MODEL`]) return null;
+        const base = (env[`${prefix}_BASE_URL`] || env.AI_BASE_URL!).replace(/\/+$/, "");
+        if (HOSTED_AI.test(new URL(base).hostname)) throw new Error(`${prefix}_BASE_URL must point at SampMail's own model server, not a hosted AI service.`);
+        return { baseUrl: base, model: env[`${prefix}_MODEL`]!, apiKey: env[`${prefix}_API_KEY`] || env.AI_API_KEY || null };
+      };
+      return { baseUrl: env.AI_BASE_URL.replace(/\/+$/, ""), model: need("AI_MODEL"), apiKey: env.AI_API_KEY || null, timeoutMs: Number(env.AI_TIMEOUT_MS ?? 60_000), monthlyRequests: Number(env.AI_MONTHLY_REQUESTS_PER_ORG ?? 2000),
+        embedding: extra("AI_EMBEDDING"), vision: extra("AI_VISION") };
     })() : null,
     geo: {
       header: env.GEOIP_HEADER?.trim().toLowerCase() || null,

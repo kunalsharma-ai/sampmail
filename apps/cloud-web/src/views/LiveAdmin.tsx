@@ -7,10 +7,11 @@ import { useStore } from "@/lib/store";
 import { api, ApiError } from "@/lib/api";
 import { inr, money } from "@/lib/money";
 import { InfoButton } from "@/components/InfoButton";
+import { AiModelsTab } from "./LiveAdminAi";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
 
-type Tab = "overview" | "orgs" | "people" | "features" | "prices" | "payments" | "invoices" | "resellers" | "staff";
+type Tab = "overview" | "orgs" | "people" | "features" | "ai" | "prices" | "payments" | "invoices" | "resellers" | "staff";
 interface Overview {
   product: "cloud" | "core";
   counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
@@ -53,6 +54,7 @@ export function LiveAdmin() {
   const has = (p: string) => (me.platformPermissions ?? []).includes(p) || me.platformRole === undefined;
   const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"]];
   if (has("platform.features")) tabs.push(["features", "Features"]);
+  if (has("platform.infrastructure")) tabs.push(["ai", "AI models"]);
   if (cloud && has("platform.billing")) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
   tabs.push(["staff", "Platform team"]);
   return (
@@ -70,6 +72,7 @@ export function LiveAdmin() {
         {tab === "orgs" && <Orgs cloud={cloud} />}
         {tab === "people" && <People />}
         {tab === "features" && <Features />}
+        {tab === "ai" && <AiModelsTab />}
         {tab === "prices" && <Prices />}
         {tab === "payments" && <Payments />}
         {tab === "invoices" && <Invoices />}

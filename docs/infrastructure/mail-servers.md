@@ -127,6 +127,27 @@ On the API set `WEBMAIL_SIEVE_HOST` (and `WEBMAIL_SIEVE_PORT`, `WEBMAIL_SIEVE_TL
 the same TLS certificate as IMAP. Forwarded mail and automatic replies leave through `submission_host`, so Postfix
 there must relay for the Dovecot host and DKIM-sign as usual.
 
+### Background access (master user)
+
+Snoozed mail coming back, and the copy of a scheduled message in Sent, happen while the person is signed out, so the
+API signs in to their mailbox as a Dovecot master user (`<address>*<master user>`). Tested config:
+
+```
+auth_master_user_separator = *
+passdb {
+  driver = passwd-file
+  args = /etc/dovecot/master-users     # sampmail-bg:{SHA512-CRYPT}$6$…   (doveadm pw -s SHA512-CRYPT)
+  master = yes
+}
+```
+
+Put this passdb before the SQL one. On the API set `MAIL_MASTER_USER` and `MAIL_MASTER_PASSWORD`. Allow the master
+login only from the API's address (`allow_nets` in the passwd-file's extra fields, e.g. `sampmail-bg:{…}::::::allow_nets=10.0.0.5`).
+Suspended mailboxes still can't be reached, because the user lookup goes through `mail_users`.
+
+Scheduled messages leave through the same relay as module mail (`SMTP_RELAY_HOST`), DKIM-signed by the API with the
+domain's key, from the mailbox's own address.
+
 ## Notes
 
 - Deleting a mailbox in SampMail stops sign-in and delivery immediately. The stored mail under `/var/vmail/<domain>/<local>/`

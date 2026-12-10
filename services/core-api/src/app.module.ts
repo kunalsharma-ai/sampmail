@@ -37,6 +37,12 @@ import { RolesController, RolesService } from "./orgs/roles.js";
 import { defaultRemote, OrgServersController, PlatformServersController, REMOTE, ServerRelayController, ServersService } from "./servers/servers.js";
 import { FeatureGate, FeatureSwitches } from "./platform/features.js";
 import { AiController, AiService } from "./ai/ai.js";
+import { AiModels, AiRegistryController, AiRegistryService } from "./ai/models.js";
+import { DocumentsController, DocumentsService } from "./ai/documents.js";
+import { EvalController, EvalService } from "./ai/evals.js";
+import { EmployeesController, EmployeesService } from "./ai/employees.js";
+import { StudioApiController, StudioController, StudioService } from "./ai/studio.js";
+import { AiWorker } from "./ai/worker.js";
 import { PasskeyController, PasskeyService } from "./identity/passkeys.js";
 import { SsoController, SsoService } from "./identity/sso.js";
 import { SamlService } from "./identity/saml.js";
@@ -52,6 +58,7 @@ import { TrackingController } from "./campaigns/tracking.js";
 import { DeliveryGuard, IntelligenceController, IntelligenceService } from "./reports/intelligence.js";
 import { DEFAULT_ATTACHMENT_BYTES, WebmailController, WebmailService } from "./webmail/webmail.js";
 import { MailSettingsController, MailSettingsService } from "./webmail/settings.js";
+import { LaterController, LaterService, LaterWorker } from "./webmail/later.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
 
@@ -69,11 +76,11 @@ class HealthController {
 /** What a signed-out client may know about this server: which product it is and how to reach SMTP submission. */
 @Controller("meta")
 class MetaController {
-  constructor(@Inject(CONFIG) private config: Config, private switches: FeatureSwitches) {}
+  constructor(@Inject(CONFIG) private config: Config, private switches: FeatureSwitches, private aiModels: AiModels) {}
   @Public() @Get()
   async meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailRules: !!this.config.webmail?.sieve, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud", ai: !!this.config.ai, sso: !!this.config.publicApiUrl, features: await this.switches.all() };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailRules: !!this.config.webmail?.sieve, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud", ai: !!(await this.aiModels.resolve("chat")), sso: !!this.config.publicApiUrl, features: await this.switches.all() };
   }
 }
 
@@ -90,7 +97,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController],
+      controllers: [LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
@@ -100,7 +107,7 @@ export class AppModule {
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_INTERCEPTOR, useClass: FeatureGate },
         FeatureSwitches, GeoService, FxRates, ServersService, PlatformAccess, StaffService, RolesService,
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, MailSettingsService, ListsService, CampaignsService, CampaignWorker, SegmentsService, ContactsService, IntelligenceService, DeliveryGuard, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, AddonsService, ResellerService, PlatformService, AiService, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
+        LaterService, LaterWorker, AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, MailSettingsService, ListsService, CampaignsService, CampaignWorker, SegmentsService, ContactsService, IntelligenceService, DeliveryGuard, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, AddonsService, ResellerService, PlatformService, AiService, AiModels, AiRegistryService, DocumentsService, EvalService, EmployeesService, StudioService, AiWorker, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
       ],
       exports: [CONFIG],
     };

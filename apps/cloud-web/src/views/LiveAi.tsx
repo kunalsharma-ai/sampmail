@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BookOpen, Copy, Plus, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
+import { Documents, Translate } from "./LiveAiTools";
+import { Employees } from "./LiveAiEmployees";
+import { Studio } from "./LiveAiStudio";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, ApiError, can } from "@/lib/api";
@@ -10,8 +13,8 @@ import { InfoButton } from "@/components/InfoButton";
 /** Live AI Centre: writing help on SampMail's own model server, the knowledge base, usage and the on/off switch. */
 
 type Task = "draft" | "rewrite" | "shorten" | "subjects";
-interface Status { configured: boolean; model: string | null; enabled: boolean; usage: { requests: number; failed: number; prompt_tokens: number; completion_tokens: number; avg_ms: number; limit: number | null; byTask: { task: string; n: number }[] }; knowledgeArticles: number }
-interface ArticleRow { id: string; title: string; snippet: string; tags?: string[]; updated_at?: string; updated_by?: string | null }
+interface Status { configured: boolean; model: string | null; enabled: boolean; models: { chat: string | null; embedding: string | null; vision: string | null }; meaningSearch: { chunks: number; indexed: number } | null; usage: { requests: number; failed: number; prompt_tokens: number; completion_tokens: number; avg_ms: number; limit: number | null; byTask: { task: string; n: number }[] }; knowledgeArticles: number }
+interface ArticleRow { id: string; title: string; snippet: string; match?: "words" | "meaning" | "both"; tags?: string[]; updated_at?: string; updated_by?: string | null }
 interface Article { id: string; title: string; body: string; tags: string[] }
 
 const TASKS: [Task, string, string][] = [
@@ -20,12 +23,15 @@ const TASKS: [Task, string, string][] = [
   ["shorten", "Make it shorter", "Paste the email to shorten"],
   ["subjects", "Subject lines", "Paste the email that needs a subject"],
 ];
-const TASK_NAME: Record<string, string> = { draft: "Write from notes", rewrite: "Improve", shorten: "Shorten", subjects: "Subject lines", summarise: "Summaries", reply: "Suggested replies" };
+const TASK_NAME: Record<string, string> = { draft: "Write from notes", rewrite: "Improve", shorten: "Shorten", subjects: "Subject lines", summarise: "Summaries", reply: "Suggested replies", translate: "Translation", doc_summary: "Document summaries", doc_extract: "Details from documents", doc_ask: "Questions about documents", doc_text: "Reading pictures", employee: "AI employees", studio: "AI Studio apps", embed: "Indexing for search by meaning", search: "Searches by meaning" };
+type TabKey = "write" | "translate" | "docs" | "kb" | "employees" | "studio" | "usage";
 const errOf = (e: unknown) => (e as ApiError).message ?? "Something went wrong.";
 
 export function LiveAi() {
   const { orgId, org } = useSession();
-  const [tab, setTab] = useState<"write" | "kb" | "usage">("write");
+  const [tab, setTab] = useState<TabKey>(() => (typeof window !== "undefined" && /studio/.test(window.location.hash) ? "studio" : "write"));
+  const [models, setModels] = useState<{ id: string | null; name: string; kind: string }[]>([]);
+  useEffect(() => { api<typeof models>("GET", `/orgs/${orgId}/ai/models`).then(setModels).catch(() => setModels([])); }, [orgId]);
   const [st, setSt] = useState<Status | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => { try { setSt(await api<Status>("GET", `/orgs/${orgId}/ai`)); setErr(null); } catch (e) { setErr(errOf(e)); } }, [orgId]);
@@ -42,10 +48,14 @@ export function LiveAi() {
       {st && !st.configured && <div role="status" className="glass p-4 mt-4 tone-warn">The AI model server hasn't been connected to this SampMail yet, so writing help is unavailable. The knowledge base works already. (For the hosting team: set AI_BASE_URL and AI_MODEL to the vLLM server.)</div>}
       {st && st.configured && !st.enabled && <div role="status" className="glass p-4 mt-4 tone-warn">AI is turned off for {org?.name}. An owner or admin can turn it on under Usage and settings.</div>}
       <div className="tabs mt-5" role="tablist" aria-label="AI Centre sections">
-        {([["write", "Writing assistant"], ["kb", `Knowledge base${st ? ` (${st.knowledgeArticles})` : ""}`], ["usage", "Usage and settings"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+        {([["write", "Writing assistant"], ["translate", "Translate"], ["docs", "Documents"], ["kb", `Knowledge base${st ? ` (${st.knowledgeArticles})` : ""}`], ["employees", "AI employees"], ["studio", "AI Studio"], ["usage", "Usage and settings"]] as [TabKey, string][]).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => { setTab(k); if (k === "usage" || k === "kb") void load(); }}>{l}</button>)}
       </div>
       {tab === "write" && <Writer onUsed={load} disabled={!st?.configured || !st?.enabled} />}
-      {tab === "kb" && <Knowledge onChanged={load} canEdit={can(org, "knowledge.manage")} />}
+      {tab === "translate" && <Translate onUsed={load} disabled={!st?.configured || !st?.enabled} />}
+      {tab === "docs" && <Documents onUsed={load} disabled={!st?.configured || !st?.enabled} vision={!!st?.models?.vision} />}
+      {tab === "employees" && <Employees canManage={can(org, "ai.manage")} models={models} />}
+      {tab === "studio" && <Studio canBuild={can(org, "ai.use")} disabled={!st?.configured || !st?.enabled} models={models} />}
+      {tab === "kb" && <Knowledge onChanged={load} meaning={st?.meaningSearch ?? null} canEdit={can(org, "knowledge.manage")} />}
       {tab === "usage" && st && <Usage st={st} canSet={can(org, "ai.manage")} onSaved={setSt} />}
     </div>
   );
@@ -91,7 +101,7 @@ function Writer({ onUsed, disabled }: { onUsed: () => void; disabled: boolean })
   );
 }
 
-function Knowledge({ onChanged, canEdit }: { onChanged: () => void; canEdit: boolean }) {
+function Knowledge({ onChanged, canEdit, meaning }: { onChanged: () => void; canEdit: boolean; meaning: Status["meaningSearch"] }) {
   const { orgId } = useSession();
   const { notify } = useStore();
   const [rows, setRows] = useState<ArticleRow[] | null>(null);
@@ -104,7 +114,8 @@ function Knowledge({ onChanged, canEdit }: { onChanged: () => void; canEdit: boo
   if (edit) return <ArticleEditor a={edit === "new" ? null : edit} canEdit={canEdit} onDone={(msg) => { setEdit(null); if (msg) notify(msg); void load(); onChanged(); }} />;
   return (
     <div className="grid gap-3 mt-4">
-      <p className="text-[14px] muted m-0 max-w-[820px]">Answers your team gives often: returns, delivery times, opening hours. “Suggest a reply” in shared inboxes looks here first and says which articles it used.</p>
+      <p className="text-[14px] muted m-0 max-w-[820px]">Answers your team gives often: returns, delivery times, opening hours. “Suggest a reply”, AI employees and AI Studio apps look here first and say which articles they used.{meaning ? " Search understands meaning too, so “when do I get my money back?” finds “Refunds”, in English, Hindi and other languages." : ""}</p>
+      {meaning && meaning.chunks > meaning.indexed && <p role="status" className="text-[13px] tone-info m-0">Preparing search by meaning: {meaning.indexed} of {meaning.chunks} passages done. Searching by words works meanwhile.</p>}
       <div className="flex gap-2 flex-wrap">
         <form className="flex gap-2 flex-1 min-w-[260px] max-w-[560px]" role="search" onSubmit={(e) => { e.preventDefault(); setActive(q.trim()); }}>
           <input className="input flex-1" aria-label="Search articles" placeholder="Search, e.g. “when do I get my refund?”" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -117,7 +128,7 @@ function Knowledge({ onChanged, canEdit }: { onChanged: () => void; canEdit: boo
         {rows?.length === 0 && <p className="glass p-4 muted m-0">{active ? "Nothing matches." : "No articles yet."}</p>}
         {rows?.map((r) => (
           <button key={r.id} className="glass p-4 text-left grid gap-1 cursor-pointer border-0" onClick={() => void open(r.id)}>
-            <b className="flex items-center gap-2"><BookOpen size={15} />{r.title}</b>
+            <b className="flex items-center gap-2"><BookOpen size={15} />{r.title}{r.match && r.match !== "words" && <span className="chip text-[11px] font-normal">{r.match === "both" ? "words and meaning" : "similar meaning"}</span>}</b>
             <span className="text-[13px] muted">{r.snippet.replace(/[«»]/g, "")}</span>
             {r.tags && r.tags.length > 0 && <span className="flex gap-1">{r.tags.map((t) => <span key={t} className="chip">{t}</span>)}</span>}
           </button>
@@ -171,7 +182,10 @@ function Usage({ st, canSet, onSaved }: { st: Status; canSet: boolean; onSaved: 
         <section className="glass p-5 grid gap-2 content-start"><b>Used for (last 30 days)</b>{u.byTask.length === 0 ? <p className="muted m-0 text-[14px]">Not used yet.</p> : u.byTask.map((t) => <div key={t.task} className="flex text-[14px]"><span className="flex-1">{TASK_NAME[t.task] ?? t.task}</span><b>{t.n.toLocaleString("en-IN")}</b></div>)}</section>
         <section className="glass p-5 grid gap-2 content-start">
           <b>Privacy</b>
-          <p className="text-[14px] m-0">The model runs on SampMail's own servers{st.model ? ` (${st.model})` : ""}. SampMail counts requests for this page but doesn't keep what was asked or written. Internal notes in shared inboxes are never sent to the model.</p>
+          <p className="text-[14px] m-0">The models run on SampMail's own servers. SampMail counts requests for this page but doesn't keep what was asked or written. Internal notes in shared inboxes are never sent to the model, and documents you upload aren't stored.</p>
+          <ul className="list-none m-0 p-0 grid gap-1 text-[13px]" aria-label="Models">
+            {([["Writing and answers", st.models?.chat], ["Search by meaning", st.models?.embedding], ["Reading pictures", st.models?.vision]] as const).map(([l, m]) => <li key={l} className="flex gap-2"><span className="flex-1 muted">{l}</span>{m ? <b>{m}</b> : <span className="faint">Not connected</span>}</li>)}
+          </ul>
           {canSet ? <div><button className={`btn ${st.enabled ? "" : "btn-primary"}`} onClick={() => void toggle()}>{st.enabled ? "Turn AI off for this organisation" : "Turn AI on"}</button></div> : <p className="text-[13px] muted m-0">Owners and admins can turn AI off for the organisation.</p>}
         </section>
       </div>

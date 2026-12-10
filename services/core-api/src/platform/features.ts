@@ -94,6 +94,8 @@ const RULES: Rule[] = [
   { re: /^\/v1\/orgs\/([^/]+)\/designs(\/|$)/, any: ["templates"], plan: true },
   { re: /^\/v1\/orgs\/([^/]+)\/reports(\/|$)/, any: ["deliveryReports"], plan: true, planReads: true },
   { re: /^\/v1\/orgs\/([^/]+)\/(ai|kb)(\/|$)/, any: ["ai"], plan: true },
+  // AI Studio apps run by other systems: the plan check uses the API key's organisation (studio.ts).
+  { re: /^\/v1\/ai\//, any: ["ai"] },
   { re: /^\/v1\/orgs\/([^/]+)\/sso$/, any: ["sso"], plan: true },
   { re: /^\/v1\/auth\/sso\//, any: ["sso"] },
   { re: /^\/v1\/orgs\/([^/]+)\/scim(\/|$)/, any: ["sso"], plan: true },
