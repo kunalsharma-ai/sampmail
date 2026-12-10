@@ -315,7 +315,75 @@ function Prices() {
         {adding && <PlanEditor key="new" p={blank} isNew onSaved={(x) => { setPlans(x); setAdding(false); }} onCancel={() => setAdding(false)} />}
         {plans?.map((p) => <PlanEditor key={p.id} p={p} onSaved={setPlans} />)}
       </div>
+      <AddonPrices />
     </div>
+  );
+}
+
+interface AddonPrice { kind: "sends" | "storage" | "ip" | "ai"; name: string; unit: string; per_seat: boolean; price_paise: number; price_usd_cents: number; plans: string[] | null; max_quantity: number; active: boolean }
+interface IpRequest { org_id: string; org_name: string; quantity: number; assigned: string[]; updated_at: string }
+const ADDON_TINT: Record<AddonPrice["kind"], [string, string]> = { sends: ["#315CF5", "#00CFE8"], storage: ["#00CFA6", "#00CFE8"], ip: ["#875CFF", "#FF7185"], ai: ["#E7C58B", "#FF7185"] };
+
+/** Add-on prices (per month, ₹ and US$), and the dedicated IPs the hosting team has to set up. */
+function AddonPrices() {
+  const [d, setD] = useState<{ prices: AddonPrice[]; ips: IpRequest[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<{ prices: AddonPrice[]; ips: IpRequest[] }>("GET", "/platform/addons").then(setD).catch((e) => setErr(errOf(e))); }, []);
+  return (
+    <section className="grid gap-3" aria-label="Add-on prices">
+      <b className="text-[20px] mt-2">Add-ons</b>
+      <p className="text-[14px] muted m-0 max-w-[820px]">What customers can add to a paid plan. Prices are per month; a change applies to new purchases and to existing ones from their next renewal. Switch one off to stop selling it; customers who have it keep it.</p>
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">{d?.prices.map((x) => <AddonEditor key={x.kind} x={x} onSaved={setD} />)}</div>
+      {d && d.ips.length > 0 && <IpAssignments ips={d.ips} onSaved={setD} />}
+    </section>
+  );
+}
+
+function AddonEditor({ x, onSaved }: { x: AddonPrice; onSaved: (d: { prices: AddonPrice[]; ips: IpRequest[] }) => void }) {
+  const { notify } = useStore();
+  const [f, setF] = useState({ price: rupeesIn(x.price_paise), usd: rupeesIn(x.price_usd_cents), max: String(x.max_quantity), active: x.active });
+  const [err, setErr] = useState<string | null>(null);
+  const [c1, c2] = ADDON_TINT[x.kind];
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try { onSaved(await api("PUT", `/platform/addons/${x.kind}`, { pricePaise: paiseOut(f.price) ?? 0, priceUsdCents: paiseOut(f.usd) ?? 0, maxQuantity: Math.max(1, Number(f.max) || 1), active: f.active })); setErr(null); notify(`${x.name} saved.`); } catch (e2) { setErr(errOf(e2)); }
+  };
+  return (
+    <form className="rounded-[18px] p-4 grid gap-3 content-start" style={{ background: `linear-gradient(135deg, ${c1}22, ${c2}12)`, border: `1px solid ${c1}55` }} onSubmit={save} aria-label={`${x.name} add-on`}>
+      <div className="flex items-center gap-2"><div className="grid flex-1"><b>{x.name}</b><span className="text-[12px] muted">{x.unit}{x.plans ? ` · ${x.plans.map((y) => y[0].toUpperCase() + y.slice(1)).join(" and ")} only` : ""}</span></div><Toggle small on={f.active} label={f.active ? `Stop selling ${x.name}` : `Sell ${x.name}`} onChange={(v) => setF({ ...f, active: v })} /></div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="field"><label htmlFor={`ap-${x.kind}`}>India (₹ a month{x.per_seat ? " per user" : ""})</label><input id={`ap-${x.kind}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required /></div>
+        <div className="field"><label htmlFor={`au-${x.kind}`}>Worldwide (US$)</label><input id={`au-${x.kind}`} type="number" min={0} step="0.01" className="input" value={f.usd} onChange={(e) => setF({ ...f, usd: e.target.value })} required /></div>
+        <div className="field col-span-2"><label htmlFor={`am-${x.kind}`}>Most one organisation can buy</label><input id={`am-${x.kind}`} type="number" min={1} className="input" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} /></div>
+      </div>
+      {err && <div role="alert" className="tone-danger text-[13px]">{err}</div>}
+      <button className="btn btn-primary btn-sm justify-self-start" aria-label={`Save ${x.name}`}>Save</button>
+    </form>
+  );
+}
+
+function IpAssignments({ ips, onSaved }: { ips: IpRequest[]; onSaved: (d: { prices: AddonPrice[]; ips: IpRequest[] }) => void }) {
+  const { notify } = useStore();
+  const [text, setText] = useState<Record<string, string>>(Object.fromEntries(ips.map((r) => [r.org_id, r.assigned.join(", ")])));
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (r: IpRequest) => {
+    const list = (text[r.org_id] ?? "").split(/[\s,]+/).filter(Boolean);
+    try { onSaved(await api("PUT", `/platform/orgs/${r.org_id}/ips`, { ips: list })); setErr(null); notify(`IPs saved for ${r.org_name}.`); } catch (e) { setErr(errOf(e)); }
+  };
+  return (
+    <section className="glass p-4 grid gap-2" aria-label="Dedicated IPs">
+      <b>Dedicated IPs bought</b>
+      <span className="text-[13px] muted">Set up the IP on the mail servers, then record it here so the customer sees it.</span>
+      {err && <div role="alert" className="tone-danger text-[13px]">{err}</div>}
+      {ips.map((r) => (
+        <div key={r.org_id} className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2">
+          <span className="min-w-[180px] flex-1"><b>{r.org_name}</b> <span className={`chip ${r.assigned.length >= r.quantity ? "tone-ok" : "tone-warn"}`}><span className="dot" />{r.assigned.length} of {r.quantity} set up</span></span>
+          <input className="input mono w-[280px]" aria-label={`IP addresses for ${r.org_name}`} placeholder="203.0.113.10" value={text[r.org_id] ?? ""} onChange={(e) => setText({ ...text, [r.org_id]: e.target.value })} />
+          <button className="btn btn-sm" onClick={() => void save(r)}>Save</button>
+        </div>
+      ))}
+    </section>
   );
 }
 
@@ -544,7 +612,8 @@ function Invoices() {
 
 function Resellers({ onChange }: { onChange: () => Promise<void> }) {
   const { notify } = useStore();
-  const [rows, setRows] = useState<{ org_id: string; org_name: string; status: string; brand_name: string; support_email: string; portal_host: string | null; applied_at: string; clients: number }[] | null>(null);
+  const [rows, setRows] = useState<{ org_id: string; org_name: string; status: string; brand_name: string; support_email: string; portal_host: string | null; applied_at: string; clients: number; min_seats: number; client_seats: number }[] | null>(null);
+  const [mins, setMins] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => { try { setRows(await api("GET", "/platform/resellers")); } catch (e) { setErr(errOf(e)); } }, []);
   useEffect(() => { void load(); }, [load]);
@@ -552,17 +621,23 @@ function Resellers({ onChange }: { onChange: () => Promise<void> }) {
     if (status === "suspended" && !window.confirm(`Suspend ${name}? Their clients' sending stops too.`)) return;
     try { await api("POST", `/platform/resellers/${id}/status`, { status }); notify(status === "active" ? `${name} approved.` : `${name} suspended.`); await load(); await onChange(); } catch (e) { setErr(errOf(e)); }
   };
+  const setMinimum = async (id: string, name: string) => {
+    try { await api("PUT", `/platform/resellers/${id}/minimum`, { minSeats: Math.max(0, Number(mins[id]) || 0) }); notify(`Minimum saved for ${name}.`); setMins({ ...mins, [id]: undefined as unknown as string }); await load(); } catch (e) { setErr(errOf(e)); }
+  };
   return (
     <div className="grid gap-3 mt-4">
       {err && <div role="alert" className="tone-danger">{err}</div>}
+      <p className="text-[14px] muted m-0 max-w-[820px]">A reseller gets wholesale prices while its active clients hold at least its minimum seats in total; below that, client seats are invoiced at list price.</p>
       <section className="glass p-2 scroll-x" aria-label="Resellers">
         {rows && rows.length === 0 ? <p className="muted p-4 m-0">No reseller applications yet.</p> : (
-          <table className="w-full text-[14px] border-collapse min-w-[820px]">
-            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Brand</th><th className="p-3 font-semibold">Organisation</th><th className="p-3 font-semibold">Web address</th><th className="p-3 font-semibold text-right">Clients</th><th className="p-3 font-semibold">Applied</th><th className="p-3 font-semibold">Status</th><th className="p-3" /></tr></thead>
+          <table className="w-full text-[14px] border-collapse min-w-[960px]">
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Brand</th><th className="p-3 font-semibold">Organisation</th><th className="p-3 font-semibold">Web address</th><th className="p-3 font-semibold text-right">Clients</th><th className="p-3 font-semibold">Seats / minimum</th><th className="p-3 font-semibold">Applied</th><th className="p-3 font-semibold">Status</th><th className="p-3" /></tr></thead>
             <tbody>{rows?.map((r) => (
               <tr key={r.org_id} className="border-t border-[var(--border)]">
                 <td className="p-3"><b>{r.brand_name}</b><div className="text-[12px] muted">{r.support_email}</div></td><td className="p-3">{r.org_name}</td>
-                <td className="p-3 mono text-[13px]">{r.portal_host ?? "—"}</td><td className="p-3 text-right">{r.clients}</td><td className="p-3">{day(r.applied_at)}</td>
+                <td className="p-3 mono text-[13px]">{r.portal_host ?? "—"}</td><td className="p-3 text-right">{r.clients}</td>
+                <td className="p-3 whitespace-nowrap"><span className={`chip ${r.client_seats >= r.min_seats ? "tone-ok" : "tone-warn"}`}>{r.client_seats} / </span> <input className="input w-[72px] inline-block" type="number" min={0} aria-label={`Minimum seats for ${r.brand_name}`} value={mins[r.org_id] ?? String(r.min_seats)} onChange={(e) => setMins({ ...mins, [r.org_id]: e.target.value })} />{mins[r.org_id] !== undefined && mins[r.org_id] !== String(r.min_seats) && <button className="btn btn-sm ml-1" onClick={() => void setMinimum(r.org_id, r.brand_name)}>Save</button>}</td>
+                <td className="p-3">{day(r.applied_at)}</td>
                 <td className="p-3"><span className={`chip ${r.status === "active" ? "tone-ok" : r.status === "pending" ? "tone-warn" : "tone-danger"}`}><span className="dot" />{r.status === "pending" ? "Waiting for approval" : r.status === "active" ? "Approved" : "Suspended"}</span></td>
                 <td className="p-3 text-right whitespace-nowrap">{r.status !== "active" && <button className="btn btn-sm btn-primary" onClick={() => void decide(r.org_id, "active", r.brand_name)}>Approve</button>} {r.status !== "suspended" && <button className="btn btn-sm" onClick={() => void decide(r.org_id, "suspended", r.brand_name)}>Suspend</button>}</td>
               </tr>
