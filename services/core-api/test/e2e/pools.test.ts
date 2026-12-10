@@ -120,8 +120,9 @@ test("only the platform team manages pools; addresses are used once deployed", a
 });
 
 test("OTP mail uses the otp pool, spread over its servers, and fails over when one doesn't answer", async () => {
+  // Servers are picked at random: keep sending until both have had mail (a fixed count fails now and then).
   const seen = new Set<string>();
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 40 && seen.size < 2; i++) {
     const m = await sendAndDeliver();
     assert.equal(m.status, "accepted"); assert.equal(m.pool, "otp"); assert.equal(m.got?.pool, "otp", "Postfix picks the address by this header");
     assert.ok(["mx-a", "mx-b"].includes(m.got!.via)); seen.add(m.got!.via);
