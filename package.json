@@ -4,7 +4,7 @@
   "private": true,
   "description": "SampMail \u2014 Intelligent Communication Operating System (Cloud + Core monorepo)",
   "workspaces": [
-    "apps/*",
+    "apps/cloud-web",
     "packages/*",
     "services/*"
   ],

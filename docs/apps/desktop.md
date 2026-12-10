@@ -24,8 +24,8 @@ SampMail Core server.
 Needs Node 22, Rust (stable) and, on Linux, `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf`.
 
 ```sh
-npm ci
 cd apps/desktop
+npm ci                                                         # the desktop app has its own package-lock.json
 SAMPMAIL_WEB_URL=https://mail.example.com npx tauri build      # installers in src-tauri/target/release/bundle/
 npx tauri dev                                                  # run while developing
 cargo test --manifest-path src-tauri/Cargo.toml                # address checks
