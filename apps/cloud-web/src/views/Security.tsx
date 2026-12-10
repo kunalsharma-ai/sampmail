@@ -8,6 +8,7 @@ import { LIVE } from "@/lib/api";
 import { LiveCompliance } from "./LiveCompliance";
 import { LiveThreats } from "./LiveThreats";
 import { LiveBackups } from "./LiveBackups";
+import { LiveCopilot } from "./LiveCopilot";
 
 type Tab = "overview" | "signin" | "sessions" | "audit" | "retention" | "quarantine";
 
@@ -61,8 +62,8 @@ export function Security() {
   return <DemoSecurity />;
 }
 
-type LiveTab = "overview" | "quarantine" | "rules" | "lookalikes" | "keys" | "backups" | "compliance";
-const LIVE_TABS: [LiveTab, string][] = [["overview", "Threats"], ["quarantine", "Quarantine"], ["rules", "Protection rules"], ["lookalikes", "Lookalike domains"], ["keys", "Encryption keys"], ["backups", "Backups and recovery"], ["compliance", "Retention and eDiscovery"]];
+type LiveTab = "overview" | "quarantine" | "rules" | "lookalikes" | "keys" | "backups" | "compliance" | "copilot";
+const LIVE_TABS: [LiveTab, string][] = [["overview", "Threats"], ["copilot", "Security copilot"], ["quarantine", "Quarantine"], ["rules", "Protection rules"], ["lookalikes", "Lookalike domains"], ["keys", "Encryption keys"], ["backups", "Backups and recovery"], ["compliance", "Retention and eDiscovery"]];
 
 function LiveSecurityPage() {
   const [tab, setTab] = useState<LiveTab>("overview");
@@ -73,7 +74,7 @@ function LiveSecurityPage() {
       <div className="tabs mt-5 scroll-x" role="tablist" aria-label="Security sections">
         {LIVE_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
-      {tab === "compliance" ? <LiveCompliance /> : tab === "backups" ? <LiveBackups /> : <LiveThreats tab={tab} />}
+      {tab === "compliance" ? <LiveCompliance /> : tab === "copilot" ? <LiveCopilot /> : tab === "backups" ? <LiveBackups /> : <LiveThreats tab={tab} />}
     </div>
   );
 }
