@@ -20,5 +20,5 @@ export const approx = (usdCents: number, local: Local | null) => {
 /** Answer of GET /pricing: the visitor's country (from their IP) and the price list for it. */
 export interface Pricing {
   country: string | null; currency: Currency; local: Local | null;
-  plans: { id: string; name: string; description: string | null; price: number | null; price_paise: number | null; price_usd_cents: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<string, boolean>; self_serve: boolean }[];
+  plans: { id: string; name: string; description: string | null; price: number | null; monthly_price: number | null; price_paise: number | null; price_usd_cents: number | null; monthly_price_paise: number | null; monthly_price_usd_cents: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<string, boolean>; self_serve: boolean }[];
 }

@@ -32,7 +32,7 @@ interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
 }
 interface Person { id: string; email: string; name: string; mfa: boolean; created_at: string; disabled_at: string | null; organisations: number; last_seen_at: string | null; platformAdmin: boolean }
 type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes" | "templates" | "deliveryReports" | "ai" | "sso";
-interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_usd_cents: number | null; reseller_price_usd_cents: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
+interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_usd_cents: number | null; reseller_price_usd_cents: number | null; monthly_price_paise: number | null; monthly_price_usd_cents: number | null; sends_per_seat: number | null; ai_actions_per_seat: number | null; min_seats: number; sso_enforce: boolean; report_days: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
 
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const when = (s: string) => new Date(s).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -288,6 +288,8 @@ const FEATURES: [Feature, string][] = [["transactional", "App sending"], ["campa
 const ALL_ON = Object.fromEntries(FEATURES.map(([k]) => [k, true])) as Record<Feature, boolean>;
 /** Rupee and US$ totals side by side: "₹1,245 + US$59.88". */
 const both = (inrPaise: number, usdCents = 0) => (usdCents ? (inrPaise ? `${inr(inrPaise)} + ${money(usdCents, "USD")}` : money(usdCents, "USD")) : inr(inrPaise));
+const num = (n: number | null) => (n === null ? "" : String(n));
+const numOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s)));
 const rupeesIn = (p: number | null) => (p === null ? "" : String(p / 100));
 const paiseOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
 
@@ -301,7 +303,7 @@ function Prices() {
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api<PlanRow[]>("GET", "/platform/plans").then(setPlans).catch((e) => setErr(errOf(e))); }, []);
-  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_usd_cents: null, reseller_price_usd_cents: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
+  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_usd_cents: null, reseller_price_usd_cents: null, monthly_price_paise: null, monthly_price_usd_cents: null, sends_per_seat: null, ai_actions_per_seat: null, min_seats: 1, sso_enforce: false, report_days: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
   return (
     <div className="grid gap-4 mt-4">
       <div className="flex flex-wrap items-start gap-3">
@@ -319,14 +321,16 @@ function Prices() {
 
 function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boolean; onSaved: (x: PlanRow[]) => void; onCancel?: () => void }) {
   const { notify } = useStore();
-  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), usd: rupeesIn(p.price_usd_cents), resellerUsd: rupeesIn(p.reseller_price_usd_cents), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
+  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), usd: rupeesIn(p.price_usd_cents), resellerUsd: rupeesIn(p.reseller_price_usd_cents), monthly: rupeesIn(p.monthly_price_paise), monthlyUsd: rupeesIn(p.monthly_price_usd_cents), perSeat: num(p.sends_per_seat), ai: num(p.ai_actions_per_seat), minSeats: String(p.min_seats), ssoEnforce: p.sso_enforce, reportDays: num(p.report_days), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const on = Object.values(f.features).filter(Boolean).length;
   const save = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceUsdCents: f.agreement ? null : paiseOut(f.usd), resellerPriceUsdCents: paiseOut(f.resellerUsd), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
+    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceUsdCents: f.agreement ? null : paiseOut(f.usd), resellerPriceUsdCents: paiseOut(f.resellerUsd),
+      monthlyPricePaise: f.agreement ? null : paiseOut(f.monthly), monthlyPriceUsdCents: f.agreement ? null : paiseOut(f.monthlyUsd), sendsPerSeat: numOut(f.perSeat), aiActionsPerSeat: numOut(f.ai),
+      minSeats: Math.max(1, Number(f.minSeats) || 1), ssoEnforce: f.ssoEnforce, reportDays: numOut(f.reportDays), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
     try {
       onSaved(isNew ? await api<PlanRow[]>("POST", "/platform/plans", { ...body, id: f.id }) : await api<PlanRow[]>("PUT", `/platform/plans/${p.id}`, body));
       setErr(null); notify(`${f.name} ${isNew ? "created" : "saved"}.`);
@@ -353,13 +357,20 @@ function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boole
       </div>
       <div className="field"><label htmlFor={`pd-${k}`}>Short description</label><input id={`pd-${k}`} className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={300} placeholder="Who it's for" /></div>
       <label className="flex items-center gap-3 text-[14px]"><Toggle small on={f.agreement} label="Priced per agreement" onChange={(v) => setF({ ...f, agreement: v })} />Priced per agreement (no list price; set on an organisation)</label>
+      <label className="flex items-center gap-3 text-[14px]"><Toggle small on={f.ssoEnforce} label={`Require single sign-on in ${f.name || "this plan"}`} onChange={(v) => setF({ ...f, ssoEnforce: v })} />Owners can make single sign-on the only way in</label>
       <div className="grid grid-cols-2 gap-3">
         {!f.agreement && <div className="field"><label htmlFor={`pp-${k}`}>India list price (₹ per user a month)</label><input id={`pp-${k}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required />{fieldErr("pricePaise")}</div>}
         <div className="field"><label htmlFor={`pr-${k}`}>India reseller price (₹)</label><input id={`pr-${k}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPricePaise")}</div>
         {!f.agreement && <div className="field"><label htmlFor={`pu-${k}`}>Worldwide list price (US$ per user a month)</label><input id={`pu-${k}`} type="number" min={0} step="0.01" className="input" value={f.usd} onChange={(e) => setF({ ...f, usd: e.target.value })} required />{fieldErr("priceUsdCents")}</div>}
         <div className="field"><label htmlFor={`pru-${k}`}>Worldwide reseller price (US$)</label><input id={`pru-${k}`} type="number" min={0} step="0.01" className="input" value={f.resellerUsd} onChange={(e) => setF({ ...f, resellerUsd: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPriceUsdCents")}</div>
+        {!f.agreement && <div className="field"><label htmlFor={`pm-${k}`}>India monthly price (₹, about 20% more)</label><input id={`pm-${k}`} type="number" min={0} step="0.01" className="input" value={f.monthly} onChange={(e) => setF({ ...f, monthly: e.target.value })} placeholder="Same as yearly" /></div>}
+        {!f.agreement && <div className="field"><label htmlFor={`pmu-${k}`}>Worldwide monthly price (US$)</label><input id={`pmu-${k}`} type="number" min={0} step="0.01" className="input" value={f.monthlyUsd} onChange={(e) => setF({ ...f, monthlyUsd: e.target.value })} placeholder="Same as yearly" /></div>}
         <div className="field"><label htmlFor={`pq-${k}`}>Mailbox size (GB)</label><input id={`pq-${k}`} type="number" min={0.25} step="0.25" className="input" value={f.quotaGb} onChange={(e) => setF({ ...f, quotaGb: e.target.value })} /></div>
-        <div className="field"><label htmlFor={`ps-${k}`}>App/campaign emails a month</label><input id={`ps-${k}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+        <div className="field"><label htmlFor={`ps-${k}`}>App/campaign emails a month (at least)</label><input id={`ps-${k}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+        <div className="field"><label htmlFor={`pss-${k}`}>Emails per user a month</label><input id={`pss-${k}`} type="number" min={0} className="input" value={f.perSeat} onChange={(e) => setF({ ...f, perSeat: e.target.value })} placeholder="Fixed amount above" /></div>
+        <div className="field"><label htmlFor={`pa-${k}`}>AI actions per user a month</label><input id={`pa-${k}`} type="number" min={0} className="input" value={f.ai} onChange={(e) => setF({ ...f, ai: e.target.value })} placeholder="Server limit" /></div>
+        <div className="field"><label htmlFor={`pmin-${k}`}>Minimum users</label><input id={`pmin-${k}`} type="number" min={1} className="input" value={f.minSeats} onChange={(e) => setF({ ...f, minSeats: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`prd-${k}`}>Report history (days)</label><input id={`prd-${k}`} type="number" min={1} className="input" value={f.reportDays} onChange={(e) => setF({ ...f, reportDays: e.target.value })} placeholder="No limit" /></div>
       </div>
       <fieldset className="grid gap-2 border-0 p-0 m-0">
         <legend className="text-[13px] muted mb-2">Features in this plan ({on} of {FEATURES.length})</legend>
