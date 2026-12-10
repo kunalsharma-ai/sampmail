@@ -176,7 +176,7 @@ export function Marketplace() {
       </>)}
       {open && (
         <div role="dialog" aria-modal="true" aria-label={open.title} className="fixed inset-0 z-50 grid place-items-center p-4" style={{ background: "#080C18cc" }} onClick={() => setOpen(null)}>
-          <div className="glass p-6 w-full max-w-[860px] max-h-[90vh] overflow-auto grid gap-3" onClick={(e) => e.stopPropagation()}>
+          <div className="glass p-6 w-full max-w-[860px] max-h-[90vh] overflow-auto grid gap-3" style={{ background: "linear-gradient(160deg,#10182C,#080C18)" }} onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center gap-2 flex-wrap"><span className="chip text-[12px]">{KINDS[open.kind].label}</span><span className="chip text-[12px]">{open.category}</span><span className="flex-1" /><button className="icon-btn" aria-label="Close" onClick={() => setOpen(null)}><X size={16} /></button></div>
             <h2 className="text-[24px] font-extrabold m-0">{open.title}</h2>
             <div className="muted text-[14px]">{open.summary} · by {open.publisher} · {open.installs} added · <Stars value={open.rating} /></div>
