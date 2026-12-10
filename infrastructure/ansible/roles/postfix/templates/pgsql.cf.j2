@@ -1,0 +1,6 @@
+# Managed by SampMail (infrastructure/ansible). Read-only view lookup.
+hosts = {{ sampmail_db.host }}:{{ sampmail_db.port | default(5432) }}
+user = {{ sampmail_db.user | default('sampmail_mail') }}
+password = {{ sampmail_db.password }}
+dbname = {{ sampmail_db.name | default('sampmail_core') }}
+query = {{ item.query }}

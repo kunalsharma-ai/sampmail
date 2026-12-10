@@ -1,0 +1,50 @@
+- name: Postfix with PostgreSQL lookups
+  ansible.builtin.apt:
+    name: [postfix, postfix-pgsql, postfix-pcre]
+    state: present
+  environment: { DEBIAN_FRONTEND: noninteractive }
+
+- name: Lookup folder
+  ansible.builtin.file: { path: /etc/postfix/pgsql, state: directory, mode: "0750", group: postfix }
+
+- name: Lookups in SampMail's database (read-only views)
+  ansible.builtin.template:
+    src: "pgsql.cf.j2"
+    dest: "/etc/postfix/pgsql/{{ item.name }}.cf"
+    mode: "0640"
+    group: postfix
+  loop:
+    - { name: domains, query: "SELECT domain FROM mail_domains WHERE domain = '%s'" }
+    - { name: mailboxes, query: "SELECT maildir FROM mail_users WHERE username = '%s'" }
+    - { name: aliases, query: "SELECT destinations FROM mail_alias_map WHERE address = '%s'" }
+    - { name: sender-logins, query: "SELECT login FROM mail_sender_logins WHERE address = '%s'" }
+    - { name: shared, query: "SELECT 'shared' FROM mail_shared_inboxes WHERE address = '%s'" }
+    - { name: shared-transport, query: "SELECT 'sampmail-shared:' FROM mail_shared_inboxes WHERE address = '%s'" }
+  notify: Reload postfix
+
+- name: Pool headers and transport maps
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/postfix/{{ item }}"
+    mode: "0644"
+  loop: [pool_header_checks.pcre, strip_internal_headers.pcre, transport]
+  notify: Reload postfix
+
+- name: Transport map index
+  ansible.builtin.command: postmap /etc/postfix/transport
+  changed_when: false
+
+- name: main.cf and master.cf
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/postfix/{{ item }}"
+    mode: "0644"
+  loop: [main.cf, master.cf]
+  notify: Restart postfix
+
+- name: Postfix configuration is valid
+  ansible.builtin.command: postfix check
+  changed_when: false
+
+- name: Postfix running
+  ansible.builtin.service: { name: postfix, state: started, enabled: true }

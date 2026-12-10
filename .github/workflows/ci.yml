@@ -74,6 +74,70 @@ jobs:
           curl -fsSI http://127.0.0.1:8080/ | grep -qi "x-frame-options: DENY"
           curl -fsSI http://127.0.0.1:8080/settings | grep -q "200"
           docker exec api node -e "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1))"
+          docker exec api ansible-playbook --syntax-check -i localhost, /app/ansible/site.yml
+          docker exec api ssh-keygen -q -t ed25519 -N "" -f /tmp/k && docker exec api sh -c "command -v ssh-keyscan ssh"
       - name: Logs on failure
         if: failure()
         run: docker logs api; docker logs web
+
+  # Sets up a real mail server on the runner with infrastructure/ansible/site.yml (the same playbook the server
+  # wizard runs over SSH), against a running API and database, then checks it end to end with tests/smoke.sh.
+  mail-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: sampmail_core
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/sampmail_core
+      RELAY_TOKEN: ci-relay-token-0123456789abcdef
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w services/core-api
+      - name: Start the API
+        working-directory: services/core-api
+        run: |
+          npm run migrate
+          psql "$DATABASE_URL" -c "CREATE ROLE sampmail_mail LOGIN PASSWORD 'mail-ci-pw'; GRANT SELECT ON mail_domains, mail_users, mail_alias_map, mail_sender_logins, mail_shared_inboxes TO sampmail_mail;"
+          SAMPMAIL_SECRET_KEY="$(openssl rand -base64 32)" RELAY_INBOUND_TOKEN="$RELAY_TOKEN" PORT=4000 \
+            MAIL_SPF_INCLUDE=_spf.ci.sampmail.test MAIL_MX_HOSTS="$(hostname -f)" MAIL_DMARC_REPORT_TO=dmarc@ci.sampmail.test \
+            nohup node dist/src/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/health && break; sleep 2; done
+      - name: Seed a domain, mailbox and alias
+        run: echo "MAILBOX_PW=$(API_DIR=services/core-api node infrastructure/ansible/tests/seed.mjs)" >> "$GITHUB_ENV"
+      - name: Run the playbook
+        working-directory: infrastructure/ansible
+        run: |
+          pipx install ansible-core
+          printf '[mail]\nlocalhost ansible_connection=local\n' > /tmp/inventory.ini
+          cat > /tmp/vars.json <<JSON
+          {"sampmail_hostname": "$(hostname -f)", "set_hostname": false, "sampmail_config_version": "ci",
+           "sampmail_db": {"host": "127.0.0.1", "port": 5432, "name": "sampmail_core", "user": "sampmail_mail", "password": "mail-ci-pw"},
+           "sampmail_api_url": "http://127.0.0.1:4000", "sampmail_relay_token": "$RELAY_TOKEN",
+           "sampmail_api_networks": ["127.0.0.0/8"], "tls_mode": "selfsigned", "clamav_enabled": true,
+           "firewall_enabled": false, "ip_pools": [{"name": "transactional", "ip": "127.0.0.1", "ehlo": "$(hostname -f)"}]}
+          JSON
+          sudo env "PATH=$PATH" ANSIBLE_CONFIG=ansible.cfg ansible-playbook -i /tmp/inventory.ini -e @/tmp/vars.json site.yml
+      - name: Run it again (nothing should break on a second deploy)
+        working-directory: infrastructure/ansible
+        run: sudo env "PATH=$PATH" ANSIBLE_CONFIG=ansible.cfg ansible-playbook -i /tmp/inventory.ini -e @/tmp/vars.json site.yml
+      - name: Smoke test
+        run: |
+          sudo apt-get install -y swaks >/dev/null
+          sudo infrastructure/ansible/tests/smoke.sh "$MAILBOX_PW"
+      - name: Logs on failure
+        if: failure()
+        run: |
+          cat /tmp/api.log | tail -80
+          sudo journalctl --no-pager -n 200 -u postfix -u dovecot -u rspamd -u clamav-daemon || true

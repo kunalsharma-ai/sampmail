@@ -1,0 +1,7 @@
+# Managed by SampMail. Mailboxes come from SampMail's read-only view mail_users (active mailboxes, verified domains).
+driver = pgsql
+connect = host={{ sampmail_db.host }} port={{ sampmail_db.port | default(5432) }} dbname={{ sampmail_db.name | default('sampmail_core') }} user={{ sampmail_db.user | default('sampmail_mail') }} password={{ sampmail_db.password }}
+default_pass_scheme = SHA512-CRYPT
+password_query = SELECT username AS user, password FROM mail_users WHERE username = '%u'
+user_query = SELECT 'maildir:/var/vmail/' || maildir AS mail, 'vmail' AS uid, 'vmail' AS gid, quota_rule FROM mail_users WHERE username = '%u'
+iterate_query = SELECT username AS user FROM mail_users

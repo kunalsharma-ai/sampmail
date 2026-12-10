@@ -1,0 +1,31 @@
+# Settings for one mail server. The API's server wizard writes this file for you; by hand, copy it and fill it in.
+sampmail_hostname: mx1.mail.example.com          # must resolve to the server, with matching reverse DNS (PTR)
+sampmail_config_version: "1"
+
+# SampMail's database, read-only user from docs/infrastructure/mail-servers.md §1
+sampmail_db: { host: db.internal, port: 5432, name: sampmail_core, user: sampmail_mail, password: "change-me" }
+sampmail_api_url: https://core-api.internal       # where pipes deliver bounces and shared-inbox mail
+sampmail_relay_token: "the API's RELAY_INBOUND_TOKEN"
+sampmail_bounce_domain: bounces.mail.example.com  # the API's BOUNCE_DOMAIN (optional)
+
+# Who may hand mail to this server for delivery without signing in: the API servers.
+sampmail_api_networks: [10.0.0.0/24]
+sampmail_relay_port: 2525
+
+tls_mode: letsencrypt            # letsencrypt | selfsigned (tests only) | files
+letsencrypt_email: hostmaster@example.com
+# tls_mode: files → tls_cert_file / tls_key_file already on the server
+
+clamav_enabled: true
+pop3_enabled: false
+message_size_limit_mb: 40
+
+# Outgoing IP pools on this server (SampMail picks a pool per message with the X-SampMail-Pool header).
+ip_pools: []
+#  - { name: transactional, ip: 203.0.113.10, ehlo: mx1.mail.example.com }
+#  - { name: marketing, ip: 203.0.113.11, ehlo: mx2.mail.example.com }
+
+firewall_enabled: true
+backup_dir: /var/backups/sampmail
+backup_keep_days: 14
+backup_rsync_target: ""          # e.g. backup@vault.internal:/srv/sampmail/mx1 (needs an SSH key for root)

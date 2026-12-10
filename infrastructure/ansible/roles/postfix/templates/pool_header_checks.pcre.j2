@@ -1,0 +1,5 @@
+# Managed by SampMail. The API marks each message with its IP pool; Postfix hands it to that pool's transport, which
+# sends from the pool's own address. Unknown pools fall through to the default transport.
+{% for p in ip_pools %}
+/^X-SampMail-Pool:\s*{{ p.name | regex_escape }}\s*$/ FILTER pool_{{ p.name }}:
+{% endfor %}

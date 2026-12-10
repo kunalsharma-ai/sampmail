@@ -1,0 +1,14 @@
+# Managed by SampMail.
+{% if clamav_enabled %}
+clamav {
+  action = "reject";
+  message = "This message contains a virus ({VIRUS}) and was refused.";
+  scan_mime_parts = true;
+  scan_text_mime = false;
+  scan_image_mime = false;
+  symbol = "CLAM_VIRUS";
+  type = "clamav";
+  servers = "/var/run/clamav/clamd.ctl";
+  log_clean = false;
+}
+{% endif %}

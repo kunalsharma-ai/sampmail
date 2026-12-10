@@ -1,0 +1,4 @@
+clamav_enabled: true
+rspamd_reject_score: 15
+rspamd_add_header_score: 6
+rspamd_greylist_score: 4

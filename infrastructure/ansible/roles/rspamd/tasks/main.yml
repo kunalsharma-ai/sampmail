@@ -1,0 +1,40 @@
+- name: Rspamd and Redis
+  ansible.builtin.apt:
+    name: [rspamd, redis-server]
+    state: present
+
+- name: Redis running (Rspamd's statistics, rate limits, greylisting)
+  ansible.builtin.service: { name: redis-server, state: started, enabled: true }
+
+- name: DKIM key folder (filled by sampmail-dkim-sync from SampMail's API)
+  ansible.builtin.file:
+    path: /var/lib/rspamd/dkim
+    state: directory
+    owner: _rspamd
+    group: _rspamd
+    mode: "0750"
+
+- name: Empty selector map until the first sync
+  ansible.builtin.copy:
+    dest: /etc/rspamd/dkim_selectors.map
+    content: ""
+    force: false
+    mode: "0644"
+
+- name: Rspamd settings
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/rspamd/local.d/{{ item }}"
+    mode: "0644"
+  loop: [worker-proxy.inc, worker-controller.inc, redis.conf, actions.conf, milter_headers.conf, dkim_signing.conf, arc.conf, antivirus.conf, options.inc]
+  notify: Restart rspamd
+
+- name: Rspamd configuration is valid
+  ansible.builtin.command: rspamadm configtest
+  changed_when: false
+
+- name: Rspamd running
+  ansible.builtin.service: { name: rspamd, state: started, enabled: true }
+
+- name: Start Rspamd now if its settings changed (Postfix needs the milter)
+  ansible.builtin.meta: flush_handlers

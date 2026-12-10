@@ -6,6 +6,10 @@
 export interface DnsResolver {
   resolveTxt(name: string): Promise<string[][]>;
   resolveMx(name: string): Promise<{ exchange: string; priority: number }[]>;
+  /** Used by the mail server checks (A/AAAA records, reverse DNS, blocklists). */
+  resolve4?(name: string): Promise<string[]>;
+  resolve6?(name: string): Promise<string[]>;
+  reverse?(ip: string): Promise<string[]>;
 }
 
 export type CheckStatus = "pass" | "warn" | "fail";

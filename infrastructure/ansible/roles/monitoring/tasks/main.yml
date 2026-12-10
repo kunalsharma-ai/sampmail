@@ -1,0 +1,14 @@
+# Metrics for the hosting team's Prometheus: the machine (9100) and Postfix queues and deliveries (9154).
+# The firewall opens these ports only to monitoring_networks.
+- name: Exporters
+  ansible.builtin.apt:
+    name: [prometheus-node-exporter, prometheus-postfix-exporter]
+    state: present
+- name: Exporters running
+  ansible.builtin.service: { name: "{{ item }}", state: started, enabled: true }
+  loop: [prometheus-node-exporter, prometheus-postfix-exporter]
+- name: Health check script for SampMail's server checks
+  ansible.builtin.copy:
+    src: sampmail-health
+    dest: /usr/local/bin/sampmail-health
+    mode: "0755"
