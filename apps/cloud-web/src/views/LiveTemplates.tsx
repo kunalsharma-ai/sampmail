@@ -5,7 +5,7 @@ import { checkTemplate, renderHtml, renderText, variablesIn, type Template } fro
 import { ArrowLeft, Copy, History, Megaphone, Plus, RefreshCw, RotateCcw, Save, Send, Trash2, Zap } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError, type MailModule, type MailTemplate } from "@/lib/api";
+import { api, ApiError, type MailModule, type MailTemplate, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 import { STARTERS, StudioEditor } from "./TemplateStudio";
 
@@ -34,7 +34,7 @@ const STARTS: Record<string, typeof BLANK> = { blank: BLANK, ...STARTERS };
 
 export function LiveTemplates() {
   const { orgId, org } = useSession();
-  const canEdit = ["owner", "admin", "developer", "member"].includes(org?.role ?? "");
+  const canEdit = can(org, "templates.manage");
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);

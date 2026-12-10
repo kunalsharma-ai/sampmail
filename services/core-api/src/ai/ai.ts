@@ -55,7 +55,7 @@ export class AiService {
   }
 
   async setEnabled(user: AuthUser, orgId: string, enabled: boolean, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageAi);
     await this.db.query("UPDATE organisations SET ai_enabled = $2 WHERE id = $1", [orgId, enabled]);
     await this.audit.record({ orgId, actorId: user.id, action: enabled ? "ai.enabled" : "ai.disabled", ip });
     return this.status(user, orgId);
@@ -100,7 +100,7 @@ export class AiService {
   }
 
   async write(user: AuthUser, orgId: string, b: z.infer<typeof WriteBody>) {
-    await this.access.require(user, orgId, CAN.view);
+    await this.access.require(user, orgId, CAN.useAi);
     let material = b.text ?? "";
     let sources: { id: string; title: string }[] = [];
     if (b.conversationId) {
@@ -167,7 +167,7 @@ export class AiService {
   }
 
   async saveKb(user: AuthUser, orgId: string, id: string | null, b: z.infer<typeof ArticleBody>, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.manageKnowledge);
     const a = id
       ? await this.db.one("UPDATE kb_articles SET title = $3, body = $4, tags = $5, updated_by = $6, updated_at = now() WHERE id = $1 AND org_id = $2 RETURNING id, title", [id, orgId, b.title, b.body, b.tags, user.id])
       : (await this.db.query("SELECT count(*)::int AS n FROM kb_articles WHERE org_id = $1", [orgId])).rows[0].n >= 2000
@@ -179,7 +179,7 @@ export class AiService {
   }
 
   async deleteKb(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.manageKnowledge);
     const a = await this.db.one("DELETE FROM kb_articles WHERE id = $1 AND org_id = $2 RETURNING title", [id, orgId]);
     if (!a) throw new NotFoundException({ error: "not_found", message: "Article not found." });
     await this.audit.record({ orgId, actorId: user.id, action: "kb.article_deleted", target: a.title, ip });

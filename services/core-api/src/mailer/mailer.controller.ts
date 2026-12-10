@@ -46,7 +46,7 @@ export class ModulesController {
   /** Send one real message from the web app, through the same checks as the API (limits, suppression, pause). */
   @Post("modules/:id/test-send") @HttpCode(202)
   async testSend(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Body(new Zod(TestSendBody)) b: z.infer<typeof TestSendBody>, @Req() r: Request) {
-    const m = await this.mods.module(u, o, id, CAN.manageDomains);
+    const m = await this.mods.module(u, o, id, CAN.manageModules);
     const res = await this.sender.send({ keyId: "", orgId: o, moduleId: id, moduleSlug: m.slug }, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: `test-${randomUUID()}` });
     await this.audit.record({ orgId: o, actorId: u.id, action: "module.test_sent", target: m.slug, detail: { to: b.to, template: b.template ?? "(content)", message: res.id }, ip: clientIp(r) });
     return res;
@@ -54,7 +54,7 @@ export class ModulesController {
 
   @Put("modules/:id/webhook")
   async setWebhook(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Body(new Zod(WebhookBody)) b: z.infer<typeof WebhookBody>, @Req() r: Request) {
-    const m = await this.mods.module(u, o, id, CAN.manageDomains);
+    const m = await this.mods.module(u, o, id, CAN.manageModules);
     const secret = await this.hooks.configure(id, b.url);
     await this.audit.record({ orgId: o, actorId: u.id, action: "webhook.configured", target: m.slug, detail: { url: b.url }, ip: clientIp(r) });
     return { url: b.url, secret, notice: "Copy the signing secret now. SampMail can't show it again. Setting the URL again creates a new secret." };
@@ -62,7 +62,7 @@ export class ModulesController {
 
   @Delete("modules/:id/webhook")
   async removeWebhook(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Req() r: Request) {
-    const m = await this.mods.module(u, o, id, CAN.manageDomains);
+    const m = await this.mods.module(u, o, id, CAN.manageModules);
     await this.hooks.remove(id);
     await this.audit.record({ orgId: o, actorId: u.id, action: "webhook.removed", target: m.slug, ip: clientIp(r) });
     return { ok: true };

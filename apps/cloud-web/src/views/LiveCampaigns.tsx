@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNo
 import { ArrowLeft, CalendarClock, Copy, FileUp, Pencil, Plus, RefreshCw, Search, Send, Trash2, UserMinus, Users, X } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError, serverMeta, type MailModule } from "@/lib/api";
+import { api, ApiError, serverMeta, type MailModule, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 
 /** Live campaigns: contact lists with consent records, campaigns sent through a verified sender, one-click unsubscribe. */
@@ -40,7 +40,7 @@ function Field({ id, label, hint, error, children }: { id: string; label: string
 
 export function LiveCampaigns() {
   const { org } = useSession();
-  const canManage = ["owner", "admin", "developer", "member"].includes(org?.role ?? "");
+  const canManage = can(org, "campaigns.manage");
   const [tab, setTab] = useState<"campaigns" | "lists">("campaigns");
   const [sendingOn, setSendingOn] = useState<boolean | null>(null);
   useEffect(() => { serverMeta().then((m) => setSendingOn(m.campaigns)).catch(() => setSendingOn(null)); }, []);

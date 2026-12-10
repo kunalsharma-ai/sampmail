@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from
 import { ArrowDown, ArrowLeft, ArrowUp, Clock, GitBranch, Mail, Pause, Pencil, Play, Plus, RefreshCw, Trash2, UserPlus, X, Zap } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError, API_URL, type MailModule } from "@/lib/api";
+import { api, ApiError, API_URL, type MailModule, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 
 /** Live automation: sequences of emails, waits and checks, started by joining a list or by an app's event. */
@@ -36,7 +36,7 @@ function Field({ id, label, hint, error, children }: { id: string; label: string
 
 export function LiveAutomation() {
   const { orgId, org } = useSession();
-  const canManage = ["owner", "admin", "developer", "member"].includes(org?.role ?? "");
+  const canManage = can(org, "automation.manage");
   const [rows, setRows] = useState<Automation[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);

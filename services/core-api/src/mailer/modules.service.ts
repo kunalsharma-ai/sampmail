@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Db } from "../db/db.service.js";
 import { PlanService } from "../billing/plans.js";
 import { AuditService } from "../audit/audit.service.js";
-import { AccessService, CAN } from "../orgs/access.service.js";
+import { AccessService, CAN, type Permission } from "../orgs/access.service.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
 import type { AuthUser } from "../common/auth.js";
 import { render, variablesIn } from "./render.js";
@@ -13,15 +13,17 @@ const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limi
 export class ModulesService {
   constructor(private db: Db, private audit: AuditService, private access: AccessService, private plans: PlanService) {}
 
-  async module(user: AuthUser, orgId: string, moduleId: string, roles = CAN.view) {
-    await this.access.require(user, orgId, roles);
+  async module(user: AuthUser, orgId: string, moduleId: string, roles: Permission = CAN.view) {
+    // Changing a module respects a member's module scope; reading doesn't.
+    if (roles === CAN.view) await this.access.require(user, orgId, roles);
+    else await this.access.requireOn(user, orgId, roles, { type: "module", id: moduleId });
     const m = await this.db.one(`SELECT ${MOD_COLS} FROM mail_modules m WHERE m.id = $1 AND m.org_id = $2`, [moduleId, orgId]);
     if (!m) throw new NotFoundException({ error: "not_found", message: "Module not found in this organisation." });
     return m;
   }
 
   async create(user: AuthUser, orgId: string, b: { slug: string; name: string; fromEmail: string; fromName: string; hourlyLimit: number; dailyLimit: number }, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageDomains);
+    await this.access.require(user, orgId, CAN.manageModules);
     const domain = b.fromEmail.split("@")[1];
     const d = await this.db.one("SELECT id, verified_at FROM domains WHERE org_id = $1 AND name = $2", [orgId, domain]);
     if (!d) throw new BadRequestException({ error: "unknown_domain", message: `Add ${domain} under Domains first.` });
@@ -48,7 +50,7 @@ export class ModulesService {
   }
 
   async update(user: AuthUser, orgId: string, moduleId: string, b: { paused?: boolean; hourlyLimit?: number; dailyLimit?: number; fromName?: string }, ip: string | null) {
-    const m = await this.module(user, orgId, moduleId, CAN.manageDomains);
+    const m = await this.module(user, orgId, moduleId, CAN.manageModules);
     const hourly = b.hourlyLimit ?? m.hourly_limit, daily = b.dailyLimit ?? m.daily_limit;
     if (hourly > daily) throw new BadRequestException({ error: "invalid_request", message: "The hourly limit can't be higher than the daily limit." });
     const u = await this.db.one(
@@ -63,7 +65,7 @@ export class ModulesService {
 
   async createKey(user: AuthUser, orgId: string, moduleId: string, b: { name: string; allowedIps: string[] }, ip: string | null) {
     await this.plans.requireFeature(orgId, "transactional");
-    const m = await this.module(user, orgId, moduleId, CAN.manageDomains);
+    const m = await this.module(user, orgId, moduleId, CAN.manageModules);
     const key = newToken("smk");
     const row = await this.db.one(
       "INSERT INTO api_keys (org_id, module_id, name, last4, key_hash, allowed_ips, created_by) VALUES ($1,$2,$3,$4,$5,$6::cidr[],$7) RETURNING id, name, last4, allowed_ips, created_at",
@@ -78,7 +80,7 @@ export class ModulesService {
   }
 
   async revokeKey(user: AuthUser, orgId: string, moduleId: string, keyId: string, ip: string | null) {
-    const m = await this.module(user, orgId, moduleId, CAN.manageDomains);
+    const m = await this.module(user, orgId, moduleId, CAN.manageModules);
     const r = await this.db.one("UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND module_id = $2 AND revoked_at IS NULL RETURNING last4", [keyId, moduleId]);
     if (!r) throw new NotFoundException({ error: "not_found", message: "That key doesn't exist or is already revoked." });
     await this.audit.record({ orgId, actorId: user.id, action: "api_key.revoked", target: `${m.slug} …${r.last4}`, ip });
@@ -86,7 +88,7 @@ export class ModulesService {
   }
 
   async putTemplate(user: AuthUser, orgId: string, moduleId: string, slug: string, b: { kind: "transactional" | "otp"; subject: string; html: string; text: string }, ip: string | null) {
-    const m = await this.module(user, orgId, moduleId, CAN.manageDomains);
+    const m = await this.module(user, orgId, moduleId, CAN.manageModules);
     const vars = variablesIn(b.subject, b.html, b.text);
     if (b.kind === "otp" && !vars.includes("code")) throw new BadRequestException({ error: "invalid_request", message: "An OTP template must contain {{code}}." });
     const t = await this.db.one(
@@ -141,14 +143,14 @@ export class ModulesService {
   }
 
   async suppress(user: AuthUser, orgId: string, email: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageDomains);
+    await this.access.require(user, orgId, CAN.manageModules);
     await this.db.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1,$2,'manual') ON CONFLICT DO NOTHING", [orgId, email]);
     await this.audit.record({ orgId, actorId: user.id, action: "suppression.added", target: email, ip });
     return { ok: true };
   }
 
   async unsuppress(user: AuthUser, orgId: string, email: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.removeSuppressions);
     const r = await this.db.one("DELETE FROM suppressions WHERE org_id = $1 AND email = $2 RETURNING reason", [orgId, email]);
     if (!r) throw new NotFoundException({ error: "not_found", message: "That address isn't on the suppression list." });
     await this.audit.record({ orgId, actorId: user.id, action: "suppression.removed", target: email, detail: { reason: r.reason }, ip });

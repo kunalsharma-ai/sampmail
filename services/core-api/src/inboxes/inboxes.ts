@@ -8,7 +8,7 @@ import { z } from "zod";
 import { Db } from "../db/db.service.js";
 import { PlanService } from "../billing/plans.js";
 import { AuditService } from "../audit/audit.service.js";
-import { AccessService, CAN } from "../orgs/access.service.js";
+import { AccessService, CAN, rolesWith, type Permission } from "../orgs/access.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
@@ -40,7 +40,7 @@ export function textToHtml(text: string): string {
 export class InboxesService {
   constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService) {}
 
-  private async inbox(user: AuthUser, orgId: string, id: string, roles = CAN.workInbox) {
+  private async inbox(user: AuthUser, orgId: string, id: string, roles: Permission = CAN.workInbox) {
     await this.access.require(user, orgId, roles);
     const i = await this.db.one("SELECT s.*, d.name AS domain, d.verified_at FROM shared_inboxes s JOIN domains d ON d.id = s.domain_id WHERE s.id = $1 AND s.org_id = $2", [id, orgId]);
     if (!i) throw notFound("Inbox");
@@ -69,7 +69,7 @@ export class InboxesService {
   }
 
   async create(user: AuthUser, orgId: string, b: { domainId: string; localPart: string; name: string }, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageMail);
+    await this.access.require(user, orgId, CAN.manageInboxes);
     await this.plans.requireFeature(orgId, "sharedInboxes");
     const d = await this.db.one("SELECT id, name, verified_at FROM domains WHERE id = $1 AND org_id = $2", [b.domainId, orgId]);
     if (!d) throw new NotFoundException({ error: "not_found", message: "Domain not found in this organisation." });
@@ -84,14 +84,14 @@ export class InboxesService {
   }
 
   async update(user: AuthUser, orgId: string, id: string, b: { name?: string; signature?: string; hourlyLimit?: number }, ip: string | null) {
-    const i = await this.inbox(user, orgId, id, CAN.manageMail);
+    const i = await this.inbox(user, orgId, id, CAN.manageInboxes);
     await this.db.query("UPDATE shared_inboxes SET name = coalesce($2, name), signature = coalesce($3, signature), hourly_limit = coalesce($4, hourly_limit) WHERE id = $1", [id, b.name ?? null, b.signature ?? null, b.hourlyLimit ?? null]);
     await this.audit.record({ orgId, actorId: user.id, action: "inbox.updated", target: i.address, detail: { fields: Object.keys(b) }, ip });
     return (await this.all(user, orgId)).find((x) => x.id === id);
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    const i = await this.inbox(user, orgId, id, CAN.manageMail);
+    const i = await this.inbox(user, orgId, id, CAN.manageInboxes);
     await this.db.query("DELETE FROM shared_inboxes WHERE id = $1", [id]);
     await this.audit.record({ orgId, actorId: user.id, action: "inbox.deleted", target: i.address, ip });
     return { deleted: true };
@@ -126,7 +126,8 @@ export class InboxesService {
          FROM conversation_messages x LEFT JOIN users u ON u.id = x.author_id LEFT JOIN messages m ON m.id = x.message_id
         WHERE x.conversation_id = $1 ORDER BY x.created_at, x.id`, [id])).rows;
     const team = (await this.db.query(
-      `SELECT u.id, u.name FROM memberships ms JOIN users u ON u.id = ms.user_id WHERE ms.org_id = $1 AND ms.role = ANY($2) ORDER BY u.name`, [orgId, CAN.workInbox])).rows;
+      `SELECT u.id, u.name FROM memberships ms JOIN users u ON u.id = ms.user_id WHERE ms.org_id = $1
+          AND (ms.role = ANY($2) OR EXISTS (SELECT 1 FROM org_roles r WHERE r.id = ms.custom_role_id AND $3 = ANY(r.permissions))) ORDER BY u.name`, [orgId, rolesWith(CAN.workInbox), CAN.workInbox])).rows;
     const history = (await this.db.query(
       "SELECT id, subject, status, last_message_at FROM conversations WHERE inbox_id = $1 AND customer_email = $2 AND id <> $3 ORDER BY last_message_at DESC LIMIT 10", [c.inbox_id, c.customer_email, id])).rows;
     return { ...c, messages, team, history };
@@ -135,7 +136,7 @@ export class InboxesService {
   async patch(user: AuthUser, orgId: string, id: string, b: { status?: string; assigneeId?: string | null; tags?: string[] }, ip: string | null) {
     const c = await this.conversation(user, orgId, id);
     if (b.assigneeId) {
-      const ok = await this.db.one("SELECT 1 FROM memberships WHERE org_id = $1 AND user_id = $2 AND role = ANY($3)", [orgId, b.assigneeId, CAN.workInbox]);
+      const ok = await this.db.one("SELECT 1 FROM memberships ms WHERE org_id = $1 AND user_id = $2 AND (role = ANY($3) OR EXISTS (SELECT 1 FROM org_roles r WHERE r.id = ms.custom_role_id AND $4 = ANY(r.permissions)))", [orgId, b.assigneeId, rolesWith(CAN.workInbox), CAN.workInbox]);
       if (!ok) throw new BadRequestException({ error: "invalid_request", message: "That person can't work in shared inboxes.", fields: [{ field: "assigneeId", problem: "Choose someone on the team." }] });
     }
     await this.db.query(

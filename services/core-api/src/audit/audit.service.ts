@@ -8,7 +8,8 @@ export interface AuditInput { orgId?: string | null; actorId?: string | null; ac
 function canonical(v: unknown): string {
   if (v === null || typeof v !== "object") return JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
-  return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  // Keys whose value is undefined are dropped, as PostgreSQL's jsonb drops them, so the stored row hashes the same.
+  return `{${Object.keys(v as object).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(",")}}`;
 }
 
 export function eventHash(prev: Buffer | null, e: { org_id: string | null; actor_id: string | null; action: string; target: string | null; detail: unknown; at: string }): Buffer {

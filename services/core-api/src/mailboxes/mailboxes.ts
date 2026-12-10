@@ -72,7 +72,7 @@ export class MailboxesService {
   }
 
   async update(user: AuthUser, orgId: string, id: string, b: { name?: string; quotaMb?: number; status?: "active" | "suspended" }, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageMail);
+    await this.access.requireOn(user, orgId, CAN.manageMail, { type: "mailbox", id });
     const cur = await this.get(orgId, id);
     await this.db.query(
       "UPDATE mailboxes SET name = COALESCE($2, name), quota_mb = COALESCE($3, quota_mb), status = COALESCE($4, status) WHERE id = $1",
@@ -83,7 +83,7 @@ export class MailboxesService {
   }
 
   async setPassword(user: AuthUser, orgId: string, id: string, password: string | undefined, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageMail);
+    await this.access.requireOn(user, orgId, CAN.manageMail, { type: "mailbox", id });
     const cur = await this.get(orgId, id);
     const pw = password ?? generatePassword();
     await this.db.query("UPDATE mailboxes SET password_hash = $2, password_changed_at = now() WHERE id = $1", [id, hashMailboxPassword(pw)]);
@@ -92,7 +92,7 @@ export class MailboxesService {
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageMail);
+    await this.access.requireOn(user, orgId, CAN.manageMail, { type: "mailbox", id });
     const cur = await this.get(orgId, id);
     await this.db.query("DELETE FROM mailboxes WHERE id = $1", [id]);
     await this.audit.record({ orgId, actorId: user.id, action: "mailbox.deleted", target: cur.address, ip });

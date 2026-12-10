@@ -149,7 +149,7 @@ export class AutomationService {
   }
 
   async create(user: AuthUser, orgId: string, b: AutomationInput, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.manageAutomation);
     await this.plans.requireFeature(orgId, "automation");
     await this.check(orgId, b);
     const a = await this.db.one(`INSERT INTO automations (org_id, name, trigger_type, list_id, event_name, module_id, steps, once_per_contact, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, [orgId, ...this.values(b), user.id]);
@@ -158,7 +158,7 @@ export class AutomationService {
   }
 
   async update(user: AuthUser, orgId: string, id: string, b: AutomationInput, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageAutomation, { type: "workflow", id });
     const a = await this.get(orgId, id);
     if (a.status === "active") throw new ConflictException({ error: "active", message: "Pause it before changing it. People already in it carry on from the same step number." });
     await this.check(orgId, b);
@@ -168,7 +168,7 @@ export class AutomationService {
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageAutomation, { type: "workflow", id });
     const a = await this.get(orgId, id);
     if (a.status === "active") throw new ConflictException({ error: "active", message: "Pause it before deleting it." });
     await this.db.query("DELETE FROM automations WHERE id = $1", [id]);
@@ -177,7 +177,7 @@ export class AutomationService {
   }
 
   async setStatus(user: AuthUser, orgId: string, id: string, status: "active" | "paused", ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageAutomation, { type: "workflow", id });
     const a = await this.get(orgId, id);
     if (status === "active") {
       await this.plans.requireFeature(orgId, "automation");
@@ -207,7 +207,7 @@ export class AutomationService {
   }
 
   async stopRun(user: AuthUser, orgId: string, id: string, runId: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageAutomation, { type: "workflow", id });
     const a = await this.get(orgId, id);
     const r = await this.db.one("UPDATE automation_runs SET status = 'stopped', stop_reason = 'Stopped by a team member.', updated_at = now() WHERE id = $1 AND automation_id = $2 AND status = 'active' RETURNING email", [runId, id]);
     if (!r) throw new ConflictException({ error: "not_active", message: "That person isn't in the automation any more." });
@@ -218,7 +218,7 @@ export class AutomationService {
 
   /** Puts one person into an active event automation by hand, for trying it out. */
   async enroll(user: AuthUser, orgId: string, id: string, b: { email: string; name: string; data: Record<string, string | number | boolean> }, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.requireOn(user, orgId, CAN.manageAutomation, { type: "workflow", id });
     const a = await this.get(orgId, id);
     if (a.status !== "active") throw new ConflictException({ error: "not_active", message: "Switch it on first." });
     if (a.trigger_type !== "event") throw new BadRequestException({ error: "list_trigger", message: `People join this automation by being added to “${a.list_name}”. Add them to the list instead.` });

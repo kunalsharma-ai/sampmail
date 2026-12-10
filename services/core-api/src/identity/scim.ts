@@ -103,7 +103,7 @@ export class ScimService {
   // Settings (owners and admins) ----------------------------------------------------------------------------------
 
   async settings(user: AuthUser, orgId: string) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageSecurity);
     const tokens = (await this.db.query("SELECT id, name, prefix, created_at, last_used_at FROM scim_tokens WHERE org_id = $1 AND revoked_at IS NULL ORDER BY created_at", [orgId])).rows;
     const s = await this.db.one("SELECT default_role FROM scim_settings WHERE org_id = $1", [orgId]);
     const groups = (await this.db.query(
@@ -118,7 +118,7 @@ export class ScimService {
   }
 
   async createToken(user: AuthUser, orgId: string, name: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageSecurity);
     if (!this.baseUrl()) throw new BadRequestException({ error: "scim_unavailable", message: "Provisioning needs PUBLIC_API_URL set on the SampMail API, so your provider can reach it." });
     const n = await this.db.one("SELECT count(*)::int AS n FROM scim_tokens WHERE org_id = $1 AND revoked_at IS NULL", [orgId]);
     if ((n?.n ?? 0) >= 5) throw new BadRequestException({ error: "too_many", message: "An organisation can have 5 provisioning tokens. Revoke one you no longer use first." });
@@ -131,7 +131,7 @@ export class ScimService {
   }
 
   async revokeToken(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageSecurity);
     const r = await this.db.one("UPDATE scim_tokens SET revoked_at = now() WHERE id = $1 AND org_id = $2 AND revoked_at IS NULL RETURNING name", [id, orgId]);
     if (!r) throw new NotFoundException({ error: "not_found", message: "That token isn't there any more." });
     await this.audit.record({ orgId, actorId: user.id, action: "scim.token_revoked", target: r.name, ip });
@@ -139,7 +139,7 @@ export class ScimService {
   }
 
   async saveSettings(user: AuthUser, orgId: string, defaultRole: "member" | "developer" | "billing", ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageSecurity);
     await this.db.query("INSERT INTO scim_settings (org_id, default_role) VALUES ($1,$2) ON CONFLICT (org_id) DO UPDATE SET default_role = $2, updated_at = now()", [orgId, defaultRole]);
     await this.audit.record({ orgId, actorId: user.id, action: "scim.settings_saved", detail: { defaultRole }, ip });
     return this.settings(user, orgId);
@@ -147,7 +147,7 @@ export class ScimService {
 
   /** Gives a provisioned group a SampMail role (or none), and applies it to its members at once. */
   async setGroupRole(user: AuthUser, orgId: string, groupId: string, role: "admin" | "developer" | "billing" | "member" | null, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageSecurity);
     await this.db.tx(async (q) => {
       const g = (await q.query("UPDATE scim_groups SET role = $3, updated_at = now() WHERE id = $1 AND org_id = $2 RETURNING display_name", [groupId, orgId, role])).rows[0];
       if (!g) throw new NotFoundException({ error: "not_found", message: "That group isn't there any more." });
@@ -262,7 +262,7 @@ export class ScimService {
     if (!su) await q.query("INSERT INTO scim_users (org_id, user_id, role, active) VALUES ($1,$2,$3,true)", [orgId, userId, next]);
     await q.query("UPDATE scim_users SET role = $3, role_from_group = $4, updated_at = now() WHERE org_id = $1 AND user_id = $2", [orgId, userId, next, !!best]);
     if (m && next !== m.role) {
-      await q.query("UPDATE memberships SET role = $3 WHERE org_id = $1 AND user_id = $2", [orgId, userId, next]);
+      await q.query("UPDATE memberships SET role = $3, custom_role_id = NULL WHERE org_id = $1 AND user_id = $2", [orgId, userId, next]);
       const email = (await q.query("SELECT email FROM users WHERE id = $1", [userId])).rows[0]?.email;
       await this.audit.record({ orgId, action: "member.role_changed", target: email, detail: { from: m.role, to: next, via: "scim" } }, q as never);
     }
@@ -331,19 +331,23 @@ export class ScimService {
   private async switchOff(q: Q, ctx: ScimCtx, id: string, u: UserRow, action: string) {
     if (u.member_role === "owner") throw new ScimError(400, "Owners can't be switched off or removed by provisioning, so the organisation can't be locked out. Change the owner in SampMail first.", "mutability");
     const role = u.member_role ?? (await q.query("SELECT role FROM scim_users WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id])).rows[0]?.role ?? "member";
+    const customRoleId = (await q.query("SELECT custom_role_id FROM memberships WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id])).rows[0]?.custom_role_id
+      ?? (await q.query("SELECT custom_role_id FROM scim_users WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id])).rows[0]?.custom_role_id ?? null;
     await q.query("DELETE FROM memberships WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id]);
     const mbx = (await q.query("UPDATE mailboxes SET status = 'suspended' WHERE org_id = $1 AND address = $2 AND status = 'active' RETURNING id", [ctx.orgId, u.email])).rows;
     if (mbx.length) await q.query("UPDATE webmail_sessions SET revoked_at = now() WHERE mailbox_id = ANY($1::uuid[]) AND revoked_at IS NULL", [mbx.map((r) => r.id)]);
-    await q.query("UPDATE scim_users SET active = false, role = $3, mailbox_suspended = mailbox_suspended OR $4, updated_at = now() WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id, role, mbx.length > 0]);
+    await q.query("UPDATE scim_users SET active = false, role = $3, custom_role_id = $5, mailbox_suspended = mailbox_suspended OR $4, updated_at = now() WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id, role, mbx.length > 0, customRoleId]);
     // Their address is on this organisation's domain, so the organisation decides: every SampMail session ends.
     const s = await q.query("UPDATE sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL", [id]);
     await this.audit.record({ orgId: ctx.orgId, action, target: u.email, detail: { role, sessionsEnded: s.rowCount, mailboxSuspended: mbx.length > 0, token: ctx.tokenId }, ip: ctx.ip }, q as never);
   }
 
   private async switchOn(q: Q, ctx: ScimCtx, id: string, u: UserRow) {
-    const su = (await q.query("SELECT role, mailbox_suspended FROM scim_users WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id])).rows[0];
+    const su = (await q.query("SELECT role, custom_role_id, mailbox_suspended FROM scim_users WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id])).rows[0];
     await q.query("UPDATE scim_users SET active = true, mailbox_suspended = false WHERE org_id = $1 AND user_id = $2", [ctx.orgId, id]);
-    await q.query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [ctx.orgId, id, su?.role ?? "member"]);
+    // A custom role deleted while they were switched off: back as an employee.
+    if (su?.role === "custom" && !su.custom_role_id) su.role = "member";
+    await q.query("INSERT INTO memberships (org_id, user_id, role, custom_role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", [ctx.orgId, id, su?.role ?? "member", su?.role === "custom" ? su.custom_role_id : null]);
     const role = await this.recomputeRole(q, ctx.orgId, id, su?.role ?? "member");
     if (su?.mailbox_suspended) await q.query("UPDATE mailboxes SET status = 'active' WHERE org_id = $1 AND address = $2 AND status = 'suspended'", [ctx.orgId, u.email]);
     await this.audit.record({ orgId: ctx.orgId, action: "scim.user_reactivated", target: u.email, detail: { role, mailboxRestored: !!su?.mailbox_suspended, token: ctx.tokenId }, ip: ctx.ip }, q as never);

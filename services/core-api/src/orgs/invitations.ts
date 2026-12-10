@@ -7,19 +7,21 @@ import { Zod } from "../common/zod.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
 import { layout, SystemMail } from "../system/system-mail.js";
-import { AccessService, CAN, ROLES, type Role } from "./access.service.js";
+import { AccessService, CAN, ROLES, roleLabel, type Role } from "./access.service.js";
 
 const INVITE_DAYS = 7;
-const ROLE_NAME: Record<Role, string> = { owner: "an owner", admin: "an admin", billing: "a billing manager", developer: "a developer", member: "a member" };
+const article = (s: string) => (/^[aeiou]/i.test(s) ? "an " : "a ") + s;
 
 @Injectable()
 export class InvitationsService {
   constructor(private db: Db, private audit: AuditService, private access: AccessService, private mail: SystemMail) {}
 
   /** `brand`: a reseller creating a client's first owner; the email names the reseller's brand instead of SampMail. */
-  async create(user: AuthUser, orgId: string, input: { email: string; role: Role }, ip: string | null, brand?: string) {
+  async create(user: AuthUser, orgId: string, input: { email: string; role: Role; customRoleId?: string | null }, ip: string | null, brand?: string) {
     const myRole = await this.access.require(user, orgId, CAN.manageMembers);
     if (input.role === "owner" && myRole !== "owner" && !brand) throw new ForbiddenException({ error: "forbidden", message: "Only an owner can invite another owner." });
+    const customRoleId = await this.access.checkRoleChoice(user, orgId, input.role, input.customRoleId);
+    const customName = customRoleId ? (await this.db.one("SELECT name::text AS name FROM org_roles WHERE id = $1", [customRoleId]))?.name : null;
     const member = await this.db.one("SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 AND u.email = $2", [orgId, input.email]);
     if (member) throw new ConflictException({ error: "already_member", message: "This person is already a member." });
     const org = await this.db.one("SELECT name FROM organisations WHERE id = $1", [orgId]);
@@ -29,9 +31,9 @@ export class InvitationsService {
       // Inviting again replaces the earlier invitation (and its link).
       await c.query("UPDATE invitations SET revoked_at = now() WHERE org_id = $1 AND email = $2 AND accepted_at IS NULL AND revoked_at IS NULL", [orgId, input.email]);
       const row = (await c.query(
-        `INSERT INTO invitations (org_id, email, role, token_hash, invited_by, expires_at) VALUES ($1,$2,$3,$4,$5, now() + make_interval(days => $6))
-         RETURNING id, email, role, created_at, expires_at`, [orgId, input.email, input.role, sha256(token), user.id, INVITE_DAYS])).rows[0];
-      await this.audit.record({ orgId, actorId: user.id, action: "invitation.created", target: input.email, detail: { role: input.role }, ip }, c);
+        `INSERT INTO invitations (org_id, email, role, custom_role_id, token_hash, invited_by, expires_at) VALUES ($1,$2,$3,$7,$4,$5, now() + make_interval(days => $6))
+         RETURNING id, email, role, custom_role_id, created_at, expires_at`, [orgId, input.email, input.role, sha256(token), user.id, INVITE_DAYS, customRoleId])).rows[0];
+      await this.audit.record({ orgId, actorId: user.id, action: "invitation.created", target: input.email, detail: { role: input.role, customRoleId }, ip }, c);
       return row;
     });
 
@@ -40,7 +42,7 @@ export class InvitationsService {
     if (link) {
       const body = layout({
         heading: `Join ${org.name} on ${brand ?? "SampMail"}`,
-        paragraphs: [`${user.name} (${user.email}) invited you to join ${org.name} on ${brand ?? "SampMail"} as ${ROLE_NAME[input.role]}.`, `The invitation is for ${input.email} and works for ${INVITE_DAYS} days.`],
+        paragraphs: [`${user.name} (${user.email}) invited you to join ${org.name} on ${brand ?? "SampMail"} as ${input.role === "owner" ? "an owner" : article(roleLabel(input.role, customName))}.`, `The invitation is for ${input.email} and works for ${INVITE_DAYS} days.`],
         button: { label: "Accept invitation", url: link },
         footer: "If you weren't expecting this, you can ignore this email.",
       });
@@ -60,8 +62,8 @@ export class InvitationsService {
   async list(user: AuthUser, orgId: string) {
     await this.access.require(user, orgId, CAN.manageMembers);
     return (await this.db.query(
-      `SELECT i.id, i.email, i.role, i.created_at, i.expires_at, i.expires_at < now() AS expired, u.name AS invited_by, msg.status AS email_status
-         FROM invitations i LEFT JOIN users u ON u.id = i.invited_by LEFT JOIN messages msg ON msg.id = i.message_id
+      `SELECT i.id, i.email, i.role, i.custom_role_id, cr.name::text AS custom_role_name, i.created_at, i.expires_at, i.expires_at < now() AS expired, u.name AS invited_by, msg.status AS email_status
+         FROM invitations i LEFT JOIN users u ON u.id = i.invited_by LEFT JOIN messages msg ON msg.id = i.message_id LEFT JOIN org_roles cr ON cr.id = i.custom_role_id
         WHERE i.org_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL ORDER BY i.created_at DESC`, [orgId])).rows;
   }
 
@@ -75,7 +77,7 @@ export class InvitationsService {
 
   private async open(token: string) {
     const i = await this.db.one(
-      `SELECT i.id, i.org_id, i.email, i.role, i.expires_at, o.name AS org_name, u.name AS invited_by,
+      `SELECT i.id, i.org_id, i.email, i.role, i.custom_role_id, (SELECT name::text FROM org_roles WHERE id = i.custom_role_id) AS custom_role_name, i.expires_at, o.name AS org_name, u.name AS invited_by,
               EXISTS (SELECT 1 FROM users x WHERE x.email = i.email AND x.disabled_at IS NULL) AS account_exists
          FROM invitations i JOIN organisations o ON o.id = i.org_id LEFT JOIN users u ON u.id = i.invited_by
         WHERE i.token_hash = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL`, [sha256(token)]);
@@ -87,7 +89,7 @@ export class InvitationsService {
   /** What the invitation page shows before someone signs in. Only the token holder can see this. */
   async lookup(token: string) {
     const i = await this.open(token);
-    return { orgName: i.org_name, email: i.email, role: i.role, invitedBy: i.invited_by, expiresAt: i.expires_at, accountExists: i.account_exists };
+    return { orgName: i.org_name, email: i.email, role: i.role, roleLabel: roleLabel(i.role, i.custom_role_name), invitedBy: i.invited_by, expiresAt: i.expires_at, accountExists: i.account_exists };
   }
 
   async accept(user: AuthUser, token: string, ip: string | null) {
@@ -98,7 +100,7 @@ export class InvitationsService {
     return this.db.tx(async (c) => {
       const claimed = await c.query("UPDATE invitations SET accepted_at = now() WHERE id = $1 AND accepted_at IS NULL AND revoked_at IS NULL RETURNING id", [i.id]);
       if (!claimed.rowCount) throw new NotFoundException({ error: "invalid_invitation", message: "This invitation was just used or withdrawn." });
-      await c.query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING", [i.org_id, user.id, i.role]);
+      await c.query("INSERT INTO memberships (org_id, user_id, role, custom_role_id) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING", [i.org_id, user.id, i.role, i.custom_role_id]);
       await this.audit.record({ orgId: i.org_id, actorId: user.id, action: "invitation.accepted", target: user.email, detail: { role: i.role }, ip }, c);
       return { orgId: i.org_id, orgName: i.org_name, role: i.role };
     });
@@ -109,6 +111,7 @@ const uuid = new ParseUUIDPipe();
 const InviteBody = z.object({
   email: z.email("Enter a valid email address.").max(254).transform((s) => s.toLowerCase()),
   role: z.enum(ROLES as [string, ...string[]], "Choose a valid role.") as z.ZodType<Role>,
+  customRoleId: z.uuid().nullish(),
 });
 const Token = z.object({ token: z.string().min(10).max(200) });
 

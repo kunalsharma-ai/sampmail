@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BookOpen, Copy, Plus, RefreshCw, Search, Sparkles, Trash2 } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 
 /** Live AI Centre: writing help on SampMail's own model server, the knowledge base, usage and the on/off switch. */
@@ -45,8 +45,8 @@ export function LiveAi() {
         {([["write", "Writing assistant"], ["kb", `Knowledge base${st ? ` (${st.knowledgeArticles})` : ""}`], ["usage", "Usage and settings"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === "write" && <Writer onUsed={load} disabled={!st?.configured || !st?.enabled} />}
-      {tab === "kb" && <Knowledge onChanged={load} canEdit={["owner", "admin", "developer", "member"].includes(org?.role ?? "")} />}
-      {tab === "usage" && st && <Usage st={st} canSet={["owner", "admin"].includes(org?.role ?? "")} onSaved={setSt} />}
+      {tab === "kb" && <Knowledge onChanged={load} canEdit={can(org, "knowledge.manage")} />}
+      {tab === "usage" && st && <Usage st={st} canSet={can(org, "ai.manage")} onSaved={setSt} />}
     </div>
   );
 }

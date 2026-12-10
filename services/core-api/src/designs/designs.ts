@@ -88,7 +88,7 @@ export class DesignsService {
   }
 
   async create(user: AuthUser, orgId: string, b: DesignInput, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.manageTemplates);
     const id = await this.db.tx(async (c) => {
       const d = (await c.query(
         `INSERT INTO design_templates (org_id, name, kind, doc, sample, created_by, updated_by) VALUES ($1, $2, $3, $4, $5, $6, $6) RETURNING id`,
@@ -101,7 +101,7 @@ export class DesignsService {
   }
 
   async save(user: AuthUser, orgId: string, id: string, b: DesignInput & { baseVersion: number }, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.manageTemplates);
     const r = await this.db.tx(async (c) => {
       const cur = (await c.query("SELECT name, kind, doc, sample, version FROM design_templates WHERE id = $1 AND org_id = $2 FOR UPDATE", [id, orgId])).rows[0];
       if (!cur) throw notFound();
@@ -137,7 +137,7 @@ export class DesignsService {
   }
 
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    await this.access.require(user, orgId, CAN.manageCampaigns);
+    await this.access.require(user, orgId, CAN.manageTemplates);
     const d = (await this.db.query("DELETE FROM design_templates WHERE id = $1 AND org_id = $2 RETURNING name", [id, orgId])).rows[0];
     if (!d) throw notFound();
     await this.audit.record({ orgId, actorId: user.id, action: "design.deleted", target: d.name, ip });

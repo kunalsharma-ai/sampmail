@@ -77,7 +77,7 @@ export class SsoService {
   // Settings (owners and admins) ----------------------------------------------------------------------------------
 
   async get(user: AuthUser, orgId: string) {
-    await this.access.require(user, orgId, CAN.manageSettings);
+    await this.access.require(user, orgId, CAN.manageSecurity);
     const c = await this.db.one<Conn & { last_tested_at: Date | null; updated_at: Date }>(`${SELECT_CONN} WHERE org_id = $1`, [orgId]);
     const verified = (await this.db.query("SELECT name FROM domains WHERE org_id = $1 AND verified_at IS NOT NULL ORDER BY name", [orgId])).rows.map((r) => r.name as string);
     return {
@@ -95,7 +95,7 @@ export class SsoService {
   }
 
   async save(user: AuthUser, orgId: string, b: z.infer<typeof SaveBody>, ip: string | null) {
-    const role = await this.access.require(user, orgId, CAN.manageSettings);
+    const role = await this.access.require(user, orgId, CAN.manageSecurity);
     if (b.enforce && role !== "owner") throw new ForbiddenException({ error: "forbidden", message: "Only owners can make single sign-on the only way in." });
     this.callbackUrl;
     const old = await this.db.one<Conn>(`${SELECT_CONN} WHERE org_id = $1`, [orgId]);
@@ -150,7 +150,7 @@ export class SsoService {
   }
 
   async remove(user: AuthUser, orgId: string, ip: string | null) {
-    const role = await this.access.require(user, orgId, CAN.manageSettings);
+    const role = await this.access.require(user, orgId, CAN.manageSecurity);
     const c = await this.db.one<Conn>(`${SELECT_CONN} WHERE org_id = $1`, [orgId]);
     if (!c) throw new NotFoundException({ error: "not_found", message: "Single sign-on isn't set up." });
     if (c.enforce && role !== "owner") throw new ForbiddenException({ error: "forbidden", message: "Only owners can remove single sign-on while it's the only way in." });

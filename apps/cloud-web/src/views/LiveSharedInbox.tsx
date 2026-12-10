@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, Image as ImageIcon, Lock, Mail, MessageSquare, Paperclip, PenSquare, Plus, RefreshCw, Search, Send, Settings, Sparkles, Tag, Trash2, UserRound, Users, X } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
-import { api, API_URL, ApiError, serverMeta, tokenStore, type Domain } from "@/lib/api";
+import { api, API_URL, ApiError, serverMeta, tokenStore, type Domain, can } from "@/lib/api";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 
 /** Live shared inboxes: support@-style addresses the team answers together. */
@@ -25,8 +25,8 @@ const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${Math.round(n
 
 export function LiveSharedInbox() {
   const { orgId, org, me } = useSession();
-  const isAdmin = ["owner", "admin"].includes(org?.role ?? "");
-  const canWork = ["owner", "admin", "developer", "member"].includes(org?.role ?? "");
+  const isAdmin = can(org, "inboxes.manage");
+  const canWork = can(org, "inbox.work");
   const [inboxes, setInboxes] = useState<Inbox[] | null>(null);
   const [inboxId, setInboxId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);

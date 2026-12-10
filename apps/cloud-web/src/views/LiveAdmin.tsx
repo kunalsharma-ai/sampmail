@@ -10,7 +10,7 @@ import { InfoButton } from "@/components/InfoButton";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
 
-type Tab = "overview" | "orgs" | "people" | "features" | "prices" | "payments" | "invoices" | "resellers";
+type Tab = "overview" | "orgs" | "people" | "features" | "prices" | "payments" | "invoices" | "resellers" | "staff";
 interface Overview {
   product: "cloud" | "core";
   counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
@@ -50,8 +50,11 @@ export function LiveAdmin() {
 
   if (!me?.platformAdmin) return <Panel title="Super Admin"><p className="muted m-0">Only SampMail's platform team can open this. The server's PLATFORM_ADMIN_EMAILS setting lists who that is.</p></Panel>;
   const cloud = o?.product === "cloud";
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"], ["features", "Features"]];
-  if (cloud) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
+  const has = (p: string) => (me.platformPermissions ?? []).includes(p) || me.platformRole === undefined;
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"]];
+  if (has("platform.features")) tabs.push(["features", "Features"]);
+  if (cloud && has("platform.billing")) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
+  tabs.push(["staff", "Platform team"]);
   return (
     <div className="max-w-[1280px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap">
@@ -71,6 +74,7 @@ export function LiveAdmin() {
         {tab === "payments" && <Payments />}
         {tab === "invoices" && <Invoices />}
         {tab === "resellers" && <Resellers onChange={load} />}
+        {tab === "staff" && <Staff canEdit={has("platform.staff")} />}
       </>}
     </div>
   );
@@ -280,6 +284,60 @@ function People() {
         </table>
       </section>
       <div className="flex gap-2">{page > 1 && <button className="btn btn-sm" onClick={() => setPage(page - 1)}>Previous</button>}{data?.more && <button className="btn btn-sm" onClick={() => setPage(page + 1)}>Next</button>}</div>
+    </div>
+  );
+}
+
+interface StaffList { product: "cloud" | "core"; roles: { id: string; label: string; description: string; permissions: string[] }[]; permissions: Record<string, string>; staff: { id: string | null; email: string; name: string | null; mfa: boolean; role: string; bootstrap: boolean; created_at: string | null; added_by: string | null }[] }
+const ROLE_TONES: Record<string, string> = { super_admin: "#FF7185", infrastructure_admin: "#00CFE8", finance_admin: "#E7C58B", support_executive: "#00CFA6", security_admin: "#875CFF", compliance_officer: "#315CF5" };
+
+/** SampMail's own team: who has which platform role. Super admins from PLATFORM_ADMIN_EMAILS can't be changed here. */
+function Staff({ canEdit }: { canEdit: boolean }) {
+  const { notify } = useStore();
+  const [d, setD] = useState<StaffList | null>(null);
+  const [email, setEmail] = useState(""); const [role, setRole] = useState("support_executive");
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setD(await api<StaffList>("GET", "/platform/staff")); } catch (e) { setErr(errOf(e)); } }, []);
+  useEffect(() => { void load(); }, [load]);
+  const add = async (e: FormEvent) => {
+    e.preventDefault(); setErr(null);
+    try { await api("PUT", "/platform/staff", { email, role }); notify(`${email} is now ${d?.roles.find((r) => r.id === role)?.label}.`); setEmail(""); await load(); } catch (x) { setErr(errOf(x)); }
+  };
+  const label = (id: string) => d?.roles.find((r) => r.id === id)?.label ?? id;
+  return (
+    <div className="grid gap-4 mt-4">
+      <p className="text-[14px] muted m-0 max-w-[820px]">Each platform role opens only its own part of Super Admin. Everyone here needs two-step sign-in, and every action is in the audit log. Super admins listed in the server&apos;s PLATFORM_ADMIN_EMAILS setting can only be changed there.</p>
+      {canEdit && (
+        <form onSubmit={add} className="glass p-3 flex gap-2 flex-wrap" style={{ borderRadius: 18 }} aria-label="Add to the platform team">
+          <label htmlFor="staff-email" className="sr-only">Email</label>
+          <input id="staff-email" className="input flex-1 min-w-[220px]" type="email" placeholder="colleague@frequentresearch.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          <label htmlFor="staff-role" className="sr-only">Platform role</label>
+          <select id="staff-role" className="input w-auto" value={role} onChange={(e) => setRole(e.target.value)}>{d?.roles.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>
+          <button className="btn btn-primary" disabled={!email.trim()}><Plus size={16} /> Add or change</button>
+        </form>
+      )}
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <section className="glass p-2 scroll-x" aria-label="Platform team">
+        <table className="w-full text-[14px] border-collapse min-w-[640px]">
+          <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Person</th><th className="p-3 font-semibold">Platform role</th><th className="p-3 font-semibold">MFA</th><th className="p-3" /></tr></thead>
+          <tbody>{d?.staff.map((s) => (
+            <tr key={s.email} className="border-t border-[var(--border)]">
+              <td className="p-3"><b>{s.name ?? "Not signed up yet"}</b><div className="text-[12px] muted">{s.email}</div></td>
+              <td className="p-3"><span className="chip" style={{ borderColor: ROLE_TONES[s.role], color: ROLE_TONES[s.role] }}>{label(s.role)}</span>{s.bootstrap && <span className="chip ml-2">From server settings</span>}</td>
+              <td className="p-3">{s.mfa ? <span className="tone-ok">On</span> : <span className="tone-warn">Off: can&apos;t act until it&apos;s on</span>}</td>
+              <td className="p-3 text-right">{canEdit && !s.bootstrap && s.id && <button className="btn btn-sm" onClick={async () => { try { await api("DELETE", `/platform/staff/${s.id}`); notify(`${s.email} removed from the platform team.`); await load(); } catch (x) { setErr(errOf(x)); } }}><Trash2 size={14} /> Remove</button>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </section>
+      <div className="grid gap-2" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))" }}>
+        {d?.roles.map((r) => (
+          <div key={r.id} className="glass p-3 grid gap-1" style={{ borderRadius: 16, borderColor: ROLE_TONES[r.id] }}>
+            <b style={{ color: ROLE_TONES[r.id] }}>{r.label}</b><span className="text-[13px] muted">{r.description}</span>
+            <ul className="text-[12px] m-0 pl-4">{r.permissions.map((p) => <li key={p}>{d.permissions[p]}</li>)}</ul>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

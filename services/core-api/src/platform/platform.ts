@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
@@ -7,6 +7,7 @@ import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
 import { PlanService, TRIAL_PLAN } from "../billing/plans.js";
+import { PlatformAccess } from "./staff.js";
 import { FeatureSwitches, PLAN_FEATURES, SWITCHES, type Feature, type Switch } from "./features.js";
 
 /**
@@ -15,22 +16,16 @@ import { FeatureSwitches, PLAN_FEATURES, SWITCHES, type Feature, type Switch } f
  * list and plans, and switching features off for everyone. Every action is in the audit log.
  */
 
-export function requirePlatformAdmin(config: Config, user: AuthUser) {
-  if (!config.platformAdmins?.includes(user.email.toLowerCase())) throw new ForbiddenException({ error: "forbidden", message: "Only SampMail's platform team can do this." });
-  if (!user.totpEnabled) throw new ForbiddenException({ error: "mfa_required", message: "Turn on two-step sign-in (MFA) for your account first; platform actions need it." });
-}
-
 const PAGE = 50;
 
 @Injectable()
 export class PlatformService {
-  constructor(private db: Db, private audit: AuditService, private plans: PlanService, private switches: FeatureSwitches, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private audit: AuditService, private plans: PlanService, private switches: FeatureSwitches, private staff: PlatformAccess, @Inject(CONFIG) private config: Config) {}
 
-  private check(user: AuthUser) { requirePlatformAdmin(this.config, user); }
   private cloud() { if (!this.plans.enabled) throw new NotFoundException({ error: "not_found", message: "Plans and billing are part of SampMail Cloud only." }); }
 
   async overview(user: AuthUser) {
-    this.check(user);
+    await this.staff.require(user, "platform.view");
     const counts = (await this.db.query(
       `SELECT (SELECT count(*)::int FROM organisations) AS organisations,
               (SELECT count(*)::int FROM organisations WHERE suspended_at IS NOT NULL) AS suspended,
@@ -84,7 +79,7 @@ export class PlatformService {
   }
 
   async organisations(user: AuthUser, q: string, page: number) {
-    this.check(user);
+    await this.staff.require(user, "platform.view");
     const like = `%${q.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
     const rows = (await this.db.query(
       `SELECT o.id, o.name, o.slug, o.created_at, o.suspended_at, o.suspended_reason, r.brand_name AS reseller,
@@ -102,7 +97,7 @@ export class PlatformService {
   }
 
   async organisation(user: AuthUser, id: string) {
-    this.check(user);
+    await this.staff.require(user, "platform.view");
     const org = await this.db.one(
       `SELECT o.id, o.name, o.slug, o.created_at, o.require_mfa, o.suspended_at, o.suspended_reason, o.reseller_org_id, r.brand_name AS reseller,
               EXISTS (SELECT 1 FROM resellers x WHERE x.org_id = o.id) AS is_reseller
@@ -130,7 +125,7 @@ export class PlatformService {
   }
 
   async suspend(user: AuthUser, id: string, suspend: boolean, reason: string | null, ip: string | null) {
-    this.check(user);
+    await this.staff.require(user, "platform.orgs");
     if (suspend && !reason) throw new BadRequestException({ error: "invalid_request", message: "Say why: the organisation's people see the reason.", fields: [{ field: "reason", problem: "Required." }] });
     const o = await this.db.one(
       suspend ? "UPDATE organisations SET suspended_at = now(), suspended_reason = $2 WHERE id = $1 RETURNING name"
@@ -142,7 +137,7 @@ export class PlatformService {
 
   /** Plan by agreement (e.g. Enterprise): no invoice from SampMail's self-serve billing; the contract covers payment. */
   async setPlan(user: AuthUser, id: string, b: { planId: string; seats: number }, ip: string | null) {
-    this.check(user); this.cloud();
+    await this.staff.require(user, "platform.orgs"); this.cloud();
     await this.db.tx(async (c) => {
       const s = await this.plans.subscription(c, id, true);
       if (!s) throw new NotFoundException({ error: "not_found", message: "Organisation not found." });
@@ -161,7 +156,7 @@ export class PlatformService {
   }
 
   async extendTrial(user: AuthUser, id: string, days: number, ip: string | null) {
-    this.check(user); this.cloud();
+    await this.staff.require(user, "platform.orgs"); this.cloud();
     const s = await this.plans.subscription(this.db.pool, id);
     if (!s) throw new NotFoundException({ error: "not_found", message: "Organisation not found." });
     if (!["trialing", "expired"].includes(s.status)) throw new ConflictException({ error: "not_trial", message: "Only a trial (or one that just ended) can be extended." });
@@ -173,7 +168,7 @@ export class PlatformService {
   }
 
   async users(user: AuthUser, q: string, page: number) {
-    this.check(user);
+    await this.staff.require(user, "platform.view");
     const like = `%${q.replace(/[%_\\]/g, (c) => "\\" + c)}%`;
     const rows = (await this.db.query(
       `SELECT u.id, u.email, u.name, u.totp_enabled AS mfa, u.created_at, u.disabled_at,
@@ -185,7 +180,7 @@ export class PlatformService {
   }
 
   async disableUser(user: AuthUser, id: string, disable: boolean, ip: string | null) {
-    this.check(user);
+    await this.staff.require(user, "platform.users");
     if (id === user.id) throw new BadRequestException({ error: "self", message: "You can't disable your own account." });
     const u = await this.db.tx(async (c) => {
       const r = (await c.query(`UPDATE users SET disabled_at = ${disable ? "now()" : "NULL"} WHERE id = $1 RETURNING email`, [id])).rows[0];
@@ -198,7 +193,7 @@ export class PlatformService {
   }
 
   async listPlans(user: AuthUser) {
-    this.check(user); this.cloud();
+    await this.staff.require(user, "platform.view"); this.cloud();
     return (await this.db.query(
       `SELECT p.id, p.name, p.description, p.active, p.sort, p.price_paise, p.reseller_price_paise, p.price_usd_cents, p.reseller_price_usd_cents, p.price_confirmed, p.mailbox_quota_mb, p.included_sends, p.features, p.self_serve,
               (SELECT count(*)::int FROM subscriptions s WHERE s.plan_id = p.id AND s.status IN ('active', 'past_due', 'trialing')) AS subscribers,
@@ -208,7 +203,7 @@ export class PlatformService {
 
   /** A new plan, offered at once unless it's created retired. No list price: priced per agreement, set on an organisation. */
   async createPlan(user: AuthUser, b: z.infer<typeof NewPlanBody>, ip: string | null) {
-    this.check(user); this.cloud();
+    await this.staff.require(user, "platform.billing"); this.cloud();
     const sort = (await this.db.query("SELECT coalesce(max(sort), 0) + 1 AS n FROM plans")).rows[0].n;
     const r = await this.db.query(
       `INSERT INTO plans (id, name, description, active, price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve, sort, price_usd_cents, reseller_price_usd_cents)
@@ -222,7 +217,7 @@ export class PlatformService {
 
   /** Prices apply from each customer's next renewal (and to new choices at once); invoices already issued don't change. */
   async updatePlan(user: AuthUser, id: string, b: z.infer<typeof PlanBody>, ip: string | null) {
-    this.check(user); this.cloud();
+    await this.staff.require(user, "platform.billing"); this.cloud();
     const before = await this.db.one("SELECT name, description, active, sort, price_paise, reseller_price_paise, price_usd_cents, reseller_price_usd_cents, price_confirmed, mailbox_quota_mb, included_sends, features FROM plans WHERE id = $1", [id]);
     if (!before) throw new NotFoundException({ error: "not_found", message: "No such plan." });
     const used = (await this.db.query("SELECT count(*)::int AS n FROM subscriptions WHERE plan_id = $1 OR pending_plan_id = $1", [id])).rows[0].n;
@@ -242,7 +237,7 @@ export class PlatformService {
 
   /** Only a plan nobody has ever had can be deleted; others are retired, so their invoices and history keep making sense. */
   async deletePlan(user: AuthUser, id: string, ip: string | null) {
-    this.check(user); this.cloud();
+    await this.staff.require(user, "platform.billing"); this.cloud();
     if (id === TRIAL_PLAN) throw new BadRequestException({ error: "trial_plan", message: "New organisations try this plan, so it can't be deleted." });
     const used = (await this.db.query("SELECT count(*)::int AS n FROM subscriptions WHERE plan_id = $1 OR pending_plan_id = $1", [id])).rows[0].n;
     if (used) throw new ConflictException({ error: "plan_in_use", message: "Organisations are on this plan, so it can't be deleted. Retire it instead: they keep it, and nobody new can choose it." });
@@ -256,12 +251,12 @@ export class PlatformService {
   }
 
   async features(user: AuthUser) {
-    this.check(user);
+    await this.staff.require(user, "platform.view");
     return this.switches.list();
   }
 
   async setFeature(user: AuthUser, key: string, enabled: boolean, ip: string | null) {
-    this.check(user);
+    await this.staff.require(user, "platform.features");
     if (!(SWITCHES as readonly string[]).includes(key)) throw new NotFoundException({ error: "not_found", message: "No such feature." });
     await this.switches.set(key as Switch, enabled, user.id);
     await this.audit.record({ actorId: user.id, action: enabled ? "platform.feature_on" : "platform.feature_off", target: key, ip });

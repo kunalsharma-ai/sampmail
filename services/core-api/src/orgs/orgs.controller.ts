@@ -11,8 +11,9 @@ import { OrgsService } from "./orgs.service.js";
 const CreateBody = z.object({ name: z.string().trim().min(2, "Use at least 2 characters.").max(120), slug: z.string().trim().max(48).optional() });
 const UpdateBody = z.object({ name: z.string().trim().min(2).max(120).optional(), requireMfa: z.boolean().optional() });
 const role = z.enum(ROLES as [string, ...string[]], "Choose a valid role.") as z.ZodType<(typeof ROLES)[number]>;
-const AddBody = z.object({ email: z.email("Enter a valid email address.").transform((s) => s.toLowerCase()), role });
-const RoleBody = z.object({ role });
+const customRoleId = z.uuid().nullish();
+const AddBody = z.object({ email: z.email("Enter a valid email address.").transform((s) => s.toLowerCase()), role, customRoleId });
+const RoleBody = z.object({ role, customRoleId });
 const uuid = new ParseUUIDPipe();
 
 @Controller("orgs")
@@ -46,7 +47,7 @@ export class OrgsController {
 
   @Patch(":orgId/members/:userId")
   changeRole(@CurrentUser() u: AuthUser, @Param("orgId", uuid) orgId: string, @Param("userId", uuid) userId: string, @Body(new Zod(RoleBody)) b: z.infer<typeof RoleBody>, @Req() req: Request) {
-    return this.orgs.changeRole(u, orgId, userId, b.role, clientIp(req));
+    return this.orgs.changeRole(u, orgId, userId, b.role, clientIp(req), b.customRoleId ?? null);
   }
 
   @Delete(":orgId/members/:userId")

@@ -95,7 +95,7 @@ export function Shell({ children }: { children: ReactNode }) {
                 {session.me.organisations.map((o) => <option key={o.id} value={o.id}>{o.managed_by ? `${o.name} (client)` : o.name}</option>)}
               </select>
             ) : <div className="font-semibold">{session.org?.name}</div>}
-            <div className="faint">{session.me.name} · {session.org?.role}</div>
+            <div className="faint">{session.me.name} · {session.org?.roleLabel ?? session.org?.role}</div>
             <button className="btn btn-sm btn-ghost justify-self-start -ml-2" onClick={session.logout}>Sign out</button>
           </div>
         ) : (
