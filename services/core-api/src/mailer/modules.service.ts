@@ -7,7 +7,7 @@ import { newToken, sha256 } from "../crypto/tokens.js";
 import type { AuthUser } from "../common/auth.js";
 import { render, variablesIn } from "./render.js";
 
-const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limit, m.daily_limit, m.paused_at, m.created_at, m.webhook_url";
+const MOD_COLS = "m.id, m.slug, m.name, m.from_email, m.from_name, m.hourly_limit, m.daily_limit, m.paused_at, m.created_at, m.webhook_url, m.product, m.redact_bodies";
 
 @Injectable()
 export class ModulesService {

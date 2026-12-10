@@ -36,10 +36,10 @@ export class SendService {
     return { keyId: k.id, orgId: k.org_id, moduleId: k.module_id, moduleSlug: k.slug };
   }
 
-  async send(ctx: KeyContext, b: { to: string; template?: string; content?: { subject: string; html: string; text?: string }; vars: Record<string, string>; idempotencyKey: string; expiresIn?: number }, opts: { billed?: boolean } = {}) {
+  async send(ctx: KeyContext, b: { to: string; template?: string; content?: { subject: string; html: string; text?: string }; vars: Record<string, string>; idempotencyKey: string; expiresIn?: number; unsubscribeUrl?: string }, opts: { billed?: boolean } = {}) {
     return this.db.tx(async (c) => {
       // Lock the module row: serialises rate-limit counting and sees a pause immediately.
-      const mod = (await c.query("SELECT id, paused_at, hourly_limit, daily_limit FROM mail_modules WHERE id = $1 FOR UPDATE", [ctx.moduleId])).rows[0];
+      const mod = (await c.query("SELECT id, paused_at, hourly_limit, daily_limit, redact_bodies FROM mail_modules WHERE id = $1 FOR UPDATE", [ctx.moduleId])).rows[0];
 
       const dup = (await c.query("SELECT id, status FROM messages WHERE module_id = $1 AND idempotency_key = $2", [ctx.moduleId, b.idempotencyKey])).rows[0];
       if (dup) return { id: dup.id, status: dup.status, duplicate: true };
@@ -70,12 +70,14 @@ export class SendService {
         throw new HttpException({ error: "rate_limited", message: `${ctx.moduleSlug} has reached its ${which}. Ask an administrator to raise it, or try later.` }, HttpStatus.TOO_MANY_REQUESTS);
       }
 
+      // A template's https unsubscribe link doubles as the List-Unsubscribe header, so mailbox providers show their own unsubscribe button.
+      const unsub = b.unsubscribeUrl ?? (/^https:\/\/[^\s"<>]+$/.test(b.vars.unsubscribe_url ?? "") && b.vars.unsubscribe_url.length <= 2000 ? b.vars.unsubscribe_url : null);
       const suppressed = (await c.query("SELECT reason FROM suppressions WHERE org_id = $1 AND email = $2", [ctx.orgId, b.to])).rows[0];
       const msg = await c.query(
-        `INSERT INTO messages (org_id, module_id, template_slug, to_email, subject, html, text_body, idempotency_key, status, expires_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $10::int IS NULL THEN NULL ELSE now() + make_interval(secs => $10) END)
+        `INSERT INTO messages (org_id, module_id, template_slug, to_email, subject, html, text_body, idempotency_key, status, expires_at, unsubscribe_url)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $10::int IS NULL THEN NULL ELSE now() + make_interval(secs => $10) END, $11)
          RETURNING id, status, expires_at`,
-        [ctx.orgId, ctx.moduleId, slug, b.to, r.subject, r.html, r.text, b.idempotencyKey, suppressed ? "suppressed" : "queued", expiresIn]);
+        [ctx.orgId, ctx.moduleId, slug, b.to, r.subject, suppressed && mod.redact_bodies ? "" : r.html, suppressed && mod.redact_bodies ? "" : r.text, b.idempotencyKey, suppressed ? "suppressed" : "queued", expiresIn, unsub]);
       const m = msg.rows[0];
       await c.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [m.id, suppressed ? "suppressed" : "queued",
         suppressed ? `Not sent: the address is on the suppression list (${suppressed.reason}).` : `Accepted by the API${m.expires_at ? `; expires ${new Date(m.expires_at).toISOString()}` : ""}.`]);

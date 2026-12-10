@@ -8,6 +8,7 @@ import {
   api, ApiError, API_URL, serverMeta, type ServerMeta,
   type ApiKey, type MailModule, type MailTemplate, type MessageDetail, type MessageRow, type MessageStatus, type Suppression, type WebhookDelivery, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
+import { LiveSampledge } from "./LiveSampledge";
 
 /**
  * Live module mailer (SampMail Core): every Sampledge module that sends email through Core, with its keys,
@@ -61,7 +62,9 @@ export function LiveModules() {
   const [mods, setMods] = useState<MailModule[] | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [sel, setSel] = useState<string | null>(null);
-  const [view, setView] = useState<"modules" | "suppressions">("modules");
+  const [view, setView] = useState<"modules" | "sampledge" | "suppressions">("modules");
+  const [isCore, setIsCore] = useState(false);
+  useEffect(() => { serverMeta().then((m) => setIsCore(m.product === "core")).catch(() => setIsCore(false)); }, []);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
@@ -87,10 +90,11 @@ export function LiveModules() {
 
       <div className="tabs mt-5" role="tablist" aria-label="Transactional sections">
         <button role="tab" aria-selected={view === "modules"} className="tab" onClick={() => setView("modules")}>Modules</button>
+        {isCore && <button role="tab" aria-selected={view === "sampledge"} className="tab" onClick={() => setView("sampledge")}>Sampledge products</button>}
         <button role="tab" aria-selected={view === "suppressions"} className="tab" onClick={() => setView("suppressions")}>Suppression list</button>
       </div>
 
-      {view === "suppressions" ? <Suppressions canManage={canManage} /> : (
+      {view === "sampledge" ? <LiveSampledge canManage={canManage} onOpenModule={(id) => { setView("modules"); setCreating(false); setSel(id); void load(); }} /> : view === "suppressions" ? <Suppressions canManage={canManage} /> : (
         <>
           {loadErr && <div role="alert" className="glass p-4 mt-4 tone-danger">{loadErr}</div>}
           {mods === null && !loadErr && <div className="glass p-6 mt-4 muted" role="status">Loading modules…</div>}
