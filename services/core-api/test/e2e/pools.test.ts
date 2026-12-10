@@ -129,11 +129,14 @@ test("OTP mail uses the otp pool, spread over its servers, and fails over when o
   assert.equal(seen.size, 2, "both servers get mail");
 
   await db.query("UPDATE mail_servers SET relay_port = 1 WHERE id = $1", [S.a]); // nothing listens on port 1
-  for (let i = 0; i < 4; i++) {
+  // Servers are picked at random, so keep sending until the dead one has been tried (each send still lands on mx-b).
+  let h: { down: boolean } | undefined;
+  for (let i = 0; i < 30 && !h; i++) {
     const m = await sendAndDeliver();
     assert.equal(m.status, "accepted"); assert.equal(m.got?.via, "mx-b");
+    if (i >= 3) h = (await db.query("SELECT failures, down_until > now() AS down FROM relay_health WHERE target = $1", [S.a])).rows[0];
   }
-  const h = (await db.query("SELECT failures, down_until > now() AS down FROM relay_health WHERE target = $1", [S.a])).rows[0];
+  assert.ok(h, "the dead relay was tried");
   assert.equal(h.down, true, "the dead relay is skipped for a while");
   const ev = (await db.query("SELECT count(*)::int AS n FROM message_events WHERE type = 'relay_unreachable'")).rows[0].n;
   assert.ok(ev >= 1);
