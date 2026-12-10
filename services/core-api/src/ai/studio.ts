@@ -29,7 +29,7 @@ const Output = z.discriminatedUnion("type", [z.object({ type: z.literal("text") 
 type InputT = z.infer<typeof Input>;
 type OutputT = z.infer<typeof Output>;
 
-const AppBody = z.object({
+export const AppBody = z.object({
   name: z.string().trim().min(2, "Name the app.").max(80),
   slug: z.string().trim().toLowerCase().regex(/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/, "Lower-case letters, numbers and dashes.").optional(),
   description: z.string().max(500).default(""),
@@ -52,7 +52,7 @@ const AppBody = z.object({
     for (const f of b.output.fields) if (f.type === "choice" && f.options.length < 2) ctx.addIssue({ code: "custom", path: ["output"], message: `Give "${f.label}" at least two choices.` });
   }
 });
-type AppBodyT = z.infer<typeof AppBody>;
+export type AppBodyT = z.infer<typeof AppBody>;
 const RunBody = z.object({ inputs: z.record(z.string(), z.union([z.string().max(Math.ceil(MAX_DOCUMENT_BYTES * 4 / 3) + 8), z.number(), z.object({ filename: z.string().max(255), contentBase64: z.string().max(Math.ceil(MAX_DOCUMENT_BYTES * 4 / 3) + 8) })])) });
 type RunInputs = z.infer<typeof RunBody>["inputs"];
 

@@ -54,7 +54,7 @@ const Step = z.discriminatedUnion("type", [EmailStep, WaitStep, ConditionStep, S
 export const Steps = z.array(Step).min(1, "Add at least one step.").max(50, "At most 50 steps.");
 type Step = z.infer<typeof Step>;
 const eventName = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9._-]{1,60}$/, "Use lowercase letters, numbers, dots, dashes or underscores, like user.registered.");
-const AutomationBody = z.object({
+export const AutomationBody = z.object({
   name: z.string().trim().min(1, "Give it a name.").max(120),
   trigger: z.discriminatedUnion("type", [
     z.object({ type: z.literal("list_joined"), listId: z.uuid("Choose a list.") }),
@@ -65,7 +65,7 @@ const AutomationBody = z.object({
   oncePerContact: z.boolean().default(true),
   track: z.boolean().default(true),
 });
-type AutomationInput = z.infer<typeof AutomationBody>;
+export type AutomationInput = z.infer<typeof AutomationBody>;
 const Data = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/, "Data keys: letters, numbers and _."), z.union([z.string().max(1000), z.number(), z.boolean()]))
   .refine((d) => Object.keys(d).length <= 30, "At most 30 data fields.").default({});
 const stringify = (d: Record<string, string | number | boolean>) => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, String(v)]));

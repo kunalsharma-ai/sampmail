@@ -1,6 +1,7 @@
 "use client";
 
 import { Messaging } from "@/views/LiveMessaging";
+import { Marketplace } from "@/views/LiveMarketplace";
 import { useEffect, useState } from "react";
 import { StoreProvider, useStore } from "@/lib/store";
 import { SessionProvider, useSession } from "@/lib/session";
@@ -57,6 +58,7 @@ function View() {
     case "developer": return <Developer />;
     case "activity": return LIVE ? <ActivityTimeline /> : <Planned route={route} />;
     case "portability": return LIVE ? <Portability /> : <Planned route={route} />;
+    case "marketplace": return LIVE ? <Marketplace /> : <Planned route={route} />;
     case "messaging": return LIVE ? <Messaging /> : <Planned route={route} />;
     case "setup": return LIVE ? <MagicSetup /> : <Planned route={route} />;
     case "playground": return LIVE ? <Playground /> : <Planned route={route} />;

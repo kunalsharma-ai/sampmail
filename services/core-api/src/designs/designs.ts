@@ -33,14 +33,14 @@ const Block = z.discriminatedUnion("type", [
 export const DesignDoc = z.object({ subject: text(200), preheader: text(300), blocks: z.array(Block).max(60) })
   .refine((d) => new Set(d.blocks.map((b) => b.id)).size === d.blocks.length, { message: "Block ids must be unique.", path: ["blocks"] });
 const Sample = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/), z.string().max(2000)).refine((s) => Object.keys(s).length <= 60, "Too many sample values.");
-const DesignBody = z.object({
+export const DesignBody = z.object({
   name: z.string().trim().min(1, "Give the template a name.").max(120),
   kind: z.enum(["marketing", "transactional"]),
   doc: DesignDoc, sample: Sample.default({}),
   note: z.string().trim().max(200).optional(),
 });
 const SaveBody = DesignBody.extend({ baseVersion: z.number().int().min(1) });
-type DesignInput = z.infer<typeof DesignBody>;
+export type DesignInput = z.infer<typeof DesignBody>;
 
 /** Key-order-independent JSON, since PostgreSQL's jsonb reorders object keys. */
 const canon = (v: unknown): string => Array.isArray(v) ? `[${v.map(canon).join(",")}]`

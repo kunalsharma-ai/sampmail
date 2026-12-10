@@ -5,6 +5,7 @@ import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js"
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { DomainsService } from "../domains/domains.service.js";
+import { DesignDoc } from "../designs/designs.js";
 import type { Permission } from "../orgs/access.service.js";
 import { WebmailService } from "../webmail/webmail.js";
 
@@ -113,7 +114,8 @@ export class PortabilityService {
     }).catch((e) => { if (!(e instanceof DryRun)) throw e; });
 
     // Template Studio designs
-    const designs = rows("design_templates").filter((r) => str(r.name) && r.doc && typeof r.doc === "object" && ["marketing", "transactional"].includes(r.kind as string));
+    // Only designs the Template Studio itself would accept: a file can't slip in anything else.
+    const designs = rows("design_templates").filter((r) => str(r.name) && DesignDoc.safeParse(r.doc).success && ["marketing", "transactional"].includes(r.kind as string));
     result.designs = { found: designs.length, added: 0, skipped: 0 };
     if (!allowed.designs) result.designs.note = "Your role can't manage templates.";
     else if (dryRun) result.designs.added = designs.length;
