@@ -70,11 +70,11 @@ await p.fill("#b-seats", "3"); await p.waitForSelector("text=/US\\$14\\.97 a mon
 await shot(p, "05-choose-business-usd");
 await p.click("form[aria-label='Choose Business'] button:has-text('Confirm')");
 await p.waitForSelector("[role=tab][aria-selected=true]:has-text('Invoices')");
-await p.waitForSelector("text=US$14.97");
+await p.waitForSelector("text=US$179.64");
 await p.click("button.mono"); await p.waitForSelector("#invoice-frame");
 const f = p.frameLocator("#invoice-frame"); await f.locator("text=Tax invoice").waitFor();
 const inv = await f.locator("body").innerText();
-for (const s of ["Vogel GmbH", "Tax ID: DE123456789", "Country: Germany", "Outside India (Germany), export of services", "US$4.99", "US$14.97", "Letter of Undertaking", "AD0712250012345"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
+for (const s of ["Vogel GmbH", "Tax ID: DE123456789", "Country: Germany", "Outside India (Germany), export of services", "US$4.99 per month × 12 months", "US$179.64", "Letter of Undertaking", "AD0712250012345"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
 if (inv.includes("IGST 18%") || inv.includes("CGST")) fail("an export under LUT carries no GST");
 if (await p.isVisible("text=/UPI QR/")) fail("UPI is only for rupee invoices");
 await shot(p, "06-export-invoice-usd", true);
