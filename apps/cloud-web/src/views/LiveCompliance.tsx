@@ -5,6 +5,7 @@ import { Download, Gavel, Lock, LockOpen, Plus, Search, ShieldCheck, Timer, Tras
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import { api, API_URL, ApiError, can, tokenStore } from "@/lib/api";
+import { OrgPrivacy } from "./LivePrivacy";
 
 type Kind = "trash" | "junk" | "sent" | "all";
 interface Retention { available: boolean; rules: { folder: Kind; days: number }[]; updatedAt: string | null; lastRunAt: string | null; lastResult: { deleted: number; mailboxes: number; skippedOnHold: string[]; failed: string[] } | null }
@@ -26,17 +27,18 @@ const Err = ({ err }: { err: ApiError | null }) => err ? <div role="alert" class
 export function LiveCompliance() {
   const { orgId, org, me } = useSession();
   const allowed = can(org, "compliance.manage");
-  const [tab, setTab] = useState<"retention" | "holds" | "search">("retention");
+  const [tab, setTab] = useState<"retention" | "holds" | "search" | "privacy">("retention");
   if (!allowed) return <section className="glass p-5 mt-4"><p className="m-0 muted">Retention, legal holds and eDiscovery are for owners, admins and compliance officers.</p></section>;
   if (!me?.mfaEnabled && me?.signedInWith !== "sso") return <section className="glass p-5 mt-4 grid gap-2"><h2 className="text-[18px] font-bold m-0 flex items-center gap-2"><Lock size={18} /> Turn on two-step sign-in first</h2><p className="m-0 muted">These tools can read and delete everyone's mail, so they need MFA on your account. Turn it on in Settings → Two-step sign-in.</p></section>;
   return (
     <>
       <div className="tabs mt-5 scroll-x" role="tablist" aria-label="Compliance sections">
-        {([["retention", "Retention"], ["holds", "Legal hold"], ["search", "eDiscovery"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
+        {([["retention", "Retention"], ["holds", "Legal hold"], ["search", "eDiscovery"], ["privacy", "Privacy requests"]] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {tab === "retention" && <RetentionTab orgId={orgId!} />}
       {tab === "holds" && <HoldsTab orgId={orgId!} />}
       {tab === "search" && <SearchTab orgId={orgId!} />}
+      {tab === "privacy" && <OrgPrivacy orgId={orgId!} />}
     </>
   );
 }
