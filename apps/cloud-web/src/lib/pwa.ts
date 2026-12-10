@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { nativeApp } from "./native";
 
 type InstallEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
 let deferred: InstallEvent | null = null;
@@ -25,7 +26,7 @@ export function usePwa() {
     const l = () => tick((n) => n + 1); listeners.add(l);
     return () => { window.removeEventListener("online", on); window.removeEventListener("offline", on); listeners.delete(l); };
   }, []);
-  const installed = typeof window !== "undefined" && (window.matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true);
+  const installed = typeof window !== "undefined" && (!!nativeApp() || window.matchMedia?.("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true);
   return {
     online, installed, canInstall: !!deferred,
     install: async () => { if (!deferred) return false; await deferred.prompt(); const r = await deferred.userChoice; deferred = null; changed(); return r.outcome === "accepted"; },

@@ -10,6 +10,7 @@ import { Download, KeyRound, UserPlus } from "lucide-react";
 import { keep, offline } from "@/lib/offline";
 import { usePwa } from "@/lib/pwa";
 import { t, msg } from "@/lib/i18n";
+import { saveFile } from "@/lib/native";
 
 type Field = "from" | "to" | "subject" | "header" | "size";
 type Op = "contains" | "is" | "starts" | "ends" | "over" | "under";
@@ -349,7 +350,7 @@ function PgpTab({ onExpired }: { onExpired: () => void }) {
   const download = async () => {
     const r = await run(() => wm<Blob>("GET", "/pgp/public-key", undefined, true), msg("Public key downloaded."));
     if (!r) return;
-    const a = document.createElement("a"); a.href = URL.createObjectURL(r); a.download = "public-key.asc"; a.click(); URL.revokeObjectURL(a.href);
+    await saveFile(r, "public-key.asc");
   };
   if (!st) return <span className="muted" role="status">{t("Loading…")}</span>;
   const k = st.key;
