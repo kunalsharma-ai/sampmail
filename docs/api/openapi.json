@@ -48,6 +48,9 @@
       "name": "conversations"
     },
     {
+      "name": "costs"
+    },
+    {
       "name": "designs"
     },
     {
@@ -57,10 +60,22 @@
       "name": "events"
     },
     {
+      "name": "export"
+    },
+    {
       "name": "health"
     },
     {
+      "name": "home"
+    },
+    {
+      "name": "import"
+    },
+    {
       "name": "inboxes"
+    },
+    {
+      "name": "industry"
     },
     {
       "name": "invitations"
@@ -147,6 +162,9 @@
       "name": "platform users"
     },
     {
+      "name": "playground"
+    },
+    {
       "name": "pools"
     },
     {
@@ -183,6 +201,9 @@
       "name": "servers"
     },
     {
+      "name": "setup"
+    },
+    {
       "name": "simulator"
     },
     {
@@ -196,6 +217,9 @@
     },
     {
       "name": "t"
+    },
+    {
+      "name": "timeline"
     },
     {
       "name": "tls-reports"
@@ -7745,6 +7769,41 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/costs": {
+      "get": {
+        "operationId": "Cost_costs",
+        "summary": "Costs · costs",
+        "tags": [
+          "costs"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/orgs/{orgId}/designs": {
       "get": {
         "operationId": "Designs_all",
@@ -9128,6 +9187,157 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/export": {
+      "post": {
+        "operationId": "Portability_export",
+        "summary": "Export · export",
+        "tags": [
+          "export"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/export/history": {
+      "get": {
+        "operationId": "Portability_history",
+        "summary": "History · export › history",
+        "tags": [
+          "export"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/home": {
+      "get": {
+        "operationId": "Home_get",
+        "summary": "Get · home",
+        "tags": [
+          "home"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/import": {
+      "post": {
+        "operationId": "Portability_import",
+        "summary": "Import · import",
+        "tags": [
+          "import"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/orgs/{orgId}/inboxes": {
       "get": {
         "operationId": "Inboxes_all",
@@ -9452,6 +9662,103 @@
                   "to",
                   "subject",
                   "text"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/industry": {
+      "get": {
+        "operationId": "Setup_industry",
+        "summary": "Industry · industry",
+        "tags": [
+          "industry"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "operationId": "Setup_setIndustry",
+        "summary": "Set industry · industry",
+        "tags": [
+          "industry"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "industry": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "industry"
                 ]
               }
             }
@@ -13393,7 +13700,7 @@
                     "maxLength": 300
                   },
                   "permissions": {
-                    "maxItems": 22,
+                    "maxItems": 23,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -13419,7 +13726,8 @@
                         "billing.manage",
                         "reseller.manage",
                         "servers.manage",
-                        "compliance.manage"
+                        "compliance.manage",
+                        "data.export"
                       ]
                     }
                   }
@@ -13496,7 +13804,7 @@
                     "maxLength": 300
                   },
                   "permissions": {
-                    "maxItems": 22,
+                    "maxItems": 23,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -13522,7 +13830,8 @@
                         "billing.manage",
                         "reseller.manage",
                         "servers.manage",
-                        "compliance.manage"
+                        "compliance.manage",
+                        "data.export"
                       ]
                     }
                   }
@@ -14609,6 +14918,494 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/setup/blueprints/{id}": {
+      "post": {
+        "operationId": "Setup_fromBlueprint",
+        "summary": "From blueprint · setup › blueprints",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domain": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/setup/magic": {
+      "post": {
+        "operationId": "Setup_magic",
+        "summary": "Magic · setup › magic",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/setup/plans": {
+      "get": {
+        "operationId": "Setup_plans",
+        "summary": "Plans · setup › plans",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/setup/plans/{id}": {
+      "get": {
+        "operationId": "Setup_plan",
+        "summary": "Plan · setup › plans",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "operationId": "Setup_edit",
+        "summary": "Edit · setup › plans",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "domain": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 253
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "steps": {
+                    "maxItems": 80,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "maxLength": 20
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "domain",
+                            "mailbox",
+                            "inbox",
+                            "module",
+                            "list",
+                            "industry",
+                            "advice"
+                          ]
+                        },
+                        "title": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "why": {
+                          "type": "string",
+                          "maxLength": 1000
+                        },
+                        "localPart": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9](?:[a-z0-9._-]{0,62}[a-z0-9])?$"
+                        },
+                        "name": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "slug": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"
+                        },
+                        "fromLocal": {
+                          "type": "string",
+                          "pattern": "^[a-z0-9._-]{1,64}$"
+                        },
+                        "hourly": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 100000
+                        },
+                        "daily": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 1000000
+                        },
+                        "key": {
+                          "type": "boolean"
+                        },
+                        "industry": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "route": {
+                          "type": "string",
+                          "maxLength": 40
+                        },
+                        "status": {
+                          "default": "todo",
+                          "type": "string",
+                          "enum": [
+                            "todo",
+                            "done",
+                            "waiting",
+                            "failed",
+                            "skipped"
+                          ]
+                        },
+                        "result": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "maxLength": 2000
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "kind",
+                        "title",
+                        "why"
+                      ]
+                    }
+                  }
+                },
+                "required": [
+                  "steps"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/setup/plans/{id}/preview": {
+      "get": {
+        "operationId": "Setup_preview",
+        "summary": "Preview · setup › plans › preview",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/setup/plans/{id}/run": {
+      "post": {
+        "operationId": "Setup_run",
+        "summary": "Run · setup › plans › run",
+        "tags": [
+          "setup"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "include": {
+                    "minItems": 1,
+                    "maxItems": 80,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 20
+                    }
+                  }
+                },
+                "required": [
+                  "include"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/orgs/{orgId}/simulator/scenarios": {
       "get": {
         "operationId": "Devtools_scenarios",
@@ -15085,6 +15882,41 @@
           },
           {
             "name": "email",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/timeline": {
+      "get": {
+        "operationId": "Home_timeline",
+        "summary": "Timeline · timeline",
+        "tags": [
+          "timeline"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
             "in": "path",
             "required": true,
             "schema": {
@@ -19114,6 +19946,116 @@
         }
       }
     },
+    "/v1/playground": {
+      "get": {
+        "operationId": "Setup_playgrounds",
+        "summary": "Playgrounds · playground",
+        "tags": [
+          "playground"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "operationId": "Setup_start",
+        "summary": "Start · playground",
+        "tags": [
+          "playground"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "industry": {
+                    "default": null,
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 40
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/playground/{orgId}/close": {
+      "post": {
+        "operationId": "Setup_close",
+        "summary": "Close · playground › close",
+        "tags": [
+          "playground"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/pricing": {
       "get": {
         "operationId": "Pricing_pricing",
@@ -19657,6 +20599,31 @@
           }
         },
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/setup/blueprints": {
+      "get": {
+        "operationId": "Setup_blueprints",
+        "summary": "Blueprints · setup › blueprints",
+        "tags": [
+          "setup"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
       }
     },
     "/v1/t/c/{token}": {
@@ -20933,6 +21900,22 @@
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
       }
     },
+    "/v1/webmail/export": {
+      "get": {
+        "operationId": "Portability_mbox",
+        "summary": "Mbox · webmail › export",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
     "/v1/webmail/folders": {
       "get": {
         "operationId": "Webmail_folders",
@@ -20944,6 +21927,33 @@
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/import-mbox": {
+      "post": {
+        "operationId": "Portability_mboxIn",
+        "summary": "Mbox in · webmail › import-mbox",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           }
         },
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."

@@ -1,5 +1,5 @@
 import {
-  Activity, Bot, BookOpen, Building2, ChartColumn, Code2, CreditCard, Globe, Home, Inbox, Layers,
+  Activity, Bot, Database, FlaskConical, History, Wand2, BookOpen, Building2, ChartColumn, Code2, CreditCard, Globe, Home, Inbox, Layers,
   LayoutTemplate, LifeBuoy, Mail, Megaphone, Plus, Server, Settings, ShieldCheck, Sparkles, Workflow, Zap, type LucideIcon,
 } from "lucide-react";
 import type { Mode, Route } from "./store";
@@ -21,6 +21,7 @@ export const nav: NavItem[] = [
   { label: msg("Home"), icon: Home, route: "home", mode: "simple", ready: true },
   { label: msg("My Email"), icon: Inbox, route: "inbox", mode: "simple", ready: true },
   { label: msg("Create New"), icon: Plus, route: "create", mode: "simple", ready: true },
+  { label: msg("Magic Setup"), icon: Wand2, route: "setup", mode: "simple", ready: true },
   { label: msg("Email Accounts"), icon: Mail, route: "accounts", mode: "professional", ready: true },
   { label: msg("Domains"), icon: Globe, route: "domains", mode: "simple", ready: true },
   { label: msg("Mail Servers"), icon: Server, route: "servers", mode: "expert", ready: true },
@@ -32,6 +33,9 @@ export const nav: NavItem[] = [
   { label: msg("Delivery Intelligence"), icon: Activity, route: "delivery", mode: "professional", ready: true },
   { label: msg("Developer Centre"), icon: Code2, route: "developer", mode: "expert", ready: true },
   { label: msg("Security"), icon: ShieldCheck, route: "security", mode: "professional", ready: true },
+  { label: msg("Activity"), icon: History, route: "activity", mode: "professional", ready: true },
+  { label: msg("Portability"), icon: Database, route: "portability", mode: "professional", ready: true },
+  { label: msg("Safe Playground"), icon: FlaskConical, route: "playground", mode: "simple", ready: true },
   { label: msg("Billing"), icon: CreditCard, route: "billing", mode: "professional", ready: true },
   { label: msg("Super Admin"), icon: Layers, route: "admin", mode: "expert", ready: true },
   { label: msg("Help Centre"), icon: LifeBuoy, route: "help", mode: "simple", ready: true },
