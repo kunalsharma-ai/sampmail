@@ -1,0 +1,132 @@
+# promtool test rules prometheus/tests/sampmail.test.yml  (run from infrastructure/monitoring)
+rule_files:
+  - ../rules/sampmail.yml
+evaluation_interval: 1m
+
+tests:
+  # The queue lags for 20 minutes: critical after 10 minutes of lag over 5 minutes, not before.
+  - interval: 1m
+    input_series:
+      - series: 'sampmail_mail_queue_lag_seconds{instance="api-1"}'
+        values: '0 0 400x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: SampMailQueueBacklog
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: SampMailQueueBacklog
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "Emails have been waiting over 5 minutes to be sent"
+              action: "Check the delivery worker heartbeat and relays below; OTP emails expire while they wait."
+
+  # The delivery worker stops beating at minute 10; the alert fires 5 minutes later plus its 2-minute hold.
+  - interval: 1m
+    input_series:
+      - series: 'sampmail_worker_last_run_timestamp_seconds{instance="api-1",worker="delivery"}'
+        values: '0+60x10 600x20'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: SampMailDeliveryWorkerStalled
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: SampMailDeliveryWorkerStalled
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "No delivery worker has finished a round for 5 minutes"
+              action: "At least one API process must run with RUN_DELIVERY_WORKER unset. Restart it and check its logs."
+
+  # 10% of requests fail with 500 for 15 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'sampmail_http_requests_total{job="sampmail-api",method="POST",route="/v1/send",status="202"}'
+        values: '0+90x20'
+      - series: 'sampmail_http_requests_total{job="sampmail-api",method="POST",route="/v1/send",status="500"}'
+        values: '0+10x20'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: SampMailErrorRateHigh
+        exp_alerts:
+          - exp_labels: { severity: critical, job: sampmail-api }
+            exp_annotations:
+              summary: "More than 5% of API requests are failing with server errors"
+              action: "Look at the API logs for the failing route (dashboard: SampMail API, panel Errors by route)."
+
+  # Bounce rate: 30 of 330 bounced (9%) with enough volume fires; the same rate on 50 emails doesn't.
+  - interval: 1m
+    input_series:
+      - series: 'sampmail_messages_last_hour{instance="api-1",status="accepted"}'
+        values: '300x20'
+      - series: 'sampmail_messages_last_hour{instance="api-1",status="bounced"}'
+        values: '30x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: SampMailBounceRateHigh
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "Over 5% of this hour's emails bounced"
+              action: "Delivery → Sender health shows which module or campaign; the delivery guard holds the worst automatically."
+  - interval: 1m
+    input_series:
+      - series: 'sampmail_messages_last_hour{instance="api-1",status="accepted"}'
+        values: '50x20'
+      - series: 'sampmail_messages_last_hour{instance="api-1",status="bounced"}'
+        values: '5x20'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: SampMailBounceRateHigh
+        exp_alerts: []
+
+  # A listed address alerts at once; a backup 40 hours old alerts.
+  - interval: 1h
+    input_series:
+      - series: 'sampmail_pool_ips{instance="api-1",status="listed"}'
+        values: '1x2'
+      - series: 'sampmail_backup_last_success_timestamp_seconds{instance="mx1:9100"}'
+        values: '0x45'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: SampMailAddressBlocklisted
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "1 sending address(es) are on a blocklist and paused"
+              action: "Super Admin → Mail servers → IP pools shows which list; request delisting, then resume."
+      - eval_time: 30h
+        alertname: SampMailBackupTooOld
+        exp_alerts: []
+      - eval_time: 40h
+        alertname: SampMailBackupTooOld
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: "mx1:9100" }
+            exp_annotations:
+              summary: "mx1:9100 hasn't made a backup for over 36 hours"
+              action: "Run sampmail-backup on the server and read its error; check its timer with systemctl list-timers."
+
+  # Postfix down and a full disk on a mail server.
+  - interval: 1m
+    input_series:
+      - series: 'postfix_up{instance="mx1:9154",job="mail-postfix"}'
+        values: '1 1 0x10'
+      - series: 'node_filesystem_avail_bytes{instance="mx1:9100",mountpoint="/",fstype="ext4"}'
+        values: '5x40'
+      - series: 'node_filesystem_size_bytes{instance="mx1:9100",mountpoint="/",fstype="ext4"}'
+        values: '100x40'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: PostfixDown
+        exp_alerts:
+          - exp_labels: { severity: critical, instance: "mx1:9154", job: mail-postfix }
+            exp_annotations:
+              summary: "Postfix on mx1:9154 isn't running"
+              action: "systemctl status postfix on the server; Mail servers → Health shows the same."
+      - eval_time: 35m
+        alertname: MailServerDiskFilling
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: "mx1:9100", mountpoint: "/", fstype: ext4 }
+            exp_annotations:
+              summary: "Disk on mx1:9100 is nearly full or will be within a day"
+              action: "Grow the disk or move mailboxes; old backups in /var/backups/sampmail can go first."

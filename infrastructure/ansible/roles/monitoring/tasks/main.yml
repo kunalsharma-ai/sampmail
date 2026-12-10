@@ -12,3 +12,5 @@
     src: sampmail-health
     dest: /usr/local/bin/sampmail-health
     mode: "0755"
+- name: Folder for SampMail's own metrics (backup times) read by node exporter's textfile collector
+  ansible.builtin.file: { path: /var/lib/prometheus/node-exporter, state: directory, owner: prometheus, group: prometheus, mode: "0755" }

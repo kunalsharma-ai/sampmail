@@ -11,4 +11,10 @@ find "$dir" -name 'sampmail-*.tar.gz*' -mtime +{{ backup_keep_days }} -delete
 {% if backup_rsync_target %}
 rsync -a "$out" "$out.sha256" {{ backup_rsync_target }}/
 {% endif %}
+# For monitoring: node exporter's textfile collector picks this up (alert SampMailBackupTooOld).
+prom=/var/lib/prometheus/node-exporter
+if [ -d "$prom" ]; then
+  printf '# HELP sampmail_backup_last_success_timestamp_seconds When the last mail server backup finished.\n# TYPE sampmail_backup_last_success_timestamp_seconds gauge\nsampmail_backup_last_success_timestamp_seconds %s\n# HELP sampmail_backup_last_size_bytes Size of the last backup.\n# TYPE sampmail_backup_last_size_bytes gauge\nsampmail_backup_last_size_bytes %s\n' \
+    "$(date +%s)" "$(stat -c %s "$out")" > "$prom/sampmail_backup.prom.$$" && mv "$prom/sampmail_backup.prom.$$" "$prom/sampmail_backup.prom"
+fi
 echo "sampmail-backup: $out"

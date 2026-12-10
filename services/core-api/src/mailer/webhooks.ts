@@ -6,6 +6,7 @@ import { Db, type Queryable } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { open, seal } from "../crypto/secretbox.js";
 import { RETRY_MINUTES } from "./retry.js";
+import { heartbeat } from "../common/metrics.js";
 
 export type HookEvent = "message.accepted" | "message.deferred" | "message.failed" | "message.expired" | "message.suppressed"
   | "message.bounced" | "message.delayed" | "message.complained";
@@ -83,7 +84,7 @@ export class WebhookService implements OnModuleDestroy {
   }
 
   start(intervalMs = 2000) {
-    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+    this.timer = setInterval(() => void this.tick().then(() => heartbeat("webhooks"), (e) => { heartbeat("webhooks", false); this.log.error(e); }), intervalMs);
   }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 

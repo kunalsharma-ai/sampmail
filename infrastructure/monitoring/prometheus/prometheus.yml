@@ -1,0 +1,33 @@
+# Prometheus for SampMail. Copy to /etc/prometheus/prometheus.yml and fill in your hosts.
+# Docs: docs/operations/monitoring.md
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:9093"]
+
+scrape_configs:
+  # Every SampMail API process (Cloud and Core are separate deployments: give each its own job or an env label).
+  - job_name: sampmail-api
+    metrics_path: /metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/sampmail-metrics-token   # the API's METRICS_TOKEN
+    static_configs:
+      - targets: ["api-1.internal:4000", "api-2.internal:4000"]
+        labels: { env: core }
+
+  # Mail servers made by the server wizard: the machine, and Postfix queues and deliveries.
+  # Their firewall opens 9100 and 9154 only to monitoring_networks (wizard step "Security").
+  - job_name: mail-node
+    static_configs:
+      - targets: ["mx1.example.com:9100", "mx2.example.com:9100"]
+  - job_name: mail-postfix
+    static_configs:
+      - targets: ["mx1.example.com:9154", "mx2.example.com:9154"]
