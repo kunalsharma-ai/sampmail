@@ -1,0 +1,39 @@
+# Nightly backup of stored mail and this server's settings, kept for backup_keep_days, optionally copied off the
+# server with rsync. Restore with: sampmail-restore <archive>. The database is backed up separately
+# (docs/operations/backup-and-dr.md).
+- name: Backup folder
+  ansible.builtin.file: { path: "{{ backup_dir }}", state: directory, mode: "0700" }
+- name: Backup and restore scripts
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/usr/local/sbin/{{ item }}"
+    mode: "0755"
+  loop: [sampmail-backup, sampmail-restore]
+- name: Backup service and nightly timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: sampmail-backup.service
+      content: |
+        [Unit]
+        Description=Back up SampMail mail storage and server settings
+        [Service]
+        Type=oneshot
+        Nice=10
+        IOSchedulingClass=idle
+        ExecStart=/usr/local/sbin/sampmail-backup
+    - name: sampmail-backup.timer
+      content: |
+        [Unit]
+        Description=Nightly SampMail mail backup
+        [Timer]
+        OnCalendar=*-*-* 02:30:00
+        RandomizedDelaySec=30min
+        Persistent=true
+        [Install]
+        WantedBy=timers.target
+  register: units
+- name: Nightly backup on
+  ansible.builtin.systemd: { name: sampmail-backup.timer, state: started, enabled: true, daemon_reload: "{{ units.changed }}" }

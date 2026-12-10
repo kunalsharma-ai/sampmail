@@ -1,0 +1,5 @@
+firewall_enabled: true
+monitoring_networks: []
+sampmail_api_networks: []
+sampmail_relay_port: 2525
+pop3_enabled: false

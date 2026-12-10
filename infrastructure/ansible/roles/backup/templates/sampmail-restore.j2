@@ -1,0 +1,15 @@
+#!/bin/sh
+# Managed by SampMail. Restores an archive made by sampmail-backup after checking its checksum.
+#   sampmail-restore /var/backups/sampmail/sampmail-mx1-20261210T023000Z.tar.gz [--mail-only]
+set -eu
+a="${1:?archive to restore}"
+[ -f "$a.sha256" ] || { echo "No checksum file $a.sha256: refusing to restore an unchecked archive." >&2; exit 2; }
+(cd "$(dirname "$a")" && sha256sum -c "$(basename "$a").sha256") || { echo "Checksum mismatch: the archive is damaged." >&2; exit 3; }
+paths="var/vmail etc/postfix etc/dovecot etc/rspamd/local.d etc/rspamd/dkim_selectors.map etc/sampmail var/lib/rspamd/dkim"
+[ "${2:-}" = "--mail-only" ] && paths="var/vmail"
+systemctl stop postfix dovecot || true
+tar -xzpf "$a" -C / $paths
+chown -R vmail:vmail /var/vmail
+systemctl start dovecot postfix
+systemctl restart rspamd || true
+echo "sampmail-restore: restored $paths from $a"

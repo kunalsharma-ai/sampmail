@@ -66,6 +66,16 @@ export interface Config {
   redisUrl?: string | null;
   /** Allow identity providers on plain http (local testing only). */
   ssoAllowHttp?: boolean;
+  /**
+   * Building mail servers with the server wizard (Ansible over SSH). Null: the wizard can plan and check servers but
+   * not deploy them. `db` is the read-only database user the mail servers use (docs/infrastructure/mail-servers.md §1).
+   */
+  provisioning?: {
+    playbookDir: string; ansibleBin: string; db: { host: string; port: number; name: string; user: string; password: string };
+    apiUrl: string; apiNetworks: string[]; tlsMode: "letsencrypt" | "selfsigned"; letsencryptEmail: string | null; monitoringNetworks: string[];
+  } | null;
+  /** Server checks: hosts tried for outgoing port 25, and DNS blocklists (DNSBL zones). */
+  serverChecks?: { port25Hosts: string[]; dnsbl: string[]; healthMinutes: number; probePorts?: Record<number, number>; healthCommand?: string };
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
@@ -171,6 +181,26 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       defaultCountry: (() => { const c = (env.DEFAULT_BILLING_COUNTRY ?? "IN").trim().toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) throw new Error("DEFAULT_BILLING_COUNTRY must be a two-letter country code such as IN or US."); return c; })(),
     },
     fxRatesUrl: env.FX_RATES_URL === "off" ? null : (env.FX_RATES_URL || "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"),
+    provisioning: env.MAIL_DB_PASSWORD ? (() => {
+      if (!env.RELAY_INBOUND_TOKEN) throw new Error("Deploying mail servers needs RELAY_INBOUND_TOKEN (the servers use it to reach the API).");
+      const apiUrl = env.MAIL_SERVER_API_URL || env.PUBLIC_API_URL;
+      if (!apiUrl) throw new Error("Deploying mail servers needs MAIL_SERVER_API_URL (or PUBLIC_API_URL): where mail servers reach the API.");
+      const tlsMode = (env.PROVISION_TLS_MODE ?? "letsencrypt") as "letsencrypt" | "selfsigned";
+      if (!["letsencrypt", "selfsigned"].includes(tlsMode)) throw new Error("PROVISION_TLS_MODE must be letsencrypt or selfsigned.");
+      if (tlsMode === "letsencrypt" && !env.LETSENCRYPT_EMAIL) throw new Error("Set LETSENCRYPT_EMAIL for the mail servers' certificates (or PROVISION_TLS_MODE=selfsigned for tests).");
+      const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+      return {
+        playbookDir: env.PROVISION_PLAYBOOK_DIR || new URL("../../../../infrastructure/ansible", import.meta.url).pathname,
+        ansibleBin: env.ANSIBLE_PLAYBOOK_BIN || "ansible-playbook",
+        db: { host: need("MAIL_DB_HOST"), port: Number(env.MAIL_DB_PORT ?? 5432), name: env.MAIL_DB_NAME ?? "sampmail_core", user: env.MAIL_DB_USER ?? "sampmail_mail", password: env.MAIL_DB_PASSWORD },
+        apiUrl: apiUrl.replace(/\/+$/, ""), apiNetworks: list(env.MAIL_SERVER_API_NETWORKS), tlsMode, letsencryptEmail: env.LETSENCRYPT_EMAIL || null, monitoringNetworks: list(env.MONITORING_NETWORKS),
+      };
+    })() : null,
+    serverChecks: {
+      port25Hosts: (env.PORT25_PROBE_HOSTS ?? "gmail-smtp-in.l.google.com,mx1.mail.icloud.com,mta5.am0.yahoodns.net").split(",").map((s) => s.trim()).filter(Boolean),
+      dnsbl: (env.DNSBL_ZONES ?? "zen.spamhaus.org,b.barracudacentral.org,bl.spamcop.net").split(",").map((s) => s.trim()).filter(Boolean),
+      healthMinutes: Number(env.SERVER_HEALTH_MINUTES ?? 10),
+    },
     platformAdmins: (env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };

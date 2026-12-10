@@ -1,0 +1,4 @@
+# Managed by SampMail. Above add_header the mail gets "X-Spam: Yes" (SampMail files it under Spam/Junk).
+reject = {{ rspamd_reject_score }};
+add_header = {{ rspamd_add_header_score }};
+greylist = {{ rspamd_greylist_score }};

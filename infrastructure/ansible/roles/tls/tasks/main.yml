@@ -1,0 +1,58 @@
+# One certificate for the server's host name, used by Postfix and Dovecot. Let's Encrypt renews it twice a day
+# (certbot.timer) and a deploy hook reloads both.
+- name: Certificate folder
+  ansible.builtin.file:
+    path: "{{ tls_dir }}"
+    state: directory
+    mode: "0750"
+
+- name: Let's Encrypt
+  when: tls_mode == 'letsencrypt'
+  block:
+    - name: certbot
+      ansible.builtin.apt:
+        name: certbot
+        state: present
+    - name: Certificate for {{ sampmail_hostname }}
+      ansible.builtin.command:
+        cmd: >-
+          certbot certonly --standalone --non-interactive --agree-tos --keep-until-expiring
+          -m {{ letsencrypt_email }} -d {{ sampmail_hostname }}
+        creates: "/etc/letsencrypt/live/{{ sampmail_hostname }}/fullchain.pem"
+    - name: Reload mail services after renewal
+      ansible.builtin.copy:
+        dest: /etc/letsencrypt/renewal-hooks/deploy/sampmail-reload
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          cp -L /etc/letsencrypt/live/{{ sampmail_hostname }}/fullchain.pem {{ tls_dir }}/cert.pem
+          cp -L /etc/letsencrypt/live/{{ sampmail_hostname }}/privkey.pem {{ tls_dir }}/key.pem
+          chmod 0640 {{ tls_dir }}/key.pem
+          systemctl reload postfix dovecot || true
+    - name: Copy the certificate in place
+      ansible.builtin.command: /etc/letsencrypt/renewal-hooks/deploy/sampmail-reload
+      changed_when: false
+
+- name: Self-signed certificate (tests only; mail providers won't trust it)
+  ansible.builtin.command:
+    cmd: >-
+      openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN={{ sampmail_hostname }}"
+      -addext "subjectAltName=DNS:{{ sampmail_hostname }}" -keyout {{ tls_dir }}/key.pem -out {{ tls_dir }}/cert.pem
+    creates: "{{ tls_dir }}/cert.pem"
+  when: tls_mode == 'selfsigned'
+
+- name: Certificate from files already on the server
+  ansible.builtin.copy:
+    remote_src: true
+    src: "{{ item.src }}"
+    dest: "{{ tls_dir }}/{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: "{{ tls_cert_file | default('') }}", dest: cert.pem, mode: "0644" }
+    - { src: "{{ tls_key_file | default('') }}", dest: key.pem, mode: "0640" }
+  when: tls_mode == 'files'
+
+- name: Key readable by root only
+  ansible.builtin.file:
+    path: "{{ tls_dir }}/key.pem"
+    mode: "0600"
