@@ -78,6 +78,12 @@ wait_for 60 bash -c "journalctl --since '$since' --no-pager | grep -q 'pool-tran
 postsuper -d ALL >/dev/null 2>&1 || true
 pass "API relay port with IP pool"
 
+# 6b. Outgoing mail honours MTA-STS: gmail.com publishes an enforce policy.
+systemctl is-active --quiet postfix-mta-sts-resolver || fail "MTA-STS resolver not running"
+wait_for 20 bash -c 'postmap -q gmail.com socketmap:inet:127.0.0.1:8461:postfix | grep -q "^secure"' \
+  || fail "MTA-STS policy for gmail.com not applied" "$(postmap -q gmail.com socketmap:inet:127.0.0.1:8461:postfix 2>&1)"
+pass "outgoing MTA-STS"
+
 # 7. DKIM keys synced from the API.
 ls /var/lib/rspamd/dkim/"$D".*.key >/dev/null 2>&1 || fail "no DKIM key synced for $D"
 grep -q "^$D " /etc/rspamd/dkim_selectors.map || fail "DKIM selector map missing $D"

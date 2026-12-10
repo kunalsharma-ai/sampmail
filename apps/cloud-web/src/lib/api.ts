@@ -52,9 +52,9 @@ export function can(org: { role: string; permissions?: string[] } | null | undef
   return org.role === "owner" || org.role === "admin";
 }
 export type CheckStatus = "pass" | "warn" | "fail";
-export interface DnsCheck { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx"; status: CheckStatus; message: string; found: string[]; fix?: string }
-export interface DnsRecord { purpose: DnsCheck["id"]; type: "TXT" | "MX"; host: string; value: string; priority?: number }
-export interface Domain { id: string; name: string; verified: boolean; verifiedAt: string | null; createdAt: string; records: DnsRecord[]; lastCheck: DnsCheck[] | null; lastCheckedAt: string | null }
+export interface DnsCheck { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx" | "mta_sts" | "tls_rpt"; status: CheckStatus; message: string; found: string[]; fix?: string }
+export interface DnsRecord { purpose: DnsCheck["id"]; type: "TXT" | "MX" | "CNAME"; host: string; value: string; priority?: number }
+export interface Domain { id: string; name: string; verified: boolean; verifiedAt: string | null; createdAt: string; records: DnsRecord[]; lastCheck: DnsCheck[] | null; lastCheckedAt: string | null; mtaSts?: { mode: "none" | "testing" | "enforce"; id: string; maxAge: number } | null; tlsReports?: boolean }
 export interface Session { id: string; state: string; user_agent: string | null; ip: string | null; created_at: string; last_seen_at: string; current: boolean }
 export interface MailModule { id: string; slug: string; name: string; from_email: string; from_name: string; hourly_limit: number; daily_limit: number; paused_at: string | null; created_at: string; webhook_url: string | null; sent_24h?: number; waiting?: number; product?: string | null; redact_bodies?: boolean }
 export interface SampledgeProduct {

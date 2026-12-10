@@ -13,8 +13,8 @@ export interface DnsResolver {
 }
 
 export type CheckStatus = "pass" | "warn" | "fail";
-export interface CheckResult { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx"; status: CheckStatus; message: string; found: string[]; fix?: string }
-export interface DnsRecord { purpose: CheckResult["id"]; type: "TXT" | "MX"; host: string; value: string; priority?: number }
+export interface CheckResult { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx" | "mta_sts" | "tls_rpt"; status: CheckStatus; message: string; found: string[]; fix?: string }
+export interface DnsRecord { purpose: CheckResult["id"]; type: "TXT" | "MX" | "CNAME"; host: string; value: string; priority?: number }
 
 export interface DomainDnsSpec {
   domain: string;
@@ -24,6 +24,10 @@ export interface DomainDnsSpec {
   spfInclude: string;
   mxHosts: string[];
   dmarcReportTo: string;
+  /** MTA-STS for mail to this domain: the policy id and the host serving the policy (unset: not offered). */
+  mtaSts?: { id: string; host: string } | null;
+  /** TLS-RPT report address (unset: not offered). */
+  tlsRptRua?: string | null;
 }
 
 /** DNS answers that mean "no such record" rather than "lookup broke". */
@@ -48,6 +52,11 @@ export function recordsFor(s: DomainDnsSpec): DnsRecord[] {
     { purpose: "dkim", type: "TXT", host: `${s.dkimSelector}._domainkey.${s.domain}`, value: `v=DKIM1; k=rsa; p=${s.dkimPublicKey}` },
     { purpose: "dmarc", type: "TXT", host: `_dmarc.${s.domain}`, value: `v=DMARC1; p=quarantine; rua=mailto:${s.dmarcReportTo}; adkim=r; aspf=r` },
     ...s.mxHosts.map((h, i) => ({ purpose: "mx" as const, type: "MX" as const, host: s.domain, value: h, priority: 10 * (i + 1) })),
+    ...(s.mtaSts ? [
+      { purpose: "mta_sts" as const, type: "TXT" as const, host: `_mta-sts.${s.domain}`, value: `v=STSv1; id=${s.mtaSts.id}` },
+      { purpose: "mta_sts" as const, type: "CNAME" as const, host: `mta-sts.${s.domain}`, value: s.mtaSts.host },
+    ] : []),
+    ...(s.tlsRptRua ? [{ purpose: "tls_rpt" as const, type: "TXT" as const, host: `_smtp._tls.${s.domain}`, value: `v=TLSRPTv1; rua=${s.tlsRptRua}` }] : []),
   ];
 }
 
@@ -114,6 +123,29 @@ export async function checkMx(r: DnsResolver, s: DomainDnsSpec): Promise<CheckRe
   return { id: "mx", status: "warn", found, message: found.length ? "Incoming mail still goes to your current provider. That's fine while you're only sending through SampMail." : "No MX records: this domain can't receive email.", fix: `To receive mail in SampMail, set MX records to ${s.mxHosts.join(", ")}.` };
 }
 
+/** MTA-STS is optional protection, so problems are warnings, never failures. */
+export async function checkMtaSts(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  const name = `_mta-sts.${s.domain}`, want = `v=STSv1; id=${s.mtaSts!.id}`;
+  const rec = await txt(r, name);
+  if (rec === "error") return lookupFailed("mta_sts", name);
+  const sts = rec.filter((t) => /^v=STSv1\s*;/i.test(t));
+  if (!sts.length) return { id: "mta_sts", status: "warn", found: [], message: "MTA-STS isn't published, so other servers may deliver to you without TLS if someone tampers with the connection.", fix: `Add a TXT record at ${name}: ${want}, and a CNAME mta-sts.${s.domain} → ${s.mtaSts!.host}.` };
+  const id = /id=([A-Za-z0-9]{1,32})/.exec(sts[0])?.[1];
+  if (sts.length > 1 || id !== s.mtaSts!.id) return { id: "mta_sts", status: "warn", found: sts, message: "The MTA-STS record is out of date, so other servers keep using the old policy.", fix: `Change the TXT record at ${name} to: ${want}` };
+  return { id: "mta_sts", status: "pass", found: sts, message: "MTA-STS is published: other servers must use TLS to deliver to you." };
+}
+
+export async function checkTlsRpt(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
+  const name = `_smtp._tls.${s.domain}`, want = `v=TLSRPTv1; rua=${s.tlsRptRua}`;
+  const rec = await txt(r, name);
+  if (rec === "error") return lookupFailed("tls_rpt", name);
+  const rpt = rec.filter((t) => /^v=TLSRPTv1\s*;/i.test(t));
+  if (!rpt.length) return { id: "tls_rpt", status: "warn", found: [], message: "No TLS reporting record, so you won't hear when other servers can't reach you securely.", fix: `Add a TXT record at ${name}: ${want}` };
+  if (!rpt.some((t) => t.toLowerCase().includes(String(s.tlsRptRua).toLowerCase()))) return { id: "tls_rpt", status: "warn", found: rpt, message: "TLS reports go somewhere other than SampMail, so they won't show here.", fix: `Add ${s.tlsRptRua} to the rua list in the TXT record at ${name}.` };
+  return { id: "tls_rpt", status: "pass", found: rpt, message: "Other servers send their TLS reports to SampMail." };
+}
+
 export async function checkAll(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult[]> {
-  return Promise.all([checkOwnership(r, s), checkSpf(r, s), checkDkim(r, s), checkDmarc(r, s), checkMx(r, s)]);
+  return Promise.all([checkOwnership(r, s), checkSpf(r, s), checkDkim(r, s), checkDmarc(r, s), checkMx(r, s),
+    ...(s.mtaSts ? [checkMtaSts(r, s)] : []), ...(s.tlsRptRua ? [checkTlsRpt(r, s)] : [])]);
 }

@@ -18,6 +18,8 @@ const STATUS: Record<CheckStatus, { label: string; tone: string }> = {
 export const PLAIN: Record<string, string> = {
   ownership: "Proves you own this domain.",
   mx: "Tells the world to deliver your incoming mail to SampMail.",
+  mta_sts: "Makes other mail servers use encryption when they deliver to you, so nobody can read or change mail on the way.",
+  tls_rpt: "Other mail servers send daily reports of any trouble connecting to you securely.",
   spf: "Lists who may send email for your domain.",
   dkim: "Signs your emails so receivers can trust them.",
   dmarc: "Tells receivers what to do with fake emails using your name.",

@@ -4,3 +4,4 @@ sampmail_bounce_domain: ""
 sampmail_api_networks: []
 sampmail_relay_port: 2525
 rspamd_milter: "inet:127.0.0.1:11332"
+mta_sts_outbound: true

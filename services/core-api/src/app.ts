@@ -31,6 +31,8 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use("/v1/scim/v2", json({ type: ["application/scim+json", "application/json"], limit: "1mb" }));
   // One-click unsubscribe (RFC 8058) posts a form body.
   app.use("/v1/unsubscribe", urlencoded({ extended: false, limit: "10kb" }));
+  // TLS reports (RFC 8460) arrive as application/tlsrpt+json or +gzip.
+  app.use("/v1/tls-reports", raw({ type: () => true, limit: "5mb" }));
   // Gateway webhooks are signed over the exact bytes sent, so they're kept raw.
   app.use("/v1/payments/razorpay/webhook", raw({ type: () => true, limit: "1mb" }));
   // CardDAV and CalDAV for phones and mail apps (contacts, calendars, tasks). Outside /v1: clients expect plain WebDAV paths.
@@ -43,7 +45,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   if (config.corsOrigins.length) {
     app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session"], maxAge: 600 });
   }
-  app.setGlobalPrefix("v1", { exclude: ["health"] });
+  app.setGlobalPrefix("v1", { exclude: ["health", ".well-known/mta-sts.txt"] });
   app.enableShutdownHooks();
   return app;
 }
