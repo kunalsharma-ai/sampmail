@@ -14,6 +14,7 @@ for each. Details for the mail servers and the AI model server are in [mail-serv
 | PostgreSQL 16 | All data and the background job queues | managed or your own |
 | Redis 7 | Shared sign-in limits, only when running more than one API server | optional |
 | Postfix + Dovecot + Rspamd + ClamAV | Outgoing relay, mailboxes, inbound mail | your mail servers ([mail-servers.md](mail-servers.md)) |
+| Prometheus + Alertmanager + Grafana | Metrics, alerts and dashboards (`METRICS_TOKEN` on the API) | `infrastructure/monitoring` ([monitoring.md](../operations/monitoring.md)) |
 | vLLM | SampMail's own AI model server | GPU server ([ai-server.md](ai-server.md)), optional |
 
 Both images are built and started in CI on every change (the `docker` job in `.github/workflows/ci.yml`).

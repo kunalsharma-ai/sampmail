@@ -4,12 +4,14 @@ import { json, raw, urlencoded } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
 import { DavServer } from "./dav/server.js";
+import { Metrics } from "./common/metrics.js";
 import type { Config } from "./config.js";
 import type { DnsResolver } from "./domains/dns-checker.js";
 
 export async function createApp(config: Config, resolver?: DnsResolver, opts: { trustProxy?: string | boolean } = {}) {
   const app = await NestFactory.create<NestExpressApplication>(AppModule.register(config, resolver), { logger: ["error", "warn"] });
   app.disable("x-powered-by");
+  app.use(app.get(Metrics).middleware());
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   // Writing mail in webmail carries attachments (base64), so those two routes take larger bodies.
   const big = Math.ceil(((config.webmail?.maxAttachmentBytes ?? 7 * 1048576) * 4) / 3) + 2_000_000;
@@ -45,7 +47,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   if (config.corsOrigins.length) {
     app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session"], maxAge: 600 });
   }
-  app.setGlobalPrefix("v1", { exclude: ["health", ".well-known/mta-sts.txt"] });
+  app.setGlobalPrefix("v1", { exclude: ["health", "metrics", ".well-known/mta-sts.txt"] });
   app.enableShutdownHooks();
   return app;
 }

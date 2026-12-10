@@ -20,6 +20,7 @@ import { addTracking } from "../campaigns/tracking.js";
 import { ATTRIBUTE_KEY } from "../campaigns/segments.js";
 import { AiService } from "../ai/ai.js";
 import { warmupRoom } from "../reports/intelligence.js";
+import { heartbeat } from "../common/metrics.js";
 
 const BASE_VARS = ["name", "first_name", "email", "unsubscribe_url"];
 const MAX_STEPS_PER_TICK = 20;
@@ -343,7 +344,7 @@ export class AutomationWorker implements OnModuleDestroy {
   private running = false;
   constructor(private db: Db, @Inject(CONFIG) private config: Config, private plans: PlanService) {}
 
-  start(intervalMs = 5000) { this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs); }
+  start(intervalMs = 5000) { this.timer = setInterval(() => void this.tick().then(() => heartbeat("automation"), (e) => { heartbeat("automation", false); this.log.error(e); }), intervalMs); }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 
   async tick(): Promise<number> {
