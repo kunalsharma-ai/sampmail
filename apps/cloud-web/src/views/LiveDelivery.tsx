@@ -12,7 +12,7 @@ import { InfoButton } from "@/components/InfoButton";
 interface Day { day: string; handed_over: number; bounced: number; complained: number; failed: number }
 interface DomainRow { domain: string; made: number; handed_over: number; bounced: number; complained: number; waiting: number }
 interface Report {
-  days: number; tz: string; handedOver: number; enoughData: boolean;
+  days: number; maxDays?: number; tz: string; handedOver: number; enoughData: boolean;
   totals: { made: number; accepted: number; bounced: number; complained: number; failed: number; waiting: number; suppressed: number; cancelled: number };
   rates: { bounce: number | null; complaint: number | null };
   daily: Day[]; byDomain: DomainRow[]; reasons: { code: string; n: number; example: string | null }[];
@@ -134,8 +134,8 @@ export function LiveDelivery() {
       <div className="flex gap-2 flex-wrap items-end mt-5">
         <div className="field grid gap-1"><label htmlFor="rep-days">Period</label>
           <select id="rep-days" value={days} onChange={(e) => setDays(Number(e.target.value))}>
-            <option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90}>Last 90 days</option>
-          </select></div>
+            <option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option><option value={90} disabled={!!r?.maxDays && r.maxDays < 90}>Last 90 days</option><option value={365} disabled={!!r?.maxDays && r.maxDays < 365}>Last 12 months</option>
+          </select>{r?.maxDays && r.maxDays < 365 ? <span className="text-[12px] faint">Your plan keeps {r.maxDays} days of history.</span> : null}</div>
         <div className="field grid gap-1"><label htmlFor="rep-mod">Sender</label>
           <select id="rep-mod" value={moduleId} onChange={(e) => setModuleId(e.target.value)}>
             <option value="">All senders</option>{modules.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}

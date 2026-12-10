@@ -44,7 +44,7 @@ await shot("02-pending");
 
 // The platform team approves it (stand-in), and the reseller's own plan is paid for.
 await db.query("UPDATE resellers SET portal_host = NULL WHERE portal_host = 'localhost'"); // an earlier run's stand-in
-await db.query("UPDATE resellers SET status = 'active', decided_at = now(), portal_host = 'localhost' WHERE org_id = $1", [orgId]);
+await db.query("UPDATE resellers SET status = 'active', decided_at = now(), portal_host = 'localhost', min_seats = 6 WHERE org_id = $1", [orgId]);
 const prof = await call("PUT", `/orgs/${orgId}/billing/profile`, { legalName: "Partner IT Services LLP", gstin: "27AAPFU0939F1ZV", address: "4 FC Road, Pune 411004", stateCode: "27", email: "accounts@partner.example" });
 if (prof.status !== 200) fail("profile " + JSON.stringify(prof.body));
 const ch = await call("POST", `/orgs/${orgId}/billing/subscription`, { planId: "starter", seats: 2 });
@@ -55,7 +55,8 @@ await p.waitForSelector("text=No clients yet.");
 await p.click("text=Add client");
 await p.fill("#cl-name", "Shree Clinics"); await p.fill("#cl-owner", `dr+${RUN}@shree.example`); await p.selectOption("#cl-plan", "business");
 await p.fill("#cl-seats", "4"); await p.fill("#cl-price", "299");
-await p.waitForSelector("text=Your cost: ₹396 a month plus GST");
+// Below the reseller minimum (6 seats here) a client is at list price.
+await p.waitForSelector("text=Your cost: ₹596 a month at list price");
 await shot("03-add-client");
 await p.click("text=Create client");
 await p.waitForSelector("section[aria-label=Clients] >> text=Shree Clinics");
@@ -63,18 +64,21 @@ await p.waitForSelector("section[aria-label=Clients] >> text=Shree Clinics");
 if (await p.isVisible("text=Send the invitation yourself")) await p.click("text=Done");
 await p.waitForSelector(`text=Invited: dr+${RUN}@shree.example`);
 await p.waitForSelector("text=₹1,196"); // 4 × ₹299 the reseller charges
+await p.waitForSelector("text=2 more seats for wholesale prices");
 await shot("04-clients");
 
 await p.click("section[aria-label=Clients] >> text=Change"); await p.fill("#ce-seats", "6");
 await p.click("form[aria-label='Change Shree Clinics'] >> text=Save");
 await p.waitForSelector("text=Business, 6 seats");
+await p.waitForSelector("text=Wholesale prices apply");
 await p.waitForSelector("text=Margin before tax");
 await shot("05-clients-changed");
 
 const invs = (await call("GET", `/orgs/${orgId}/billing/invoices`)).body;
 const inv = (await call("GET", `/orgs/${orgId}/billing/invoices/${invs[0].id}`)).body;
-if (!/^Client Shree Clinics: Business plan, 6 users × ₹99\.00 per month \(reseller price\)/.test(inv.lines[0].description)) fail("upgrade invoice line: " + inv.lines[0].description);
-if (invs.length !== 3) fail(`expected 3 invoices (own plan, client, client upgrade), got ${invs.length}`);
+if (!/^Client Shree Clinics: Business plan, 4 users × ₹149\.00 per month \(list price: below the reseller minimum\)/.test(inv.lines[0].description)) fail("client invoice line: " + inv.lines[0].description);
+// Reaching the minimum makes 6 seats at wholesale cheaper than 4 at list price, so the change applies now with no extra invoice.
+if (invs.length !== 2) fail(`expected 2 invoices (own plan, client), got ${invs.length}`);
 
 // Open the client as its reseller.
 await p.click("section[aria-label=Clients] >> text=Open");

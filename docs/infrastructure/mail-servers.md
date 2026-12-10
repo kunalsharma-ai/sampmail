@@ -99,6 +99,34 @@ webmail creates Sent and Trash itself if they're missing. Postfix submission mus
 (the normal `smtpd_sasl_auth_enable` on 587 is enough) and use `mail_sender_logins` so a mailbox can only send as itself
 and its aliases.
 
+### Rules and automatic replies (Sieve)
+
+Mail rules and automatic replies set in My Email are written to Dovecot as a Sieve script, over ManageSieve, signed in
+as the person. Install Pigeonhole (`dovecot-sieve`, `dovecot-managesieved`), deliver mail to Dovecot over LMTP (or the
+LDA) so the scripts run, and give every user a home directory for their scripts. Tested config
+(`services/core-api/test/dovecot.ts`):
+
+```
+protocols = imap lmtp sieve
+user_query = SELECT 'maildir:/var/vmail/' || maildir AS mail, '/var/vmail/home/' || maildir AS home, 'vmail' AS uid, 'vmail' AS gid, quota_rule FROM mail_users WHERE username = '%u'
+protocol lmtp {
+  mail_plugins = $mail_plugins sieve
+}
+plugin {
+  sieve = file:~/sieve;active=~/.dovecot.sieve
+}
+service managesieve-login {
+  inet_listener sieve {
+    port = 4190
+  }
+}
+submission_host = 127.0.0.1:587   # where Dovecot sends automatic replies and forwarded mail
+```
+
+On the API set `WEBMAIL_SIEVE_HOST` (and `WEBMAIL_SIEVE_PORT`, `WEBMAIL_SIEVE_TLS`, default `starttls`). ManageSieve uses
+the same TLS certificate as IMAP. Forwarded mail and automatic replies leave through `submission_host`, so Postfix
+there must relay for the Dovecot host and DKIM-sign as usual.
+
 ## Notes
 
 - Deleting a mailbox in SampMail stops sign-in and delivery immediately. The stored mail under `/var/vmail/<domain>/<local>/`

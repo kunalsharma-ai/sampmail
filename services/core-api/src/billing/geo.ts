@@ -137,7 +137,9 @@ export class PricingController {
     const local = currency === "USD" && localCurrency && localCurrency !== "USD" ? await this.fx.perUsd(localCurrency) : null;
     const plans = this.config.product === "cloud" ? (await this.db.query(
       `SELECT id, name, description, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve,
-              CASE WHEN $1 = 'USD' THEN price_usd_cents ELSE price_paise END AS price, price_paise, price_usd_cents
+              CASE WHEN $1 = 'USD' THEN price_usd_cents ELSE price_paise END AS price, price_paise, price_usd_cents,
+              CASE WHEN $1 = 'USD' THEN coalesce(monthly_price_usd_cents, price_usd_cents) ELSE coalesce(monthly_price_paise, price_paise) END AS monthly_price,
+              monthly_price_paise, monthly_price_usd_cents, sends_per_seat, ai_actions_per_seat, min_seats, sso_enforce, report_days
          FROM plans WHERE active ORDER BY sort, id`, [currency])).rows : [];
     return {
       country: detected, currency,

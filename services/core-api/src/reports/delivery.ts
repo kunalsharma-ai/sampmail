@@ -15,6 +15,10 @@ export class DeliveryReportService {
 
   async report(user: AuthUser, orgId: string, q: { days: number; moduleId?: string; tz: string }) {
     await this.access.require(user, orgId, CAN.view);
+    // On Cloud, how far back reports go depends on the plan (Starter 30 days, Business 90, Pro a year).
+    const plan = await this.db.one("SELECT p.report_days FROM subscriptions su JOIN plans p ON p.id = su.plan_id WHERE su.org_id = $1", [orgId]);
+    const limit = plan?.report_days ?? 365;
+    q = { ...q, days: Math.min(q.days, limit) };
     const where = "x.org_id = $1 AND x.created_at > now() - make_interval(days => $2) AND ($3::uuid IS NULL OR x.module_id = $3)";
     const p = [orgId, q.days, q.moduleId ?? null];
     const by = Object.fromEntries((await this.db.query(`SELECT status, count(*)::int AS n FROM messages x WHERE ${where} GROUP BY status`, p)).rows.map((r) => [r.status, r.n]));
@@ -61,12 +65,12 @@ export class DeliveryReportService {
       else if (rates.bounce >= 0.02) warnings.push({ level: "warn", message: `${pct(rates.bounce)} of emails bounced or failed. Aim for under 2%.` });
     }
     if (totals.waiting > 0 && totals.waiting >= totals.made * 0.5 && totals.made >= 20) warnings.push({ level: "warn", message: `${totals.waiting} emails are still waiting. Check the relay is reachable and that senders aren't paused or at their limits.` });
-    return { days: q.days, tz: q.tz, totals, handedOver, rates, daily, byDomain, reasons, sources, suppressions, warnings, enoughData: handedOver >= 100 };
+    return { days: q.days, maxDays: limit, tz: q.tz, totals, handedOver, rates, daily, byDomain, reasons, sources, suppressions, warnings, enoughData: handedOver >= 100 };
   }
 }
 
 const tz = z.string().max(64).refine((v) => { try { new Intl.DateTimeFormat("en", { timeZone: v }); return true; } catch { return false; } }, "Unknown time zone.").default("UTC");
-const ReportQuery = z.object({ days: z.coerce.number().int().min(1).max(90).default(30), moduleId: z.uuid().optional(), tz });
+const ReportQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(30), moduleId: z.uuid().optional(), tz });
 
 @Controller("orgs/:orgId/reports")
 export class ReportsController {

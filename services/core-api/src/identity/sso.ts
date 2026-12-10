@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, ServiceUnavailableException } from "@nestjs/common";
+import { HttpException, HttpStatus, BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req, Res, ServiceUnavailableException } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import * as oidc from "openid-client";
@@ -97,6 +97,11 @@ export class SsoService {
   async save(user: AuthUser, orgId: string, b: z.infer<typeof SaveBody>, ip: string | null) {
     const role = await this.access.require(user, orgId, CAN.manageSecurity);
     if (b.enforce && role !== "owner") throw new ForbiddenException({ error: "forbidden", message: "Only owners can make single sign-on the only way in." });
+    if (b.enabled && b.enforce && this.config.product === "cloud") {
+      // "Require SSO for everyone" is part of Pro and Enterprise; Business can offer SSO alongside passwords.
+      const plan = await this.db.one("SELECT p.name, p.sso_enforce FROM subscriptions su JOIN plans p ON p.id = su.plan_id WHERE su.org_id = $1", [orgId]);
+      if (plan && !plan.sso_enforce) throw new HttpException({ error: "plan_feature", message: `Making single sign-on the only way in isn't part of the ${plan.name} plan. Upgrade to Pro in Billing to require it.`, fields: [{ field: "enforce", problem: "Needs Pro or Enterprise." }] }, HttpStatus.PAYMENT_REQUIRED);
+    }
     this.callbackUrl;
     const old = await this.db.one<Conn>(`${SELECT_CONN} WHERE org_id = $1`, [orgId]);
     const domains = [...new Set(b.domains.map((d) => d.toLowerCase()))];
