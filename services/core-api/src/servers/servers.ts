@@ -17,6 +17,7 @@ import type { DnsResolver } from "../domains/dns-checker.js";
 import { recommend, type Recommendation, type WizardAnswers } from "./recommend.js";
 import { fingerprint, OpenSshRemote, type Remote, type Target } from "./remote.js";
 import { validateServer, type Check } from "./validate.js";
+import { PoolsService } from "./pools.js";
 import { AnsibleRunner } from "./provision.js";
 import { imapsGreeting, smtpTls } from "./probes.js";
 
@@ -28,7 +29,7 @@ type Row = Record<string, any>;
 const VALIDATION_HOURS = 24;
 
 const COLS = `id, org_id, name, kind, hosting, region, purpose, hostname::text AS hostname, host(ipv4) AS ipv4, host(ipv6) AS ipv6, ssh_port, ssh_user, ssh_public_key,
-  ssh_host_key, sizing, domains, security, config, config_version, deployed_version, status, last_validation, validated_at, last_health, last_health_at, created_at, deployed_at`;
+  ssh_host_key, relay_port, sizing, domains, security, config, config_version, deployed_version, status, last_validation, validated_at, last_health, last_health_at, created_at, deployed_at`;
 
 @Injectable()
 export class ServersService implements OnModuleInit, OnModuleDestroy {
@@ -37,7 +38,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private active = new Set<Promise<unknown>>();
 
-  constructor(private db: Db, private audit: AuditService, private access: AccessService, private platform: PlatformAccess,
+  constructor(private db: Db, private audit: AuditService, private access: AccessService, private platform: PlatformAccess, private pools: PoolsService,
     @Inject(CONFIG) private config: Config, @Inject(DNS_RESOLVER) private dns: DnsResolver, @Inject(REMOTE) private remote: Remote) {
     this.runner = config.provisioning ? new AnsibleRunner(config.provisioning, remote) : null;
   }
@@ -241,7 +242,9 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
       await this.db.query("UPDATE mail_servers SET status = 'deploying' WHERE id = $1", [id]);
       const p = this.config.provisioning!;
       out(`${kind === "rollback" ? "Rolling back" : "Deploying"} configuration version ${version} to ${s.hostname} with Ansible.`);
-      const code = await this.runner!.run({ target: this.target(s), hostname: s.hostname, onOutput: out, vars: this.ansibleVars(s, config, version) });
+      const pools = await this.pools.poolsForServer(id);
+      if (pools.length) out(`IP pools on this server: ${pools.map((x) => `${x.name} (${x.ip})`).join(", ")}.`);
+      const code = await this.runner!.run({ target: this.target(s), hostname: s.hostname, onOutput: out, vars: this.ansibleVars(s, config, version, pools) });
       if (code !== 0) {
         await this.db.query("UPDATE mail_servers SET status = 'failed' WHERE id = $1", [id]);
         out(`\n[SampMail] The playbook failed (exit code ${code}). The server is NOT deployed. The log above says which step failed.`);
@@ -253,18 +256,19 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
       const ok = !checks.some((c) => c.status === "fail");
       await this.db.query(`UPDATE mail_servers SET status = $2, deployed_version = CASE WHEN $3 THEN $4 ELSE deployed_version END, deployed_at = CASE WHEN $3 THEN now() ELSE deployed_at END,
                            last_health = $5, last_health_at = now() WHERE id = $1`, [id, ok ? "deployed" : "failed", ok, version, JSON.stringify(checks)]);
+      if (ok) await this.pools.markDeployed(id, pools.map((x) => x.name));
       out(ok ? `\n[SampMail] ${s.hostname} is deployed and answering.` : "\n[SampMail] The playbook ran, but the server doesn't answer as it should. It is NOT marked deployed.");
       return { ok, checks };
     });
     return run;
   }
 
-  private ansibleVars(s: Row, config: Row, version: number) {
+  private ansibleVars(s: Row, config: Row, version: number, pools: { name: string; ip: string; ehlo: string }[]) {
     const p = this.config.provisioning!;
     return {
       sampmail_hostname: s.hostname, sampmail_config_version: String(version), sampmail_db: p.db, sampmail_api_url: p.apiUrl,
       sampmail_relay_token: this.config.relayInboundToken, sampmail_bounce_domain: this.config.bounceDomain ?? "", sampmail_api_networks: p.apiNetworks,
-      tls_mode: p.tlsMode, letsencrypt_email: p.letsencryptEmail ?? "", monitoring_networks: p.monitoringNetworks, ip_pools: [],
+      tls_mode: p.tlsMode, letsencrypt_email: p.letsencryptEmail ?? "", monitoring_networks: p.monitoringNetworks, ip_pools: pools, sampmail_relay_port: s.relay_port,
       ...config.recommendation.ansible,
     };
   }

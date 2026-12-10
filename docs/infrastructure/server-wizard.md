@@ -55,3 +55,23 @@ Run it by hand with `ansible-playbook -i inventory.ini site.yml -e @vars.yml` (s
 - `services/core-api/test/e2e/servers.test.ts`: the API against a real private sshd (checks run real commands; deploy runs a stand-in playbook program), outside probes, failures never marked deployed, versions and rollback, host-key change refused, permissions and scopes.
 - CI job `mail-server`: runs the real playbook twice on a fresh Ubuntu 24.04 runner against a running API and database, then `infrastructure/ansible/tests/smoke.sh` checks delivery, aliases, unknown addresses, GTUBE spam and EICAR virus refused, IMAPS, submission with DKIM, no open relay, the pool transport, DKIM sync, health, exporters, backup, restore and a damaged backup refused.
 - `apps/cloud-web/e2e/live-servers.mjs`: the web wizard end to end against `test/servers-sandbox.ts`.
+
+## IP pools and failover
+
+Mail Servers → **SampMail platform** → **IP pools** (platform team, `platform.infrastructure`). A pool is a named group
+of sending addresses, one per server: `otp`, `transactional`, `marketing`, or `dedicated` (belongs to one
+organisation, e.g. one that bought the dedicated IP add-on). Each address has the host name it introduces itself with,
+which must match its reverse DNS. A new address is used only after its server is deployed again (the playbook adds a
+Postfix transport per pool that sends from that address).
+
+For each message the delivery worker picks the pool: the module's own choice (organisations pick under Mail Servers →
+Sending addresses), else the organisation's dedicated pool, else by kind (sign-in codes → `otp`, then
+`transactional`; campaigns and workflows → `marketing`; everything else → `transactional`). It hands the message,
+marked `X-SampMail-Pool`, to a deployed sending server that has a working address in that pool, spreading messages
+over them. A server whose relay port doesn't answer is skipped for 2 minutes (shared by all API servers in
+`relay_health`) and the next one takes the mail; `SMTP_RELAY_HOST`, if set, is the last resort. When a pool has no
+usable address, mail goes out without a pool through any sending server rather than waiting.
+
+Every `POOL_BLOCKLIST_MINUTES` (60) the API looks every address up on `DNSBL_ZONES`. A listed address stops sending
+(state *Blocklisted*, audit event `pool.ip_listed`) and comes back by itself once it's clean. Addresses can also be
+paused by hand. The API reaches servers' relay ports with STARTTLS (`SERVER_RELAY_TLS=require`, the default).

@@ -141,3 +141,76 @@ jobs:
         run: |
           cat /tmp/api.log | tail -80
           sudo journalctl --no-pager -n 200 -u postfix -u dovecot -u rspamd -u clamav-daemon || true
+
+  # Supply chain: no known high or critical vulnerabilities in what ships, and a software bill of materials
+  # (CycloneDX) kept with every run. The role/permission matrix runs with the e2e tests in the build job.
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Known vulnerabilities in production dependencies
+        run: npm audit --omit=dev --audit-level=high
+      - name: Software bill of materials
+        run: npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom.cdx.json
+
+  # Load test (send API + delivery worker against a local SMTP sink, with limits) and a disaster-recovery drill
+  # (back up, restore into a new database, start the API on it, check sign-in, audit chains and DKIM keys).
+  resilience:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: sampmail_load
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/sampmail_load
+      SAMPMAIL_SECRET_KEY: Y2ktbG9hZC10ZXN0LXNlY3JldC1rZXktMzItYnl0ZXM=
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build -w services/core-api
+      - name: Postgres client tools
+        run: |
+          # Same major version as the server (16); the runner's own client may be newer. PostgreSQL's own apt repository.
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
+          /usr/lib/postgresql/16/bin/pg_restore --version
+      - name: Start an SMTP sink and the API
+        run: |
+          mkdir -p /tmp/loadmail
+          PORT=2526 MAIL_DIR=/tmp/loadmail nohup node apps/cloud-web/e2e/smtp-sink.mjs > /tmp/sink.log 2>&1 &
+          cd services/core-api
+          MIGRATE_ON_START=true PORT=4000 MAIL_SPF_INCLUDE=_spf.load.invalid MAIL_MX_HOSTS=mx.load.invalid MAIL_DMARC_REPORT_TO=dmarc@load.invalid \
+            SMTP_RELAY_HOST=127.0.0.1 SMTP_RELAY_PORT=2526 SMTP_RELAY_TLS=none nohup node dist/src/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:4000/health && break; sleep 1; done
+      - name: Load test
+        run: |
+          API_URL=http://127.0.0.1:4000 node tools/load/setup.mjs | tail -1 > /tmp/load.json
+          KEY=$(node -pe 'require("/tmp/load.json").key') API_URL=http://127.0.0.1:4000 TOTAL=2000 CONCURRENCY=40 \
+            MAX_P95_MS=1000 MAX_ERROR_RATE=0 DELIVERY_TIMEOUT_S=180 node tools/load/send-load.mjs
+      - name: Disaster-recovery drill
+        run: |
+          SOURCE_DATABASE_URL=$DATABASE_URL RESTORE_DATABASE_URL=postgres://postgres:ci@localhost:5432/sampmail_drill \
+            DRILL_EMAIL=$(node -pe 'require("/tmp/load.json").email') DRILL_PASSWORD=$(node -pe 'require("/tmp/load.json").password') \
+            DRILL_COUNT_TOLERANCE=2 PG_BIN=/usr/lib/postgresql/16/bin node tools/dr/drill.mjs
+      - name: Logs
+        if: failure()
+        run: tail -100 /tmp/api.log; tail -20 /tmp/sink.log
