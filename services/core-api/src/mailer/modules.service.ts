@@ -63,20 +63,21 @@ export class ModulesService {
     return u;
   }
 
-  async createKey(user: AuthUser, orgId: string, moduleId: string, b: { name: string; allowedIps: string[] }, ip: string | null) {
+  async createKey(user: AuthUser, orgId: string, moduleId: string, b: { name: string; allowedIps: string[]; sandbox?: boolean }, ip: string | null) {
     await this.plans.requireFeature(orgId, "transactional");
     const m = await this.module(user, orgId, moduleId, CAN.manageModules);
-    const key = newToken("smk");
+    // Sandbox keys look different (smk_test_…) so nobody mistakes one for a live key in their configuration.
+    const key = newToken(b.sandbox ? "smk_test" : "smk");
     const row = await this.db.one(
-      "INSERT INTO api_keys (org_id, module_id, name, last4, key_hash, allowed_ips, created_by) VALUES ($1,$2,$3,$4,$5,$6::cidr[],$7) RETURNING id, name, last4, allowed_ips, created_at",
-      [orgId, moduleId, b.name, key.slice(-4), sha256(key), b.allowedIps, user.id]);
-    await this.audit.record({ orgId, actorId: user.id, action: "api_key.created", target: `${m.slug} …${row.last4}`, detail: { name: b.name, allowedIps: b.allowedIps }, ip });
-    return { ...row, key, notice: "Copy this key now. SampMail stores only a fingerprint and can't show it again." };
+      "INSERT INTO api_keys (org_id, module_id, name, last4, key_hash, allowed_ips, created_by, sandbox) VALUES ($1,$2,$3,$4,$5,$6::cidr[],$7,$8) RETURNING id, name, last4, allowed_ips, created_at, sandbox",
+      [orgId, moduleId, b.name, key.slice(-4), sha256(key), b.allowedIps, user.id, !!b.sandbox]);
+    await this.audit.record({ orgId, actorId: user.id, action: "api_key.created", target: `${m.slug} …${row.last4}`, detail: { name: b.name, allowedIps: b.allowedIps, sandbox: !!b.sandbox }, ip });
+    return { ...row, key, notice: b.sandbox ? "Copy this sandbox key now. Messages sent with it are simulated: nothing is ever delivered." : "Copy this key now. SampMail stores only a fingerprint and can't show it again." };
   }
 
   async keys(user: AuthUser, orgId: string, moduleId: string) {
     await this.module(user, orgId, moduleId);
-    return (await this.db.query("SELECT id, name, last4, allowed_ips, created_at, last_used_at, revoked_at FROM api_keys WHERE module_id = $1 ORDER BY created_at DESC", [moduleId])).rows;
+    return (await this.db.query("SELECT id, name, last4, allowed_ips, created_at, last_used_at, revoked_at, sandbox FROM api_keys WHERE module_id = $1 ORDER BY created_at DESC", [moduleId])).rows;
   }
 
   async revokeKey(user: AuthUser, orgId: string, moduleId: string, keyId: string, ip: string | null) {
