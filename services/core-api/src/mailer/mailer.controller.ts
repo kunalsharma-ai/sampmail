@@ -27,6 +27,8 @@ const SendBody = z.object({
   to: email, template: slug(60).optional(), content: Content.optional(), vars: Vars,
   idempotency_key: z.string().min(8, "Use at least 8 characters, unique per message.").max(200),
   expires_in: z.number().int().min(30).max(86_400).optional(),
+  /** Bulk mail (survey invitations): adds List-Unsubscribe with one-click (RFC 8058). The product's URL must accept a POST. */
+  unsubscribe_url: z.url({ protocol: /^https$/, error: "Use an https:// address." }).max(2000).optional(),
 }).refine((b) => !!b.template !== !!b.content, { message: "Send either a template name or content (subject and html), not both.", path: ["template"] });
 const SuppressBody = z.object({ email });
 const STATUSES = ["queued", "sending", "deferred", "accepted", "failed", "expired", "suppressed", "bounced", "complained", "cancelled"] as const;
@@ -105,7 +107,7 @@ export class SendController {
   @Public() @Post("send") @HttpCode(202)
   async create(@Headers("authorization") auth: string | undefined, @Body(new Zod(SendBody)) b: z.infer<typeof SendBody>, @Req() r: Request) {
     const ctx = await this.send.authenticate(auth, clientIp(r));
-    return this.send.send(ctx, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: b.idempotency_key, expiresIn: b.expires_in });
+    return this.send.send(ctx, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: b.idempotency_key, expiresIn: b.expires_in, unsubscribeUrl: b.unsubscribe_url });
   }
 
   @Public() @Get("messages/:id")
