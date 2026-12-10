@@ -8,6 +8,7 @@ import { api, ApiError, serverMeta } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 import { inr } from "@/lib/money";
 import { LiveReseller } from "./LiveReseller";
+import { PayInvoice } from "./PayInvoice";
 
 /** Live billing (SampMail Cloud): plan and usage, GST invoices, billing details. */
 
@@ -20,7 +21,7 @@ interface Overview {
   profile: { legal_name: string; gstin: string | null; address: string; state_code: string; email: string } | null;
   overdue: { invoices: number; totalPaise: number };
   canInvoice: boolean;
-  payment: { bank: { payee: string; email: string; details: string | null } | null };
+  payment: { methods: ("online" | "upi" | "bank_transfer")[]; upi: { vpa: string; payee: string } | null; bank: { payee: string; email: string; details: string | null } | null };
   change?: string; invoice?: { id: string; number: string } | null;
 }
 interface InvoiceRow { id: string; number: string; status: "open" | "paid" | "void"; total_paise: number; issued_at: string; due_at: string; paid_at: string | null; period_start: string | null; period_end: string | null }
@@ -176,16 +177,17 @@ function Invoices({ o }: { o: Overview }) {
   const [rows, setRows] = useState<InvoiceRow[] | null>(null);
   const [open, setOpen] = useState<Invoice | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { api<InvoiceRow[]>("GET", `/orgs/${orgId}/billing/invoices`).then(setRows).catch((e) => setErr(errText(e))); }, [orgId]);
+  const loadRows = useCallback(() => api<InvoiceRow[]>("GET", `/orgs/${orgId}/billing/invoices`).then(setRows).catch((e) => setErr(errText(e))), [orgId]);
+  useEffect(() => { void loadRows(); }, [loadRows]);
   const show = async (id: string) => { try { setOpen(await api<Invoice>("GET", `/orgs/${orgId}/billing/invoices/${id}`)); } catch (e) { setErr(errText(e)); } };
-  if (open) return <InvoiceView inv={open} onBack={() => setOpen(null)} />;
+  if (open) return <InvoiceView inv={open} upi={o.payment.upi} onBack={() => { setOpen(null); void loadRows(); }} onPaid={() => void show(open.id)} />;
   return (
     <div className="grid gap-4 mt-4">
       {err && <div role="alert" className="glass p-4 tone-danger">{err}</div>}
       <section className="glass p-2 scroll-x" aria-label="Invoices">
         {rows && rows.length === 0 ? <p className="muted p-4 m-0">No invoices yet. The first one is issued when you choose a plan.</p> : (
           <table className="w-full text-[14px] border-collapse min-w-[600px]">
-            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Invoice</th><th className="p-3 font-semibold">Issued</th><th className="p-3 font-semibold">Period</th><th className="p-3 font-semibold text-right">Total</th><th className="p-3 font-semibold">Status</th></tr></thead>
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Invoice</th><th className="p-3 font-semibold">Issued</th><th className="p-3 font-semibold">Period</th><th className="p-3 font-semibold text-right">Total</th><th className="p-3 font-semibold">Status</th><th className="p-3"><span className="sr-only">Pay</span></th></tr></thead>
             <tbody>{rows?.map((r) => {
               const overdue = r.status === "open" && new Date(r.due_at) < new Date();
               return (
@@ -195,26 +197,22 @@ function Invoices({ o }: { o: Overview }) {
                   <td className="p-3 muted">{r.period_start ? `${day(r.period_start)} to ${day(r.period_end!)}` : "—"}</td>
                   <td className="p-3 text-right font-semibold">{inr(r.total_paise)}</td>
                   <td className="p-3"><span className={`chip ${r.status === "paid" ? "tone-ok" : overdue ? "tone-danger" : r.status === "void" ? "" : "tone-warn"}`}>{r.status === "paid" ? `Paid ${day(r.paid_at!)}` : r.status === "void" ? "Cancelled" : overdue ? `Overdue since ${day(r.due_at)}` : `Due ${day(r.due_at)}`}</span></td>
+                  <td className="p-3 text-right">{r.status === "open" && o.payment.methods.length > 0 && <button className="btn btn-sm btn-primary" aria-label={`Pay ${r.number}`} onClick={() => void show(r.id)}>Pay</button>}</td>
                 </tr>
               );
             })}</tbody>
           </table>
         )}
       </section>
-      {o.payment.bank && (
-        <section className="glass p-5 grid gap-1 max-w-[640px]">
-          <b>How to pay</b>
-          <p className="text-[14px] m-0">Pay by bank transfer (NEFT, RTGS or IMPS) to <b>{o.payment.bank.payee}</b>, quoting the invoice number, and email the transfer reference (UTR) to {o.payment.bank.email}. We record payments within one working day.</p>
-          {o.payment.bank.details && <pre className="mono text-[13px] m-0 mt-1 whitespace-pre-wrap">{o.payment.bank.details}</pre>}
-          <p className="text-[12px] faint m-0">Paying online by card and UPI is coming soon.</p>
-        </section>
+      {o.payment.methods.length > 0 && (
+        <p className="text-[14px] muted m-0">Open an invoice to pay it {o.payment.methods.map((m) => ({ online: "online (card, UPI app, net banking)", upi: "by UPI QR code", bank_transfer: "by bank transfer" })[m]).join(", ").replace(/, ([^,]*)$/, " or $1")}.</p>
       )}
     </div>
   );
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-function invoiceHtml(i: Invoice) {
+function invoiceHtml(i: Invoice, upi: Overview["payment"]["upi"]) {
   const state = (c: string) => STATES.find(([k]) => k === c)?.[1] ?? c;
   const party = (p: Party) => `<b>${esc(p.legalName)}</b><br>${esc(p.address).replace(/\n/g, "<br>")}<br>State: ${esc(state(p.stateCode))} (${esc(p.stateCode)})${p.gstin ? `<br>GSTIN: ${esc(p.gstin)}` : ""}<br>${esc(p.email)}`;
   const row = (l: string, v: number, strong = false) => `<tr><td style="padding:6px 8px;text-align:right">${strong ? `<b>${l}</b>` : l}</td><td style="padding:6px 8px;text-align:right;width:140px">${strong ? `<b>${inr(v)}</b>` : inr(v)}</td></tr>`;
@@ -225,16 +223,18 @@ function invoiceHtml(i: Invoice) {
 <table class="lines"><tr><th>Description</th><th>SAC</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr>
 ${i.lines.map((l) => `<tr><td>${esc(l.description)}</td><td>${esc(l.sac)}</td><td style="text-align:right">${l.quantity}</td><td style="text-align:right">${inr(l.unit_paise)}</td><td style="text-align:right">${inr(l.amount_paise)}</td></tr>`).join("")}</table>
 <table style="margin-top:8px">${row("Taxable value", i.subtotal_paise)}${i.igst_paise ? row("IGST 18%", i.igst_paise) : row("CGST 9%", i.cgst_paise) + row("SGST 9%", i.sgst_paise)}${row("Total", i.total_paise, true)}</table>
-${i.status === "open" && i.seller.bankDetails ? `<div style="margin-top:20px"><b>Pay by bank transfer</b><pre style="font:13px/1.5 monospace;margin:4px 0 0">${esc(i.seller.bankDetails)}</pre></div>` : ""}
+${i.status === "open" && upi ? `<div style="margin-top:20px"><b>Pay by UPI</b> to <span style="font-family:monospace">${esc(upi.vpa)}</span> (${esc(upi.payee)}), with the invoice number as the note.</div>` : ""}
+${i.status === "open" && i.seller.bankDetails ? `<div style="margin-top:12px"><b>Pay by bank transfer</b><pre style="font:13px/1.5 monospace;margin:4px 0 0">${esc(i.seller.bankDetails)}</pre></div>` : ""}
 <p style="color:#777;font-size:12px;margin-top:24px">This is a computer-generated invoice. Whether tax is payable on reverse charge: No.</p></body></html>`;
 }
 
-function InvoiceView({ inv, onBack }: { inv: Invoice; onBack: () => void }) {
-  const html = useMemo(() => invoiceHtml(inv), [inv]);
+function InvoiceView({ inv, upi, onBack, onPaid }: { inv: Invoice; upi: Overview["payment"]["upi"]; onBack: () => void; onPaid: () => void }) {
+  const html = useMemo(() => invoiceHtml(inv, upi), [inv, upi]);
   const print = () => { const w = (document.getElementById("invoice-frame") as HTMLIFrameElement | null)?.contentWindow; w?.focus(); w?.print(); };
   return (
     <div className="grid gap-3 mt-4">
       <div className="flex gap-2"><button className="btn btn-sm" onClick={onBack}><ArrowLeft size={14} /> Invoices</button><span className="flex-1" /><button className="btn btn-sm" onClick={print}><Printer size={14} /> Print or save as PDF</button></div>
+      <PayInvoice invoiceId={inv.id} onPaid={onPaid} />
       <iframe id="invoice-frame" title={`Invoice ${inv.number}`} srcDoc={html} className="w-full rounded-[12px] bg-white" style={{ height: "75vh", border: "1px solid var(--border)" }} />
     </div>
   );

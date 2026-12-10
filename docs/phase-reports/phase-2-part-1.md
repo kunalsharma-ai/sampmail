@@ -171,3 +171,9 @@ Date: 2026-12-09
 ## Part 24 — Ready to deploy (same day)
 - Production images for the API and the web app (nginx with security headers), built and started in CI on every change: the API migrates an empty database and answers /health.
 - One deployment guide for the hosting team: docs/infrastructure/deploy.md (what runs where, settings per feature, first sign-in, go-live checklist).
+
+## Part 25 — Paying invoices: online, UPI and bank transfer (2026-12-10)
+- Kunal chose three ways to pay: Online, UPI (UPI ID with a QR code) and Bank Transfer. Online uses Razorpay behind a small gateway interface, so another gateway can be added later.
+- Online: Razorpay Checkout; the invoice is marked paid only after the checkout signature checks out and Razorpay itself confirms the payment was captured for that order and the full amount. A signed webhook covers people who close the page.
+- UPI and bank transfer: the customer enters the payment reference (UTR); SampMail's platform team confirms or rejects it in Super Admin → Payments to confirm after checking the bank statement. A claim never marks an invoice paid by itself, and the same reference can't be used twice.
+- Tests: 6 new API tests against a Razorpay stand-in (forged signatures, part payments, authorised-then-captured, webhooks and retries, failed payments, claims, confirm/reject, overdue organisation reactivated); browser test `live-payments.mjs` passed. Not tried against Razorpay's real test mode yet: that needs the Razorpay account's test keys.

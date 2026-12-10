@@ -10,7 +10,7 @@ import { InfoButton } from "@/components/InfoButton";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
 
-type Tab = "overview" | "orgs" | "people" | "prices" | "invoices" | "resellers";
+type Tab = "overview" | "orgs" | "people" | "prices" | "payments" | "invoices" | "resellers";
 interface Overview {
   product: "cloud" | "core";
   counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
@@ -51,7 +51,7 @@ export function LiveAdmin() {
   if (!me?.platformAdmin) return <Panel title="Super Admin"><p className="muted m-0">Only SampMail's platform team can open this. The server's PLATFORM_ADMIN_EMAILS setting lists who that is.</p></Panel>;
   const cloud = o?.product === "cloud";
   const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"]];
-  if (cloud) tabs.push(["prices", "Plans and prices"], ["invoices", "Invoices to record"], ["resellers", "Resellers"]);
+  if (cloud) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
   return (
     <div className="max-w-[1280px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap">
@@ -67,6 +67,7 @@ export function LiveAdmin() {
         {tab === "orgs" && <Orgs cloud={cloud} />}
         {tab === "people" && <People />}
         {tab === "prices" && <Prices />}
+        {tab === "payments" && <Payments />}
         {tab === "invoices" && <Invoices />}
         {tab === "resellers" && <Resellers onChange={load} />}
       </>}
@@ -329,6 +330,50 @@ function PlanEditor({ p, onSaved }: { p: PlanRow; onSaved: (x: PlanRow[]) => voi
   );
 }
 
+interface Claim { id: string; method: "upi" | "bank_transfer"; status: string; amount_paise: number; reference: string; note: string | null; reject_reason: string | null; created_at: string; decided_at: string | null; number: string; invoice_status: string; total_paise: number; org_name: string; claimed_by: string | null }
+
+/** UPI and bank transfers customers say they've made: check each against the bank statement, then confirm or reject. */
+function Payments() {
+  const { notify } = useStore();
+  const [status, setStatus] = useState<"claimed" | "confirmed" | "rejected">("claimed");
+  const [rows, setRows] = useState<Claim[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const load = useCallback(async () => { try { setRows(await api("GET", `/platform/payments?status=${status}`)); setErr(null); } catch (e) { setErr(errOf(e)); } }, [status]);
+  useEffect(() => { void load(); }, [load]);
+  const decide = async (c: Claim, confirm: boolean) => {
+    let reason: string | null = null;
+    if (!confirm) { reason = window.prompt(`Reject ${c.reference} for ${c.number}? Say why; the customer sees this.`); if (!reason) return; }
+    try { await api("POST", `/platform/payments/${c.id}/decision`, confirm ? { confirm: true } : { confirm: false, reason }); notify(confirm ? `${c.number} is paid.` : `Payment reference ${c.reference} rejected.`); await load(); } catch (e) { setErr(errOf(e)); }
+  };
+  return (
+    <div className="grid gap-3 mt-4">
+      <p className="text-[14px] muted m-0">Customers who paid by UPI or bank transfer entered these references. Confirm one only once the money shows in SampMail's bank account with the same reference and amount. Online payments are confirmed by Razorpay and don't appear here.</p>
+      <div className="flex gap-2" role="group" aria-label="Show">{(["claimed", "confirmed", "rejected"] as const).map((s) => <button key={s} className={`btn btn-sm ${status === s ? "btn-primary" : ""}`} aria-pressed={status === s} onClick={() => setStatus(s)}>{({ claimed: "Waiting", confirmed: "Confirmed", rejected: "Rejected" })[s]}</button>)}</div>
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <section className="glass p-2 scroll-x" aria-label="Payments">
+        {rows && rows.length === 0 ? <p className="muted p-4 m-0">{status === "claimed" ? "Nothing waiting." : "None yet."}</p> : (
+          <table className="w-full text-[14px] border-collapse min-w-[860px]">
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Entered</th><th className="p-3 font-semibold">Customer</th><th className="p-3 font-semibold">Invoice</th><th className="p-3 font-semibold">How</th><th className="p-3 font-semibold">Reference</th><th className="p-3 font-semibold text-right">Amount</th><th className="p-3" /></tr></thead>
+            <tbody>{rows?.map((c) => (
+              <tr key={c.id} className="border-t border-[var(--border)]">
+                <td className="p-3">{day(c.created_at)}</td>
+                <td className="p-3">{c.org_name}<div className="text-[12px] muted">{c.claimed_by}</div></td>
+                <td className="p-3 mono">{c.number}</td>
+                <td className="p-3">{c.method === "upi" ? "UPI" : "Bank transfer"}{c.note && <div className="text-[12px] muted">{c.note}</div>}</td>
+                <td className="p-3 mono">{c.reference}</td>
+                <td className="p-3 text-right font-semibold">{inr(c.amount_paise)}</td>
+                <td className="p-3 whitespace-nowrap text-right">{c.status === "claimed"
+                  ? <><button className="btn btn-sm btn-primary" aria-label={`Confirm ${c.reference}`} onClick={() => void decide(c, true)}>Money arrived</button> <button className="btn btn-sm" aria-label={`Reject ${c.reference}`} onClick={() => void decide(c, false)}>Reject</button></>
+                  : c.reject_reason ? <span className="text-[13px] muted">{c.reject_reason}</span> : <span className="chip tone-ok">Confirmed</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function Invoices() {
   const { notify } = useStore();
   const [rows, setRows] = useState<{ id: string; number: string; total_paise: number; issued_at: string; due_at: string; org_name: string; buyer: string }[] | null>(null);
@@ -346,7 +391,7 @@ function Invoices() {
   };
   return (
     <div className="grid gap-3 mt-4">
-      <p className="text-[14px] muted m-0">Record a bank transfer once it shows in SampMail's bank account, with its UTR. Paying an overdue invoice brings the organisation back to active.</p>
+      <p className="text-[14px] muted m-0">Record a payment that arrived without the customer entering it (say, a cheque or a transfer they emailed about), with its reference. Paying an overdue invoice brings the organisation back to active.</p>
       {err && <div role="alert" className="tone-danger">{err}</div>}
       <section className="glass p-2 scroll-x" aria-label="Unpaid invoices">
         {rows && rows.length === 0 ? <p className="muted p-4 m-0">No unpaid invoices.</p> : (

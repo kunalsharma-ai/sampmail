@@ -32,7 +32,9 @@ export interface Config {
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number } | null;
   /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
-  seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null } | null;
+  seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null } | null;
+  /** Online payment gateway for invoices. Unset: online payment isn't offered (UPI and bank transfer still are). */
+  payments?: { gateway: "razorpay"; keyId: string; keySecret: string; webhookSecret: string | null; apiUrl: string } | null;
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
   platformAdmins?: string[];
   /** SampMail's own model server (vLLM's OpenAI-compatible API). Null: AI features are off and say so. */
@@ -116,7 +118,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       if (!/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) throw new Error("SELLER_GSTIN must be a 15-character GSTIN.");
       const prefix = env.INVOICE_PREFIX ?? "SM";
       if (!/^[A-Z0-9]{1,5}$/.test(prefix)) throw new Error("INVOICE_PREFIX must be 1-5 capital letters or digits (GST invoice numbers are at most 16 characters).");
-      return { legalName: env.SELLER_LEGAL_NAME, gstin, address: need("SELLER_ADDRESS"), stateCode: gstin.slice(0, 2), email: need("SELLER_EMAIL"), invoicePrefix: prefix, bankDetails: env.SELLER_BANK_DETAILS?.replace(/\\n/g, "\n") || null };
+      return { legalName: env.SELLER_LEGAL_NAME, gstin, address: need("SELLER_ADDRESS"), stateCode: gstin.slice(0, 2), email: need("SELLER_EMAIL"), invoicePrefix: prefix, bankDetails: env.SELLER_BANK_DETAILS?.replace(/\\n/g, "\n") || null,
+        upiId: env.SELLER_UPI_ID ? (/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,64}$/.test(env.SELLER_UPI_ID.trim()) ? env.SELLER_UPI_ID.trim() : (() => { throw new Error("SELLER_UPI_ID must be a UPI ID like frequentresearch@icici."); })()) : null };
+    })() : null,
+    payments: env.RAZORPAY_KEY_ID ? (() => {
+      if (!/^rzp_(test|live)_\w+$/.test(env.RAZORPAY_KEY_ID)) throw new Error("RAZORPAY_KEY_ID must look like rzp_live_… (or rzp_test_… for testing).");
+      const apiUrl = (env.RAZORPAY_API_URL || "https://api.razorpay.com").replace(/\/+$/, "");
+      return { gateway: "razorpay" as const, keyId: env.RAZORPAY_KEY_ID, keySecret: need("RAZORPAY_KEY_SECRET"), webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || null, apiUrl };
     })() : null,
     ai: env.AI_BASE_URL ? (() => {
       const url = new URL(env.AI_BASE_URL);

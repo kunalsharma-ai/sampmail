@@ -21,6 +21,8 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use(/^\/v1\/orgs\/[^/]+\/(conversations\/[^/]+\/(reply|notes)|inboxes\/[^/]+\/conversations)$/, json({ limit: "1mb" }));
   // One-click unsubscribe (RFC 8058) posts a form body.
   app.use("/v1/unsubscribe", urlencoded({ extended: false, limit: "10kb" }));
+  // Gateway webhooks are signed over the exact bytes sent, so they're kept raw.
+  app.use("/v1/payments/razorpay/webhook", raw({ type: () => true, limit: "1mb" }));
   app.useBodyParser("json", { limit: "100kb" });
   // Bounce and complaint reports from the relay arrive as raw email.
   app.useBodyParser("raw", { type: ["message/rfc822", "text/plain"], limit: "2mb" });
