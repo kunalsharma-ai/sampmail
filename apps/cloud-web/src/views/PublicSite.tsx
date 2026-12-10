@@ -52,7 +52,8 @@ export function PublicSite() {
     // Enterprise is priced per agreement in the catalogue; the site still shows its "from" price.
     const yearly = livePrice ?? (l && !p.from ? null : cur === "USD" ? p.usd[0] : p.inr[0]);
     const listed = cur === "USD" ? p.usd : p.inr;
-    const monthly = yearly === null || p.from ? null : yearly === listed[0] ? listed[1] : monthlyOf(yearly, cur);
+    const liveMonthly = l ? (cur === "USD" ? l.monthly_price_usd_cents : l.monthly_price_paise) : null;
+    const monthly = yearly === null || p.from ? null : liveMonthly ?? (yearly === listed[0] ? listed[1] : monthlyOf(yearly, cur));
     return { ...p, name: l?.name ?? p.name, yearly, monthly };
   });
   return (

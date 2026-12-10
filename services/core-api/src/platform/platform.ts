@@ -6,7 +6,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
-import { PlanService, TRIAL_PLAN } from "../billing/plans.js";
+import { PlanService, rateSql, TRIAL_PLAN } from "../billing/plans.js";
 import { FeatureSwitches, PLAN_FEATURES, SWITCHES, type Feature, type Switch } from "./features.js";
 
 /**
@@ -62,7 +62,7 @@ export class PlatformService {
       const money = async (cur: string) => {
         const m = (await this.db.query(
           `SELECT -- Monthly recurring revenue before tax: direct customers at list price, resellers' clients at wholesale.
-                  (SELECT coalesce(sum(s.seats * CASE WHEN o.reseller_org_id IS NULL THEN (CASE WHEN $1 = 'USD' THEN p.price_usd_cents ELSE p.price_paise END)
+                  (SELECT coalesce(sum(s.seats * CASE WHEN o.reseller_org_id IS NULL THEN (${rateSql("$1", "s.billing_cycle")})
                                                      ELSE (CASE WHEN $1 = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END) END), 0)::bigint
                      FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
                     WHERE s.status IN ('active', 'past_due') AND s.currency = $1) AS mrr,
@@ -201,6 +201,7 @@ export class PlatformService {
     this.check(user); this.cloud();
     return (await this.db.query(
       `SELECT p.id, p.name, p.description, p.active, p.sort, p.price_paise, p.reseller_price_paise, p.price_usd_cents, p.reseller_price_usd_cents, p.price_confirmed, p.mailbox_quota_mb, p.included_sends, p.features, p.self_serve,
+              p.monthly_price_paise, p.monthly_price_usd_cents, p.sends_per_seat, p.ai_actions_per_seat, p.min_seats, p.sso_enforce, p.report_days,
               (SELECT count(*)::int FROM subscriptions s WHERE s.plan_id = p.id AND s.status IN ('active', 'past_due', 'trialing')) AS subscribers,
               (p.id = $1) AS trial_plan
          FROM plans p ORDER BY p.sort, p.id`, [TRIAL_PLAN])).rows;
@@ -215,6 +216,7 @@ export class PlatformService {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (id) DO NOTHING RETURNING id`,
       [b.id, b.name, b.description ?? null, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? sort,
         b.pricePaise === null ? null : b.priceUsdCents ?? null, b.resellerPriceUsdCents ?? null]);
+    if (r.rows.length) await this.setTerms(b.id, b);
     if (!r.rows.length) throw new ConflictException({ error: "plan_exists", message: "A plan with that ID already exists. Pick another.", fields: [{ field: "id", problem: "Already used." }] });
     await this.audit.record({ actorId: user.id, action: "platform.plan_created", target: b.id, detail: { after: b }, ip });
     return this.listPlans(user);
@@ -236,8 +238,16 @@ export class PlatformService {
       [id, b.name ?? before.name, b.description === undefined ? before.description : b.description, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? null,
         b.pricePaise === null ? null : b.priceUsdCents === undefined ? before.price_usd_cents : b.priceUsdCents,
         b.resellerPriceUsdCents === undefined ? before.reseller_price_usd_cents : b.resellerPriceUsdCents]);
+    await this.setTerms(id, b);
     await this.audit.record({ actorId: user.id, action: "platform.plan_updated", target: id, detail: { before, after: b }, ip });
     return this.listPlans(user);
+  }
+
+  /** The plan terms an older client may leave out: only the ones sent are changed. */
+  private async setTerms(id: string, b: Partial<Record<keyof typeof TERMS, unknown>>) {
+    const keys = (Object.keys(TERMS) as (keyof typeof TERMS)[]).filter((k) => b[k] !== undefined);
+    if (!keys.length) return;
+    await this.db.query(`UPDATE plans SET ${keys.map((k, i) => `${TERMS[k]} = $${i + 2}`).join(", ")} WHERE id = $1`, [id, ...keys.map((k) => b[k])]);
   }
 
   /** Only a plan nobody has ever had can be deleted; others are retired, so their invoices and history keep making sense. */
@@ -291,7 +301,20 @@ const planFields = {
   mailboxQuotaMb: z.number().int().min(256).max(1_048_576),
   includedSends: z.number().int().min(0).max(100_000_000).nullable(),
   features: featuresBody,
+  // Plan terms (all optional; left out: kept as they are).
+  monthlyPricePaise: paise.nullable().optional(),
+  monthlyPriceUsdCents: paise.nullable().optional(),
+  sendsPerSeat: z.number().int().min(0).max(10_000_000).nullable().optional(),
+  aiActionsPerSeat: z.number().int().min(0).max(10_000_000).nullable().optional(),
+  minSeats: z.number().int().min(1).max(100_000).optional(),
+  ssoEnforce: z.boolean().optional(),
+  reportDays: z.number().int().min(1).max(3650).nullable().optional(),
 };
+/** Request field → plans column, for the optional plan terms. */
+const TERMS = {
+  monthlyPricePaise: "monthly_price_paise", monthlyPriceUsdCents: "monthly_price_usd_cents", sendsPerSeat: "sends_per_seat",
+  aiActionsPerSeat: "ai_actions_per_seat", minSeats: "min_seats", ssoEnforce: "sso_enforce", reportDays: "report_days",
+} as const;
 const resellerBelowList = (b: { pricePaise: number | null; resellerPricePaise: number | null; priceUsdCents?: number | null; resellerPriceUsdCents?: number | null }) =>
   (b.resellerPricePaise === null || b.pricePaise === null || b.resellerPricePaise <= b.pricePaise)
   && (b.resellerPriceUsdCents == null || b.priceUsdCents == null || b.resellerPriceUsdCents <= b.priceUsdCents);

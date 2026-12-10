@@ -7,6 +7,7 @@ import { AccessService, CAN } from "../orgs/access.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
+import { PlanService } from "../billing/plans.js";
 
 /**
  * AI Centre on SampMail's own models: writing help (draft, rewrite, shorten, subject lines, summaries, suggested
@@ -35,7 +36,14 @@ const MAX_TOKENS: Record<Task, number> = { draft: 700, rewrite: 900, shorten: 50
 @Injectable()
 export class AiService {
   private log = new Logger("AI");
-  constructor(private db: Db, private access: AccessService, private audit: AuditService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, @Inject(CONFIG) private config: Config, private plans: PlanService) {}
+
+  /** AI actions a month: the plan's allowance (per user × seats) on Cloud, otherwise the server's own cap. */
+  private async limit(orgId: string): Promise<number | null> {
+    if (!this.config.ai) return null;
+    const e = await this.plans.entitlements(this.db.pool, orgId);
+    return e?.aiActions ?? this.config.ai.monthlyRequests;
+  }
 
   async status(user: AuthUser, orgId: string) {
     await this.access.require(user, orgId, CAN.view);
@@ -50,7 +58,7 @@ export class AiService {
     const kb = await this.db.one("SELECT count(*)::int AS n FROM kb_articles WHERE org_id = $1", [orgId]);
     return {
       configured: !!this.config.ai, model: this.config.ai?.model ?? null, enabled: org!.ai_enabled,
-      usage: { ...u, limit: this.config.ai?.monthlyRequests ?? null, byTask }, knowledgeArticles: kb!.n,
+      usage: { ...u, limit: await this.limit(orgId), byTask }, knowledgeArticles: kb!.n,
     };
   }
 
@@ -68,7 +76,8 @@ export class AiService {
     const org = await this.db.one("SELECT ai_enabled FROM organisations WHERE id = $1", [orgId]);
     if (!org?.ai_enabled) throw new ForbiddenException({ error: "ai_off", message: "An owner or admin has turned AI off for this organisation (AI Centre → Settings)." });
     const used = (await this.db.one("SELECT count(*)::int AS n FROM ai_requests WHERE org_id = $1 AND created_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'", [orgId]))!.n;
-    if (used >= ai.monthlyRequests) throw new HttpException({ error: "ai_limit", message: `This organisation has used its ${ai.monthlyRequests.toLocaleString("en-IN")} AI requests for this month.` }, HttpStatus.TOO_MANY_REQUESTS);
+    const limit = (await this.limit(orgId))!;
+    if (used >= limit) throw new HttpException({ error: "ai_limit", message: `This organisation has used its ${limit.toLocaleString("en-IN")} AI actions for this month.${this.plans.enabled ? " Upgrade in Billing for more." : ""}` }, HttpStatus.TOO_MANY_REQUESTS);
 
     const started = Date.now();
     const record = (ok: boolean, error: string | null, usage?: { prompt_tokens?: number; completion_tokens?: number }) => this.db.query(
