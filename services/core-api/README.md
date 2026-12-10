@@ -78,8 +78,11 @@ Newsletters and announcements to contact lists, sent through a module (its verif
 ## Automation
 Emails that go out by themselves (`/v1/orgs/:org/automations`). Each automation sends through one module.
 - Starts: when someone joins a list (adds and imports), or when an application posts an event: `POST /v1/events {event, email, name?, data?}` with a module API key (`Authorization: Bearer smk_…`). Draft and paused automations start nobody.
-- Steps, in order (up to 20): email to the person (with one-click unsubscribe) or to a team address (no unsubscribe link); wait minutes, hours or days; check (still subscribed to the list, or an event data field equals a value), which stops the person if it fails.
-- Placeholders: `{{first_name}}`, `{{name}}`, `{{email}}`, `{{unsubscribe_url}}`, plus any event data (`{{panel_id}}`).
+- Steps, in order (up to 50): email to the person (with one-click unsubscribe) or to a team address (no unsubscribe link); wait minutes, hours or days; check; set a contact field; end.
+- Checks branch: still subscribed, event data field equals, contact field equals, opened or clicked an email from this workflow. `yes` and `no` each go to `next`, a later step (index from 0), `stop` or `end`. Defaults (`yes: next`, `no: stop`) keep the old behaviour. Branches can only jump forward, so every workflow ends. Open/click checks need `track` on and an earlier email to the person.
+- `track` (default on): emails to the person get click tracking and an open pixel, like campaigns.
+- `POST automations/from-text {text}`: SampMail's own model server (AI_BASE_URL) turns a description into a draft (name, trigger with the list matched by name, steps). The answer is checked against the same rules and returned with notes; nothing is saved. Counts as an AI request (`task = workflow`).
+- Placeholders: `{{first_name}}`, `{{name}}`, `{{email}}`, `{{unsubscribe_url}}`, contact fields (`{{field_country}}`), plus any event data (`{{panel_id}}`).
 - Once per person by default. Unsubscribing stops the person: from the list for list automations, or from that automation only for event automations (their other mail isn't suppressed). Suppressed addresses are skipped.
 - Emails share the module's hourly and daily limits; when there's no room, or the module is paused, the step waits 5 minutes and tries again.
 - Pause to edit; people already in it carry on from the same step number. Each person's history is kept (`/runs/:id`), and a team member can stop someone.
