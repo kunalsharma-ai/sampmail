@@ -25,7 +25,7 @@ const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 15 * 60_000;
 export const DEFAULT_ATTACHMENT_BYTES = 7 * 1048576;
 
-interface Ctx { sessionId: string; mailboxId: string; address: string; name: string; password: string }
+export interface Ctx { sessionId: string; mailboxId: string; address: string; name: string; password: string }
 
 /** Key for one session's sealed password: needs the server key AND the session token (which is stored only hashed). */
 const sessionKey = (secret: Buffer, token: string) => createHash("sha256").update(secret).update("\0webmail\0").update(token).digest();

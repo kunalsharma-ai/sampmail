@@ -33,7 +33,7 @@ interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
 }
 interface Person { id: string; email: string; name: string; mfa: boolean; created_at: string; disabled_at: string | null; organisations: number; last_seen_at: string | null; platformAdmin: boolean }
 type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes" | "templates" | "deliveryReports" | "ai" | "sso";
-interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_usd_cents: number | null; reseller_price_usd_cents: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
+interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_usd_cents: number | null; reseller_price_usd_cents: number | null; monthly_price_paise: number | null; monthly_price_usd_cents: number | null; sends_per_seat: number | null; ai_actions_per_seat: number | null; min_seats: number; sso_enforce: boolean; report_days: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
 
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const when = (s: string) => new Date(s).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -290,6 +290,8 @@ const FEATURES: [Feature, string][] = [["transactional", "App sending"], ["campa
 const ALL_ON = Object.fromEntries(FEATURES.map(([k]) => [k, true])) as Record<Feature, boolean>;
 /** Rupee and US$ totals side by side: "₹1,245 + US$59.88". */
 const both = (inrPaise: number, usdCents = 0) => (usdCents ? (inrPaise ? `${inr(inrPaise)} + ${money(usdCents, "USD")}` : money(usdCents, "USD")) : inr(inrPaise));
+const num = (n: number | null) => (n === null ? "" : String(n));
+const numOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s)));
 const rupeesIn = (p: number | null) => (p === null ? "" : String(p / 100));
 const paiseOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
 
@@ -303,7 +305,7 @@ function Prices() {
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api<PlanRow[]>("GET", "/platform/plans").then(setPlans).catch((e) => setErr(errOf(e))); }, []);
-  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_usd_cents: null, reseller_price_usd_cents: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
+  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_usd_cents: null, reseller_price_usd_cents: null, monthly_price_paise: null, monthly_price_usd_cents: null, sends_per_seat: null, ai_actions_per_seat: null, min_seats: 1, sso_enforce: false, report_days: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
   return (
     <div className="grid gap-4 mt-4">
       <div className="flex flex-wrap items-start gap-3">
@@ -315,20 +317,90 @@ function Prices() {
         {adding && <PlanEditor key="new" p={blank} isNew onSaved={(x) => { setPlans(x); setAdding(false); }} onCancel={() => setAdding(false)} />}
         {plans?.map((p) => <PlanEditor key={p.id} p={p} onSaved={setPlans} />)}
       </div>
+      <AddonPrices />
     </div>
+  );
+}
+
+interface AddonPrice { kind: "sends" | "storage" | "ip" | "ai"; name: string; unit: string; per_seat: boolean; price_paise: number; price_usd_cents: number; plans: string[] | null; max_quantity: number; active: boolean }
+interface IpRequest { org_id: string; org_name: string; quantity: number; assigned: string[]; updated_at: string }
+const ADDON_TINT: Record<AddonPrice["kind"], [string, string]> = { sends: ["#315CF5", "#00CFE8"], storage: ["#00CFA6", "#00CFE8"], ip: ["#875CFF", "#FF7185"], ai: ["#E7C58B", "#FF7185"] };
+
+/** Add-on prices (per month, ₹ and US$), and the dedicated IPs the hosting team has to set up. */
+function AddonPrices() {
+  const [d, setD] = useState<{ prices: AddonPrice[]; ips: IpRequest[] } | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<{ prices: AddonPrice[]; ips: IpRequest[] }>("GET", "/platform/addons").then(setD).catch((e) => setErr(errOf(e))); }, []);
+  return (
+    <section className="grid gap-3" aria-label="Add-on prices">
+      <b className="text-[20px] mt-2">Add-ons</b>
+      <p className="text-[14px] muted m-0 max-w-[820px]">What customers can add to a paid plan. Prices are per month; a change applies to new purchases and to existing ones from their next renewal. Switch one off to stop selling it; customers who have it keep it.</p>
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">{d?.prices.map((x) => <AddonEditor key={x.kind} x={x} onSaved={setD} />)}</div>
+      {d && d.ips.length > 0 && <IpAssignments ips={d.ips} onSaved={setD} />}
+    </section>
+  );
+}
+
+function AddonEditor({ x, onSaved }: { x: AddonPrice; onSaved: (d: { prices: AddonPrice[]; ips: IpRequest[] }) => void }) {
+  const { notify } = useStore();
+  const [f, setF] = useState({ price: rupeesIn(x.price_paise), usd: rupeesIn(x.price_usd_cents), max: String(x.max_quantity), active: x.active });
+  const [err, setErr] = useState<string | null>(null);
+  const [c1, c2] = ADDON_TINT[x.kind];
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try { onSaved(await api("PUT", `/platform/addons/${x.kind}`, { pricePaise: paiseOut(f.price) ?? 0, priceUsdCents: paiseOut(f.usd) ?? 0, maxQuantity: Math.max(1, Number(f.max) || 1), active: f.active })); setErr(null); notify(`${x.name} saved.`); } catch (e2) { setErr(errOf(e2)); }
+  };
+  return (
+    <form className="rounded-[18px] p-4 grid gap-3 content-start" style={{ background: `linear-gradient(135deg, ${c1}22, ${c2}12)`, border: `1px solid ${c1}55` }} onSubmit={save} aria-label={`${x.name} add-on`}>
+      <div className="flex items-center gap-2"><div className="grid flex-1"><b>{x.name}</b><span className="text-[12px] muted">{x.unit}{x.plans ? ` · ${x.plans.map((y) => y[0].toUpperCase() + y.slice(1)).join(" and ")} only` : ""}</span></div><Toggle small on={f.active} label={f.active ? `Stop selling ${x.name}` : `Sell ${x.name}`} onChange={(v) => setF({ ...f, active: v })} /></div>
+      <div className="grid grid-cols-2 gap-2">
+        <div className="field"><label htmlFor={`ap-${x.kind}`}>India (₹ a month{x.per_seat ? " per user" : ""})</label><input id={`ap-${x.kind}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required /></div>
+        <div className="field"><label htmlFor={`au-${x.kind}`}>Worldwide (US$)</label><input id={`au-${x.kind}`} type="number" min={0} step="0.01" className="input" value={f.usd} onChange={(e) => setF({ ...f, usd: e.target.value })} required /></div>
+        <div className="field col-span-2"><label htmlFor={`am-${x.kind}`}>Most one organisation can buy</label><input id={`am-${x.kind}`} type="number" min={1} className="input" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} /></div>
+      </div>
+      {err && <div role="alert" className="tone-danger text-[13px]">{err}</div>}
+      <button className="btn btn-primary btn-sm justify-self-start" aria-label={`Save ${x.name}`}>Save</button>
+    </form>
+  );
+}
+
+function IpAssignments({ ips, onSaved }: { ips: IpRequest[]; onSaved: (d: { prices: AddonPrice[]; ips: IpRequest[] }) => void }) {
+  const { notify } = useStore();
+  const [text, setText] = useState<Record<string, string>>(Object.fromEntries(ips.map((r) => [r.org_id, r.assigned.join(", ")])));
+  const [err, setErr] = useState<string | null>(null);
+  const save = async (r: IpRequest) => {
+    const list = (text[r.org_id] ?? "").split(/[\s,]+/).filter(Boolean);
+    try { onSaved(await api("PUT", `/platform/orgs/${r.org_id}/ips`, { ips: list })); setErr(null); notify(`IPs saved for ${r.org_name}.`); } catch (e) { setErr(errOf(e)); }
+  };
+  return (
+    <section className="glass p-4 grid gap-2" aria-label="Dedicated IPs">
+      <b>Dedicated IPs bought</b>
+      <span className="text-[13px] muted">Set up the IP on the mail servers, then record it here so the customer sees it.</span>
+      {err && <div role="alert" className="tone-danger text-[13px]">{err}</div>}
+      {ips.map((r) => (
+        <div key={r.org_id} className="flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-2">
+          <span className="min-w-[180px] flex-1"><b>{r.org_name}</b> <span className={`chip ${r.assigned.length >= r.quantity ? "tone-ok" : "tone-warn"}`}><span className="dot" />{r.assigned.length} of {r.quantity} set up</span></span>
+          <input className="input mono w-[280px]" aria-label={`IP addresses for ${r.org_name}`} placeholder="203.0.113.10" value={text[r.org_id] ?? ""} onChange={(e) => setText({ ...text, [r.org_id]: e.target.value })} />
+          <button className="btn btn-sm" onClick={() => void save(r)}>Save</button>
+        </div>
+      ))}
+    </section>
   );
 }
 
 function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boolean; onSaved: (x: PlanRow[]) => void; onCancel?: () => void }) {
   const { notify } = useStore();
-  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), usd: rupeesIn(p.price_usd_cents), resellerUsd: rupeesIn(p.reseller_price_usd_cents), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
+  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), usd: rupeesIn(p.price_usd_cents), resellerUsd: rupeesIn(p.reseller_price_usd_cents), monthly: rupeesIn(p.monthly_price_paise), monthlyUsd: rupeesIn(p.monthly_price_usd_cents), perSeat: num(p.sends_per_seat), ai: num(p.ai_actions_per_seat), minSeats: String(p.min_seats), ssoEnforce: p.sso_enforce, reportDays: num(p.report_days), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const on = Object.values(f.features).filter(Boolean).length;
   const save = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceUsdCents: f.agreement ? null : paiseOut(f.usd), resellerPriceUsdCents: paiseOut(f.resellerUsd), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
+    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceUsdCents: f.agreement ? null : paiseOut(f.usd), resellerPriceUsdCents: paiseOut(f.resellerUsd),
+      monthlyPricePaise: f.agreement ? null : paiseOut(f.monthly), monthlyPriceUsdCents: f.agreement ? null : paiseOut(f.monthlyUsd), sendsPerSeat: numOut(f.perSeat), aiActionsPerSeat: numOut(f.ai),
+      minSeats: Math.max(1, Number(f.minSeats) || 1), ssoEnforce: f.ssoEnforce, reportDays: numOut(f.reportDays), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
     try {
       onSaved(isNew ? await api<PlanRow[]>("POST", "/platform/plans", { ...body, id: f.id }) : await api<PlanRow[]>("PUT", `/platform/plans/${p.id}`, body));
       setErr(null); notify(`${f.name} ${isNew ? "created" : "saved"}.`);
@@ -355,13 +427,20 @@ function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boole
       </div>
       <div className="field"><label htmlFor={`pd-${k}`}>Short description</label><input id={`pd-${k}`} className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={300} placeholder="Who it's for" /></div>
       <label className="flex items-center gap-3 text-[14px]"><Toggle small on={f.agreement} label="Priced per agreement" onChange={(v) => setF({ ...f, agreement: v })} />Priced per agreement (no list price; set on an organisation)</label>
+      <label className="flex items-center gap-3 text-[14px]"><Toggle small on={f.ssoEnforce} label={`Require single sign-on in ${f.name || "this plan"}`} onChange={(v) => setF({ ...f, ssoEnforce: v })} />Owners can make single sign-on the only way in</label>
       <div className="grid grid-cols-2 gap-3">
         {!f.agreement && <div className="field"><label htmlFor={`pp-${k}`}>India list price (₹ per user a month)</label><input id={`pp-${k}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required />{fieldErr("pricePaise")}</div>}
         <div className="field"><label htmlFor={`pr-${k}`}>India reseller price (₹)</label><input id={`pr-${k}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPricePaise")}</div>
         {!f.agreement && <div className="field"><label htmlFor={`pu-${k}`}>Worldwide list price (US$ per user a month)</label><input id={`pu-${k}`} type="number" min={0} step="0.01" className="input" value={f.usd} onChange={(e) => setF({ ...f, usd: e.target.value })} required />{fieldErr("priceUsdCents")}</div>}
         <div className="field"><label htmlFor={`pru-${k}`}>Worldwide reseller price (US$)</label><input id={`pru-${k}`} type="number" min={0} step="0.01" className="input" value={f.resellerUsd} onChange={(e) => setF({ ...f, resellerUsd: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPriceUsdCents")}</div>
+        {!f.agreement && <div className="field"><label htmlFor={`pm-${k}`}>India monthly price (₹, about 20% more)</label><input id={`pm-${k}`} type="number" min={0} step="0.01" className="input" value={f.monthly} onChange={(e) => setF({ ...f, monthly: e.target.value })} placeholder="Same as yearly" /></div>}
+        {!f.agreement && <div className="field"><label htmlFor={`pmu-${k}`}>Worldwide monthly price (US$)</label><input id={`pmu-${k}`} type="number" min={0} step="0.01" className="input" value={f.monthlyUsd} onChange={(e) => setF({ ...f, monthlyUsd: e.target.value })} placeholder="Same as yearly" /></div>}
         <div className="field"><label htmlFor={`pq-${k}`}>Mailbox size (GB)</label><input id={`pq-${k}`} type="number" min={0.25} step="0.25" className="input" value={f.quotaGb} onChange={(e) => setF({ ...f, quotaGb: e.target.value })} /></div>
-        <div className="field"><label htmlFor={`ps-${k}`}>App/campaign emails a month</label><input id={`ps-${k}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+        <div className="field"><label htmlFor={`ps-${k}`}>App/campaign emails a month (at least)</label><input id={`ps-${k}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+        <div className="field"><label htmlFor={`pss-${k}`}>Emails per user a month</label><input id={`pss-${k}`} type="number" min={0} className="input" value={f.perSeat} onChange={(e) => setF({ ...f, perSeat: e.target.value })} placeholder="Fixed amount above" /></div>
+        <div className="field"><label htmlFor={`pa-${k}`}>AI actions per user a month</label><input id={`pa-${k}`} type="number" min={0} className="input" value={f.ai} onChange={(e) => setF({ ...f, ai: e.target.value })} placeholder="Server limit" /></div>
+        <div className="field"><label htmlFor={`pmin-${k}`}>Minimum users</label><input id={`pmin-${k}`} type="number" min={1} className="input" value={f.minSeats} onChange={(e) => setF({ ...f, minSeats: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`prd-${k}`}>Report history (days)</label><input id={`prd-${k}`} type="number" min={1} className="input" value={f.reportDays} onChange={(e) => setF({ ...f, reportDays: e.target.value })} placeholder="No limit" /></div>
       </div>
       <fieldset className="grid gap-2 border-0 p-0 m-0">
         <legend className="text-[13px] muted mb-2">Features in this plan ({on} of {FEATURES.length})</legend>
@@ -535,7 +614,8 @@ function Invoices() {
 
 function Resellers({ onChange }: { onChange: () => Promise<void> }) {
   const { notify } = useStore();
-  const [rows, setRows] = useState<{ org_id: string; org_name: string; status: string; brand_name: string; support_email: string; portal_host: string | null; applied_at: string; clients: number }[] | null>(null);
+  const [rows, setRows] = useState<{ org_id: string; org_name: string; status: string; brand_name: string; support_email: string; portal_host: string | null; applied_at: string; clients: number; min_seats: number; client_seats: number }[] | null>(null);
+  const [mins, setMins] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => { try { setRows(await api("GET", "/platform/resellers")); } catch (e) { setErr(errOf(e)); } }, []);
   useEffect(() => { void load(); }, [load]);
@@ -543,17 +623,23 @@ function Resellers({ onChange }: { onChange: () => Promise<void> }) {
     if (status === "suspended" && !window.confirm(`Suspend ${name}? Their clients' sending stops too.`)) return;
     try { await api("POST", `/platform/resellers/${id}/status`, { status }); notify(status === "active" ? `${name} approved.` : `${name} suspended.`); await load(); await onChange(); } catch (e) { setErr(errOf(e)); }
   };
+  const setMinimum = async (id: string, name: string) => {
+    try { await api("PUT", `/platform/resellers/${id}/minimum`, { minSeats: Math.max(0, Number(mins[id]) || 0) }); notify(`Minimum saved for ${name}.`); setMins({ ...mins, [id]: undefined as unknown as string }); await load(); } catch (e) { setErr(errOf(e)); }
+  };
   return (
     <div className="grid gap-3 mt-4">
       {err && <div role="alert" className="tone-danger">{err}</div>}
+      <p className="text-[14px] muted m-0 max-w-[820px]">A reseller gets wholesale prices while its active clients hold at least its minimum seats in total; below that, client seats are invoiced at list price.</p>
       <section className="glass p-2 scroll-x" aria-label="Resellers">
         {rows && rows.length === 0 ? <p className="muted p-4 m-0">No reseller applications yet.</p> : (
-          <table className="w-full text-[14px] border-collapse min-w-[820px]">
-            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Brand</th><th className="p-3 font-semibold">Organisation</th><th className="p-3 font-semibold">Web address</th><th className="p-3 font-semibold text-right">Clients</th><th className="p-3 font-semibold">Applied</th><th className="p-3 font-semibold">Status</th><th className="p-3" /></tr></thead>
+          <table className="w-full text-[14px] border-collapse min-w-[960px]">
+            <thead><tr className="text-left muted text-[13px]"><th className="p-3 font-semibold">Brand</th><th className="p-3 font-semibold">Organisation</th><th className="p-3 font-semibold">Web address</th><th className="p-3 font-semibold text-right">Clients</th><th className="p-3 font-semibold">Seats / minimum</th><th className="p-3 font-semibold">Applied</th><th className="p-3 font-semibold">Status</th><th className="p-3" /></tr></thead>
             <tbody>{rows?.map((r) => (
               <tr key={r.org_id} className="border-t border-[var(--border)]">
                 <td className="p-3"><b>{r.brand_name}</b><div className="text-[12px] muted">{r.support_email}</div></td><td className="p-3">{r.org_name}</td>
-                <td className="p-3 mono text-[13px]">{r.portal_host ?? "—"}</td><td className="p-3 text-right">{r.clients}</td><td className="p-3">{day(r.applied_at)}</td>
+                <td className="p-3 mono text-[13px]">{r.portal_host ?? "—"}</td><td className="p-3 text-right">{r.clients}</td>
+                <td className="p-3 whitespace-nowrap"><span className={`chip ${r.client_seats >= r.min_seats ? "tone-ok" : "tone-warn"}`}>{r.client_seats} / </span> <input className="input w-[72px] inline-block" type="number" min={0} aria-label={`Minimum seats for ${r.brand_name}`} value={mins[r.org_id] ?? String(r.min_seats)} onChange={(e) => setMins({ ...mins, [r.org_id]: e.target.value })} />{mins[r.org_id] !== undefined && mins[r.org_id] !== String(r.min_seats) && <button className="btn btn-sm ml-1" onClick={() => void setMinimum(r.org_id, r.brand_name)}>Save</button>}</td>
+                <td className="p-3">{day(r.applied_at)}</td>
                 <td className="p-3"><span className={`chip ${r.status === "active" ? "tone-ok" : r.status === "pending" ? "tone-warn" : "tone-danger"}`}><span className="dot" />{r.status === "pending" ? "Waiting for approval" : r.status === "active" ? "Approved" : "Suspended"}</span></td>
                 <td className="p-3 text-right whitespace-nowrap">{r.status !== "active" && <button className="btn btn-sm btn-primary" onClick={() => void decide(r.org_id, "active", r.brand_name)}>Approve</button>} {r.status !== "suspended" && <button className="btn btn-sm" onClick={() => void decide(r.org_id, "suspended", r.brand_name)}>Suspend</button>}</td>
               </tr>

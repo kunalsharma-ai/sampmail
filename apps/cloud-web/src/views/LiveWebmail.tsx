@@ -1,30 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil } from "lucide-react";
-import { API_URL, ApiError, serverMeta } from "@/lib/api";
+import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon } from "lucide-react";
+import { ApiError, serverMeta } from "@/lib/api";
+import { store, wm } from "@/lib/webmail";
+import { MailSettings, type MailPrefs } from "@/views/MailSettings";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
-
-/** Webmail: its own sign-in with the mailbox password, kept for this tab only. */
-const KEY = "sampmail.webmail";
-const store = {
-  get: () => { try { return sessionStorage.getItem(KEY); } catch { return null; } },
-  set: (t: string | null) => { try { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); } catch { /* blocked */ } },
-};
-
-async function wm<T = any>(method: "GET" | "POST", path: string, body?: unknown, raw = false): Promise<T> {
-  const token = store.get();
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}/v1/webmail${path}`, { method, headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { "x-webmail-session": token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch { throw new ApiError(0, "network", "Can't reach SampMail. Check your connection and try again."); }
-  if (raw && res.ok) return (await res.blob()) as T;
-  const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(res.status, data?.error ?? "error", typeof data?.message === "string" ? data.message : "Something went wrong. Try again.", data?.fields ?? []);
-  return data as T;
-}
 
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
@@ -110,6 +93,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [open, setOpen] = useState<Msg | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [prefs, setPrefs] = useState<MailPrefs | null>(null);
+  const [settings, setSettings] = useState(false);
 
   const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
     try { return await p; } catch (e) {
@@ -126,6 +111,12 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     if (r) setList(r);
   }, [guard, folder, page, query]);
   useEffect(() => { void loadFolders(); }, [loadFolders]);
+  useEffect(() => { void guard(wm<MailPrefs>("GET", "/settings")).then((p) => p && setPrefs(p)); }, [guard]);
+  /** The signature block, when it's switched on for this kind of message. */
+  const sig = (kind: "new" | "reply") => {
+    const s = prefs?.signature;
+    return s && s.text.trim() && (kind === "new" ? s.onNew : s.onReplies) ? `\n\n-- \n${s.text.trim()}` : "";
+  };
   useEffect(() => { setList(null); void loadList(); }, [loadList]);
 
   const sorted = useMemo(() => [...folders].sort((a, b) => {
@@ -162,9 +153,9 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const reply = (m: Msg, all: boolean) => {
     const to = (m.replyTo.length ? m.replyTo : m.from).map((x) => x.address);
     const cc = all ? [...m.to, ...m.cc].map((x) => x.address).filter((x) => x.toLowerCase() !== me.address && !to.includes(x)) : [];
-    setDraft({ to: to.join(", "), cc: cc.join(", "), bcc: "", subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, text: quote(m), inReplyTo: m.messageId ?? undefined, references: refs(m) });
+    setDraft({ to: to.join(", "), cc: cc.join(", "), bcc: "", subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, text: sig("reply") + quote(m), inReplyTo: m.messageId ?? undefined, references: refs(m) });
   };
-  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: `\n\n---------- Forwarded message ----------\nFrom: ${full(m.from)}\nDate: ${when(m.date, true)}\nSubject: ${m.subject}\nTo: ${full(m.to)}\n\n${m.text}`,
+  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: `${sig("reply")}\n\n---------- Forwarded message ----------\nFrom: ${full(m.from)}\nDate: ${when(m.date, true)}\nSubject: ${m.subject}\nTo: ${full(m.to)}\n\n${m.text}`,
     kept: m.attachments.length ? { from: { folder: m.folder, uid: m.uid }, items: m.attachments.map((a) => ({ index: a.index, filename: a.filename, size: a.size })) } : undefined });
   const editDraft = (m: Msg) => setDraft({ to: m.to.map((x) => x.address).join(", "), cc: m.cc.map((x) => x.address).join(", "), bcc: m.bcc.map((x) => x.address).join(", "), subject: m.subject, text: m.text,
     inReplyTo: m.inReplyTo ?? undefined, references: Array.isArray(m.references) ? m.references : m.references ? [m.references] : undefined, draftUid: m.uid,
@@ -175,11 +166,14 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     <div className="max-w-[1400px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-[28px] font-extrabold flex-1 basis-full sm:basis-auto m-0">My Email <span className="text-[14px] muted font-normal break-all">{me.address}</span></h1>
-        <button className="btn btn-primary" onClick={() => setDraft({ to: "", cc: "", bcc: "", subject: "", text: "" })}><PenSquare size={16} /> Write</button>
+        <button className="btn btn-primary" onClick={() => setDraft({ to: "", cc: "", bcc: "", subject: "", text: sig("new") })}><PenSquare size={16} /> Write</button>
         <button className="btn" onClick={() => { void loadFolders(); void loadList(); }} aria-label="Check for new mail"><RefreshCw size={16} /></button>
+        <button className="btn" onClick={() => setSettings(!settings)} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> Mail settings</button>
         <button className="btn" onClick={onSignOut}><LogOut size={16} /> Close mailbox</button>
       </div>
       {err && <div role="alert" className="glass p-3 mt-3 tone-danger text-[14px]">{err}</div>}
+      {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">Automatic reply is on{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>Change</button></div>}
+      {settings && prefs ? <MailSettings prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); }} onExpired={onExpired} /> : (
 
       <div className="grid lg:grid-cols-[220px_minmax(300px,420px)_1fr] gap-3 mt-4">
         <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label="Folders">
@@ -220,7 +214,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
           {!open ? <span className="muted">Choose a message to read it.</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
             onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} onEditDraft={folder === draftsPath ? () => editDraft(open) : undefined} />}
         </section>
-      </div>
+      </div>)}
 
       {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired}
         onSent={(saved) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open || wasDraft) { if (wasDraft && folder === draftsPath) setOpen(null); void loadList(); } }}

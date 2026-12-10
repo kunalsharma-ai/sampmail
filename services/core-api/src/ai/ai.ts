@@ -41,6 +41,12 @@ export class AiService {
   private log = new Logger("AI");
   constructor(private db: Db, private access: AccessService, private audit: AuditService, private models: AiModels, private plans: PlanService) {}
 
+  /** AI actions a month: the plan's allowance (per user × seats) on Cloud, otherwise the server's own cap. */
+  private async limit(orgId: string): Promise<number> {
+    const e = await this.plans.entitlements(this.db.pool, orgId);
+    return e?.aiActions ?? this.models.monthlyRequests;
+  }
+
   async status(user: AuthUser, orgId: string) {
     await this.access.require(user, orgId, CAN.view);
     const org = await this.db.one("SELECT ai_enabled FROM organisations WHERE id = $1", [orgId]);
@@ -58,7 +64,7 @@ export class AiService {
     return {
       configured: !!chat, model: chat?.name ?? null, enabled: org!.ai_enabled,
       models: { chat: chat?.name ?? null, embedding: embed?.name ?? null, vision: vision?.name ?? null },
-      usage: { ...u, limit: chat ? this.models.monthlyRequests : null, byTask }, knowledgeArticles: kb!.n,
+      usage: { ...u, limit: chat ? await this.limit(orgId) : null, byTask }, knowledgeArticles: kb!.n,
       meaningSearch: idx ? { chunks: idx.chunks, indexed: idx.indexed } : null,
     };
   }
@@ -120,9 +126,9 @@ export class AiService {
     await this.plans.requireFeature(orgId, "ai");
     const org = await this.db.one("SELECT ai_enabled FROM organisations WHERE id = $1", [orgId]);
     if (!org?.ai_enabled) throw new ForbiddenException({ error: "ai_off", message: "An owner or admin has turned AI off for this organisation (AI Centre → Settings)." });
-    const limit = this.models.monthlyRequests;
+    const limit = await this.limit(orgId);
     const used = (await this.db.one(`SELECT count(*)::int AS n FROM ai_requests WHERE org_id = $1 AND task <> ALL($2) AND created_at >= ${MONTH}`, [orgId, UNCOUNTED]))!.n;
-    if (used >= limit) throw new HttpException({ error: "ai_limit", message: `This organisation has used its ${limit.toLocaleString("en-IN")} AI requests for this month.` }, HttpStatus.TOO_MANY_REQUESTS);
+    if (used >= limit) throw new HttpException({ error: "ai_limit", message: `This organisation has used its ${limit.toLocaleString("en-IN")} AI actions for this month.${this.plans.enabled ? " Upgrade in Billing for more." : ""}` }, HttpStatus.TOO_MANY_REQUESTS);
   }
 
   // Translation ----------------------------------------------------------------------------------------------------
