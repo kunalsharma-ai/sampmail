@@ -2,14 +2,17 @@ import { HttpException, HttpStatus, Inject, Injectable } from "@nestjs/common";
 import type pg from "pg";
 import { Db } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
+import { FEATURE_INFO, FeatureSwitches, featureOff, PLAN_FEATURES, type Feature } from "../platform/features.js";
 
 /**
  * What an organisation's plan allows, and the checks that keep usage inside it. Only SampMail Cloud has plans:
  * on Core every check passes, because Frequent Research's own modules aren't billed.
  */
 
-export type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes";
-export const FEATURE_NAMES: Record<Feature, string> = { transactional: "Sending from your apps", campaigns: "Campaigns", automation: "Automation", sharedInboxes: "Shared inboxes" };
+export type { Feature };
+export const FEATURE_NAMES = Object.fromEntries(PLAN_FEATURES.map((f) => [f, FEATURE_INFO[f].name])) as Record<Feature, string>;
+/** New organisations try this plan; it can't be retired or deleted. */
+export const TRIAL_PLAN = "business";
 export const TRIAL_DAYS = 14;
 export const TRIAL_SEATS = 5;
 /** Sends allowed while trying SampMail: enough to test properly, too few to be worth abusing. */
@@ -28,7 +31,7 @@ const paymentRequired = (error: string, message: string) => new HttpException({ 
 
 @Injectable()
 export class PlanService {
-  constructor(private db: Db, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private switches: FeatureSwitches) {}
 
   get enabled() { return this.config.product === "cloud"; }
 
@@ -36,8 +39,8 @@ export class PlanService {
   async subscription(q: Q, orgId: string, lock = false) {
     await q.query(
       `INSERT INTO subscriptions (org_id, plan_id, status, seats, trial_ends_at, current_period_start, current_period_end)
-       SELECT o.id, 'business', 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3)
-         FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS]);
+       SELECT o.id, $4, 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3)
+         FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS, TRIAL_PLAN]);
     return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, p.price_paise, p.reseller_price_paise,
                o.reseller_org_id, o.suspended_at, o.suspended_reason, r.brand_name, r.support_email, r.status AS reseller_status, rs.status AS reseller_sub_status
         FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
@@ -50,7 +53,7 @@ export class PlanService {
       // Core has no plans; only a suspension by the platform team stops an organisation.
       const o = (await q.query("SELECT suspended_reason FROM organisations WHERE id = $1 AND suspended_at IS NOT NULL", [orgId])).rows[0];
       if (!o) return null;
-      const all = { transactional: true, campaigns: true, automation: true, sharedInboxes: true };
+      const all = Object.fromEntries(PLAN_FEATURES.map((f) => [f, true])) as Record<Feature, boolean>;
       return { plan: { id: "core", name: "Core", features: all, mailbox_quota_mb: Number.MAX_SAFE_INTEGER }, status: "suspended", seats: Number.MAX_SAFE_INTEGER, includedSends: null, periodStart: new Date(0), periodEnd: new Date(0), blocked: suspendedText(o.suspended_reason) };
     }
     const s = await this.subscription(q, orgId, lock);
@@ -79,10 +82,11 @@ export class PlanService {
 
   /** Throws unless the plan includes the feature and the organisation is in good standing. */
   async requireFeature(orgId: string, f: Feature, q: Q = this.db.pool) {
+    await this.switches.require(f);
     const e = await this.entitlements(q, orgId);
     if (!e) return;
     if (e.blocked) throw paymentRequired("plan_blocked", e.blocked);
-    if (!e.plan.features[f]) throw paymentRequired("plan_feature", `${FEATURE_NAMES[f]} isn't part of the ${e.plan.name} plan. Upgrade in Billing to use it.`);
+    if (e.plan.features[f] === false) throw paymentRequired("plan_feature", `${FEATURE_NAMES[f]} isn't part of the ${e.plan.name} plan. Upgrade in Billing to use it.`);
   }
 
   /**
@@ -90,19 +94,21 @@ export class PlanService {
    * call it inside the transaction that inserts the messages: concurrent senders then can't both use the last few.
    */
   async sendRoom(c: Q, orgId: string, feature: Feature): Promise<number> {
+    if (!(await this.switches.isOn(feature))) return 0;
     const e = await this.entitlements(c, orgId, true);
     if (!e) return Infinity;
-    if (e.blocked || !e.plan.features[feature]) return 0;
+    if (e.blocked || e.plan.features[feature] === false) return 0;
     if (e.includedSends === null) return Infinity;
     return Math.max(0, e.includedSends - await this.sendsUsed(c, orgId, e.periodStart));
   }
 
   /** For a single API send: throws a clear error when there's no room. */
   async takeSend(c: Q, orgId: string) {
+    if (!(await this.switches.isOn("transactional"))) throw featureOff("transactional");
     const e = await this.entitlements(c, orgId, true);
     if (!e) return;
     if (e.blocked) throw paymentRequired("plan_blocked", e.blocked);
-    if (!e.plan.features.transactional) throw paymentRequired("plan_feature", `${FEATURE_NAMES.transactional} isn't part of the ${e.plan.name} plan. Upgrade in Billing to use it.`);
+    if (e.plan.features.transactional === false) throw paymentRequired("plan_feature", `${FEATURE_NAMES.transactional} isn't part of the ${e.plan.name} plan. Upgrade in Billing to use it.`);
     if (e.includedSends !== null && await this.sendsUsed(c, orgId, e.periodStart) >= e.includedSends) {
       throw new HttpException({ error: "plan_limit", message: `This organisation has sent the ${e.includedSends.toLocaleString("en-IN")} emails its ${e.status === "trialing" ? "trial" : "plan"} includes until ${e.periodEnd.toISOString().slice(0, 10)}. Upgrade in Billing to send more.` }, HttpStatus.TOO_MANY_REQUESTS);
     }

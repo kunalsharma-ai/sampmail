@@ -1,4 +1,4 @@
-import { BadRequestException, Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
@@ -6,12 +6,13 @@ import { AuditService } from "../audit/audit.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
-import { PlanService } from "../billing/plans.js";
+import { PlanService, TRIAL_PLAN } from "../billing/plans.js";
+import { FeatureSwitches, PLAN_FEATURES, SWITCHES, type Feature, type Switch } from "./features.js";
 
 /**
  * Super admin for SampMail's own platform team (PLATFORM_ADMIN_EMAILS, with MFA), on Cloud and Core: health of the
  * whole platform, organisations (suspend, plan by agreement, longer trials), people (disable), and on Cloud the price
- * list. Every action is in the audit log.
+ * list and plans, and switching features off for everyone. Every action is in the audit log.
  */
 
 export function requirePlatformAdmin(config: Config, user: AuthUser) {
@@ -23,7 +24,7 @@ const PAGE = 50;
 
 @Injectable()
 export class PlatformService {
-  constructor(private db: Db, private audit: AuditService, private plans: PlanService, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private audit: AuditService, private plans: PlanService, private switches: FeatureSwitches, @Inject(CONFIG) private config: Config) {}
 
   private check(user: AuthUser) { requirePlatformAdmin(this.config, user); }
   private cloud() { if (!this.plans.enabled) throw new NotFoundException({ error: "not_found", message: "Plans and billing are part of SampMail Cloud only." }); }
@@ -191,22 +192,69 @@ export class PlatformService {
   async listPlans(user: AuthUser) {
     this.check(user); this.cloud();
     return (await this.db.query(
-      `SELECT p.id, p.name, p.price_paise, p.reseller_price_paise, p.price_confirmed, p.mailbox_quota_mb, p.included_sends, p.features, p.self_serve,
-              (SELECT count(*)::int FROM subscriptions s WHERE s.plan_id = p.id AND s.status IN ('active', 'past_due', 'trialing')) AS subscribers
-         FROM plans p ORDER BY p.sort`)).rows;
+      `SELECT p.id, p.name, p.description, p.active, p.sort, p.price_paise, p.reseller_price_paise, p.price_confirmed, p.mailbox_quota_mb, p.included_sends, p.features, p.self_serve,
+              (SELECT count(*)::int FROM subscriptions s WHERE s.plan_id = p.id AND s.status IN ('active', 'past_due', 'trialing')) AS subscribers,
+              (p.id = $1) AS trial_plan
+         FROM plans p ORDER BY p.sort, p.id`, [TRIAL_PLAN])).rows;
+  }
+
+  /** A new plan, offered at once unless it's created retired. No list price: priced per agreement, set on an organisation. */
+  async createPlan(user: AuthUser, b: z.infer<typeof NewPlanBody>, ip: string | null) {
+    this.check(user); this.cloud();
+    const sort = (await this.db.query("SELECT coalesce(max(sort), 0) + 1 AS n FROM plans")).rows[0].n;
+    const r = await this.db.query(
+      `INSERT INTO plans (id, name, description, active, price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve, sort)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [b.id, b.name, b.description ?? null, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? sort]);
+    if (!r.rows.length) throw new ConflictException({ error: "plan_exists", message: "A plan with that ID already exists. Pick another.", fields: [{ field: "id", problem: "Already used." }] });
+    await this.audit.record({ actorId: user.id, action: "platform.plan_created", target: b.id, detail: { after: b }, ip });
+    return this.listPlans(user);
   }
 
   /** Prices apply from each customer's next renewal (and to new choices at once); invoices already issued don't change. */
   async updatePlan(user: AuthUser, id: string, b: z.infer<typeof PlanBody>, ip: string | null) {
     this.check(user); this.cloud();
-    const before = await this.db.one("SELECT price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features FROM plans WHERE id = $1", [id]);
+    const before = await this.db.one("SELECT name, description, active, sort, price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features FROM plans WHERE id = $1", [id]);
     if (!before) throw new NotFoundException({ error: "not_found", message: "No such plan." });
-    if ((id === "enterprise") !== (b.pricePaise === null)) throw new BadRequestException({ error: "invalid_request", message: id === "enterprise" ? "Enterprise is priced per agreement, so it has no list price." : "Self-serve plans need a price.", fields: [{ field: "pricePaise", problem: "Check the price." }] });
+    const used = (await this.db.query("SELECT count(*)::int AS n FROM subscriptions WHERE plan_id = $1 OR pending_plan_id = $1", [id])).rows[0].n;
+    if (used && (before.price_paise === null) !== (b.pricePaise === null)) {
+      throw new BadRequestException({ error: "invalid_request", message: before.price_paise === null ? "Customers have this plan by agreement, so it can't get a list price. Create a new plan instead." : "Customers pay this plan's list price, so it can't become priced per agreement. Create a new plan instead.", fields: [{ field: "pricePaise", problem: "Check the price." }] });
+    }
+    if (id === TRIAL_PLAN && !b.active) throw new BadRequestException({ error: "trial_plan", message: `New organisations try ${before.name}, so it can't be retired.` });
     await this.db.query(
-      `UPDATE plans SET price_paise = $2, reseller_price_paise = $3, price_confirmed = $4, mailbox_quota_mb = $5, included_sends = $6, features = $7 WHERE id = $1`,
-      [id, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features]);
+      `UPDATE plans SET name = $2, description = $3, active = $4, price_paise = $5, reseller_price_paise = $6, price_confirmed = $7, mailbox_quota_mb = $8,
+              included_sends = $9, features = $10, self_serve = $11, sort = coalesce($12, sort) WHERE id = $1`,
+      [id, b.name ?? before.name, b.description === undefined ? before.description : b.description, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? null]);
     await this.audit.record({ actorId: user.id, action: "platform.plan_updated", target: id, detail: { before, after: b }, ip });
     return this.listPlans(user);
+  }
+
+  /** Only a plan nobody has ever had can be deleted; others are retired, so their invoices and history keep making sense. */
+  async deletePlan(user: AuthUser, id: string, ip: string | null) {
+    this.check(user); this.cloud();
+    if (id === TRIAL_PLAN) throw new BadRequestException({ error: "trial_plan", message: "New organisations try this plan, so it can't be deleted." });
+    const used = (await this.db.query("SELECT count(*)::int AS n FROM subscriptions WHERE plan_id = $1 OR pending_plan_id = $1", [id])).rows[0].n;
+    if (used) throw new ConflictException({ error: "plan_in_use", message: "Organisations are on this plan, so it can't be deleted. Retire it instead: they keep it, and nobody new can choose it." });
+    const r = await this.db.query("DELETE FROM plans WHERE id = $1 RETURNING name", [id]).catch((e) => {
+      if ((e as { code?: string }).code === "23503") throw new ConflictException({ error: "plan_in_use", message: "This plan is still referenced, so it can't be deleted. Retire it instead." });
+      throw e;
+    });
+    if (!r.rows.length) throw new NotFoundException({ error: "not_found", message: "No such plan." });
+    await this.audit.record({ actorId: user.id, action: "platform.plan_deleted", target: id, ip });
+    return this.listPlans(user);
+  }
+
+  async features(user: AuthUser) {
+    this.check(user);
+    return this.switches.list();
+  }
+
+  async setFeature(user: AuthUser, key: string, enabled: boolean, ip: string | null) {
+    this.check(user);
+    if (!(SWITCHES as readonly string[]).includes(key)) throw new NotFoundException({ error: "not_found", message: "No such feature." });
+    await this.switches.set(key as Switch, enabled, user.id);
+    await this.audit.record({ actorId: user.id, action: enabled ? "platform.feature_on" : "platform.feature_off", target: key, ip });
+    return this.switches.list();
   }
 }
 
@@ -217,14 +265,25 @@ const PlanSetBody = z.object({ planId: z.string().min(1).max(40), seats: z.numbe
 const TrialBody = z.object({ days: z.number().int().min(1).max(90) });
 const DisableBody = z.object({ disable: z.boolean() });
 const paise = z.number().int().min(0).max(10_000_000);
-const PlanBody = z.object({
+const featuresBody = z.object(Object.fromEntries(PLAN_FEATURES.map((f) => [f, z.boolean()])) as Record<Feature, z.ZodBoolean>).strict();
+const planFields = {
+  name: z.string().trim().min(1).max(60),
+  description: z.string().trim().max(300).nullable(),
+  active: z.boolean(),
+  sort: z.number().int().min(0).max(10_000),
   pricePaise: paise.nullable(),
   resellerPricePaise: paise.nullable(),
   priceConfirmed: z.boolean(),
   mailboxQuotaMb: z.number().int().min(256).max(1_048_576),
   includedSends: z.number().int().min(0).max(100_000_000).nullable(),
-  features: z.object({ transactional: z.boolean(), campaigns: z.boolean(), automation: z.boolean(), sharedInboxes: z.boolean() }).strict(),
-}).refine((b) => b.resellerPricePaise === null || b.pricePaise === null || b.resellerPricePaise <= b.pricePaise, { message: "The reseller price can't be above the list price.", path: ["resellerPricePaise"] });
+  features: featuresBody,
+};
+const resellerBelowList = (b: { pricePaise: number | null; resellerPricePaise: number | null }) => b.resellerPricePaise === null || b.pricePaise === null || b.resellerPricePaise <= b.pricePaise;
+const belowList = { message: "The reseller price can't be above the list price.", path: ["resellerPricePaise"] };
+// Older clients send only prices, limits and features: name, description and sort stay as they are, and the plan stays offered.
+const PlanBody = z.object({ ...planFields, name: planFields.name.optional(), description: planFields.description.optional(), sort: planFields.sort.optional(), active: z.boolean().default(true) }).refine(resellerBelowList, belowList);
+const NewPlanBody = z.object({ ...planFields, id: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, "Lower-case letters, digits and dashes, starting with a letter."), sort: planFields.sort.optional(), description: planFields.description.optional() }).refine(resellerBelowList, belowList);
+const FeatureBody = z.object({ enabled: z.boolean() });
 
 @Controller("platform")
 export class PlatformController {
@@ -238,5 +297,9 @@ export class PlatformController {
   @Get("users") users(@CurrentUser() u: AuthUser, @Query("q") q = "", @Query("page") pg?: string) { return this.p.users(u, String(q).slice(0, 100), page(pg)); }
   @Post("users/:id/disabled") @HttpCode(200) disable(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(DisableBody)) b: z.infer<typeof DisableBody>, @Req() r: Request) { return this.p.disableUser(u, id, b.disable, clientIp(r)); }
   @Get("plans") plans(@CurrentUser() u: AuthUser) { return this.p.listPlans(u); }
+  @Post("plans") createPlan(@CurrentUser() u: AuthUser, @Body(new Zod(NewPlanBody)) b: z.infer<typeof NewPlanBody>, @Req() r: Request) { return this.p.createPlan(u, b, clientIp(r)); }
+  @Delete("plans/:id") deletePlan(@CurrentUser() u: AuthUser, @Param("id") id: string, @Req() r: Request) { return this.p.deletePlan(u, id, clientIp(r)); }
+  @Get("features") features(@CurrentUser() u: AuthUser) { return this.p.features(u); }
+  @Put("features/:key") setFeature(@CurrentUser() u: AuthUser, @Param("key") k: string, @Body(new Zod(FeatureBody)) b: z.infer<typeof FeatureBody>, @Req() r: Request) { return this.p.setFeature(u, k, b.enabled, clientIp(r)); }
   @Put("plans/:id") updatePlan(@CurrentUser() u: AuthUser, @Param("id") id: string, @Body(new Zod(PlanBody)) b: z.infer<typeof PlanBody>, @Req() r: Request) { return this.p.updatePlan(u, id, b, clientIp(r)); }
 }
