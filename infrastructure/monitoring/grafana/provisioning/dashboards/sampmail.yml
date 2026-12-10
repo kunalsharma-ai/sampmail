@@ -1,0 +1,9 @@
+# Grafana: copy to /etc/grafana/provisioning/dashboards/ and the JSON files to /var/lib/grafana/dashboards/sampmail.
+apiVersion: 1
+providers:
+  - name: SampMail
+    folder: SampMail
+    type: file
+    disableDeletion: true
+    options:
+      path: /var/lib/grafana/dashboards/sampmail

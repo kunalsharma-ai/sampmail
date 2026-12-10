@@ -7,6 +7,7 @@ import { open } from "../crypto/secretbox.js";
 import { PoolsService, type RelayTarget } from "../servers/pools.js";
 import { RETRY_MINUTES } from "./retry.js";
 import { WebhookService, type HookEvent } from "./webhooks.js";
+import { heartbeat } from "../common/metrics.js";
 export { RETRY_MINUTES };
 const BATCH = 50, PARALLEL = 10;
 
@@ -42,7 +43,7 @@ export class DeliveryWorker implements OnModuleDestroy {
   start(intervalMs = 2000) {
     if (!this.transport) this.log.warn("SMTP_RELAY_HOST is not set: messages wait until a mail server is deployed or a relay is configured.");
     // A full batch means more is waiting: keep going (up to 50 batches) instead of waiting for the next tick.
-    this.timer = setInterval(() => void (async () => { for (let n = 0; n < 50 && (await this.tick(BATCH)) === BATCH; n++); })().catch((e) => this.log.error(e)), intervalMs);
+    this.timer = setInterval(() => void (async () => { for (let n = 0; n < 50 && (await this.tick(BATCH)) === BATCH; n++); })().then(() => heartbeat("delivery"), (e) => { heartbeat("delivery", false); this.log.error(e); }), intervalMs);
   }
 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); this.transport?.close(); for (const t of this.serverTransports.values()) t.close(); }

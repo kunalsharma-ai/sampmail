@@ -94,6 +94,10 @@ pass "DKIM keys synced"
 out=$(/usr/local/bin/sampmail-health) || fail "health check" "$out"
 echo "$out" | grep -q "postfix ok" || fail "health output" "$out"
 for port in 9100 9154; do curl -fsS "http://127.0.0.1:$port/metrics" >/dev/null || fail "exporter on $port"; done
+# The alert rules in infrastructure/monitoring use these series.
+pm=$(curl -fsS http://127.0.0.1:9154/metrics)
+echo "$pm" | grep -q '^postfix_up' || fail "postfix_up missing" "$(echo "$pm" | grep -o '^postfix_[a-z_]*' | sort -u)"
+echo "$pm" | grep -q '^postfix_showq_message_age_seconds_count' || fail "postfix queue metrics missing" "$(echo "$pm" | grep -o '^postfix_[a-z_]*' | sort -u)"
 pass "health check and exporters"
 
 # 9. Backup, checksum and restore.
@@ -106,5 +110,6 @@ out=$(/usr/local/sbin/sampmail-restore "$file" 2>&1) || fail "restore" "$out"
 cp "$file" /tmp/tampered.tar.gz && cp "$file.sha256" /tmp/ && sed -i "s#$(basename "$file")#tampered.tar.gz#" "/tmp/$(basename "$file").sha256"
 mv "/tmp/$(basename "$file").sha256" /tmp/tampered.tar.gz.sha256; echo x >> /tmp/tampered.tar.gz
 /usr/local/sbin/sampmail-restore /tmp/tampered.tar.gz >/dev/null 2>&1 && fail "restore accepted a damaged backup"
+curl -fsS http://127.0.0.1:9100/metrics | grep -q '^sampmail_backup_last_success_timestamp_seconds ' || fail "backup time not exported for monitoring"
 pass "backup, restore and checksum"
 echo "mail server smoke test: all checks passed on $H"

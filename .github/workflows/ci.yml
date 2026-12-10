@@ -214,3 +214,33 @@ jobs:
       - name: Logs
         if: failure()
         run: tail -100 /tmp/api.log; tail -20 /tmp/sink.log
+
+  # Monitoring: alert rules are valid and their unit tests pass, the Prometheus config parses, the dashboards are
+  # generated from grafana/make-dashboards.py, and a real Grafana loads both of them with the provisioning files.
+  monitoring:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infrastructure/monitoring
+    steps:
+      - uses: actions/checkout@v4
+      - name: Alert rules and their tests
+        run: |
+          docker run --rm -v "$PWD:/m" -w /m --entrypoint promtool prom/prometheus:v2.55.1 check rules prometheus/rules/sampmail.yml
+          docker run --rm -v "$PWD:/m" -w /m --entrypoint promtool prom/prometheus:v2.55.1 test rules prometheus/tests/sampmail.test.yml
+          docker run --rm -v "$PWD:/m" -w /m --entrypoint promtool prom/prometheus:v2.55.1 check config --syntax-only prometheus/prometheus.yml
+      - name: Dashboards match their generator
+        run: python3 grafana/make-dashboards.py && git diff --exit-code grafana/dashboards
+      - name: Grafana loads the dashboards
+        run: |
+          docker run -d --name grafana -p 3000:3000 \
+            -v "$PWD/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro" \
+            -v "$PWD/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro" \
+            -v "$PWD/grafana/dashboards:/var/lib/grafana/dashboards/sampmail:ro" grafana/grafana-oss:11.4.0
+          for i in $(seq 60); do curl -sf http://admin:admin@127.0.0.1:3000/api/health >/dev/null && break; sleep 2; done
+          found=$(curl -sf "http://admin:admin@127.0.0.1:3000/api/search?tag=sampmail" | python3 -c 'import json,sys; print(" ".join(sorted(d["uid"] for d in json.load(sys.stdin))))')
+          echo "loaded: $found"
+          test "$found" = "sampmail-api sampmail-mail-servers"
+      - name: Grafana log
+        if: failure()
+        run: docker logs grafana 2>&1 | tail -50
