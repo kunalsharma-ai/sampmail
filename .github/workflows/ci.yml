@@ -188,7 +188,10 @@ jobs:
       - run: npm run build -w services/core-api
       - name: Postgres client tools
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-16
+          # Same major version as the server (16); the runner's own client may be newer. PostgreSQL's own apt repository.
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-16
           /usr/lib/postgresql/16/bin/pg_restore --version
       - name: Start an SMTP sink and the API
         run: |
