@@ -19661,6 +19661,17 @@
                         "type": "boolean"
                       }
                     }
+                  },
+                  "pgp": {
+                    "type": "object",
+                    "properties": {
+                      "sign": {
+                        "type": "boolean"
+                      },
+                      "encrypt": {
+                        "type": "boolean"
+                      }
+                    }
                   }
                 },
                 "required": [
@@ -20692,6 +20703,238 @@
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
       }
     },
+    "/v1/webmail/pgp": {
+      "get": {
+        "operationId": "Pgp_status",
+        "summary": "Status · webmail › pgp",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      },
+      "delete": {
+        "operationId": "Pgp_remove",
+        "summary": "Remove · webmail › pgp",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/generate": {
+      "post": {
+        "operationId": "Pgp_generate",
+        "summary": "Generate · webmail › pgp › generate",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/import": {
+      "post": {
+        "operationId": "Pgp_import",
+        "summary": "Import · webmail › pgp › import",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 50,
+                    "maxLength": 200000
+                  },
+                  "passphrase": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/peers": {
+      "get": {
+        "operationId": "Pgp_peers",
+        "summary": "Peers · webmail › pgp › peers",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/people": {
+      "post": {
+        "operationId": "Pgp_addPeople",
+        "summary": "Add people · webmail › pgp › people",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 50,
+                    "maxLength": 500000
+                  }
+                },
+                "required": [
+                  "key"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/people/{address}": {
+      "delete": {
+        "operationId": "Pgp_removePerson",
+        "summary": "Remove person · webmail › pgp › people",
+        "tags": [
+          "webmail"
+        ],
+        "parameters": [
+          {
+            "name": "address",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/prefs": {
+      "put": {
+        "operationId": "Pgp_prefs",
+        "summary": "Prefs · webmail › pgp › prefs",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "signByDefault": {
+                    "type": "boolean"
+                  },
+                  "encryptByDefault": {
+                    "type": "boolean"
+                  },
+                  "autocrypt": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "signByDefault",
+                  "encryptByDefault",
+                  "autocrypt"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/pgp/public-key": {
+      "get": {
+        "operationId": "Pgp_publicKey",
+        "summary": "Public key · webmail › pgp › public-key",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
     "/v1/webmail/promises": {
       "get": {
         "operationId": "MailProductivity_promises",
@@ -21011,6 +21254,17 @@
                       }
                     }
                   },
+                  "pgp": {
+                    "type": "object",
+                    "properties": {
+                      "sign": {
+                        "type": "boolean"
+                      },
+                      "encrypt": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
                   "sendAt": {
                     "type": "string",
                     "format": "date-time",
@@ -21210,6 +21464,17 @@
                     "maximum": 9007199254740991
                   },
                   "smime": {
+                    "type": "object",
+                    "properties": {
+                      "sign": {
+                        "type": "boolean"
+                      },
+                      "encrypt": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "pgp": {
                     "type": "object",
                     "properties": {
                       "sign": {
