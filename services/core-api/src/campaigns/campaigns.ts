@@ -16,6 +16,7 @@ import { SendService } from "../mailer/send.service.js";
 import { cleanSubject, fill, htmlToText, variablesIn } from "../mailer/render.js";
 import { audience, knownTimezones, segmentSql, SegmentRules } from "./segments.js";
 import { addTracking } from "./tracking.js";
+import { THROTTLED, warmupRoom } from "../reports/intelligence.js";
 
 /** Placeholders a campaign may use. Contact fields are {{field.country}} and the like. */
 export const CAMPAIGN_VARS = ["name", "first_name", "email", "unsubscribe_url"];
@@ -76,7 +77,7 @@ export function personalise(c: { subject: string; html: string; text_body: strin
 
 const COLS = `k.id, k.name, k.module_id, k.list_id, k.subject, k.html, k.text_body, k.status, k.scheduled_at, k.started_at, k.finished_at, k.created_at, k.updated_at,
   k.segment_id, k.segment_rules, k.track, to_char(k.local_send_at, 'YYYY-MM-DD"T"HH24:MI') AS local_send_at, k.fallback_timezone, k.variants, k.ab_test_percent, k.ab_metric,
-  k.ab_wait_minutes, k.ab_test_size, k.ab_decide_at, k.winner, k.ab_result`;
+  k.ab_wait_minutes, k.ab_test_size, k.ab_decide_at, k.winner, k.ab_result, k.held_at, k.held_reason`;
 
 @Injectable()
 export class CampaignsService {
@@ -119,7 +120,7 @@ export class CampaignsService {
   async all(user: AuthUser, orgId: string) {
     await this.access.require(user, orgId, CAN.view);
     const rows = (await this.db.query(`SELECT k.id, k.name, k.subject, k.status, k.scheduled_at, k.started_at, k.finished_at, k.created_at, k.list_id, l.name AS list_name, m.name AS module_name,
-      k.segment_id, k.segment_rules, s.name AS segment_name, k.variants, k.winner, k.ab_decide_at, to_char(k.local_send_at, 'YYYY-MM-DD"T"HH24:MI') AS local_send_at, k.fallback_timezone
+      k.segment_id, k.segment_rules, s.name AS segment_name, k.variants, k.winner, k.held_at, k.held_reason, k.ab_decide_at, to_char(k.local_send_at, 'YYYY-MM-DD"T"HH24:MI') AS local_send_at, k.fallback_timezone
       FROM campaigns k JOIN mail_modules m ON m.id = k.module_id LEFT JOIN contact_lists l ON l.id = k.list_id LEFT JOIN segments s ON s.id = k.segment_id WHERE k.org_id = $1 ORDER BY k.created_at DESC`, [orgId])).rows;
     return Promise.all(rows.map(async (r) => ({ ...r, stats: await this.stats(r) })));
   }
@@ -308,7 +309,7 @@ export class CampaignWorker implements OnModuleDestroy {
     this.running = true;
     try {
       await this.db.query("UPDATE campaigns SET status = 'sending', started_at = now() WHERE status = 'scheduled' AND scheduled_at <= now()");
-      const ids = (await this.db.query("SELECT id FROM campaigns WHERE status = 'sending' ORDER BY started_at LIMIT 20")).rows.map((r) => r.id);
+      const ids = (await this.db.query("SELECT id FROM campaigns WHERE status = 'sending' AND held_at IS NULL ORDER BY started_at LIMIT 20")).rows.map((r) => r.id);
       let n = 0;
       for (const id of ids) n += await this.step(id);
       return n;
@@ -320,7 +321,7 @@ export class CampaignWorker implements OnModuleDestroy {
       const k = (await c.query(
         `SELECT k.*, to_char(k.local_send_at, 'YYYY-MM-DD"T"HH24:MI:SS') AS local_text, l.name AS list_name, o.name AS org_name
            FROM campaigns k JOIN organisations o ON o.id = k.org_id LEFT JOIN contact_lists l ON l.id = k.list_id
-          WHERE k.id = $1 AND k.status = 'sending' FOR UPDATE OF k SKIP LOCKED`, [id])).rows[0];
+          WHERE k.id = $1 AND k.status = 'sending' AND k.held_at IS NULL FOR UPDATE OF k SKIP LOCKED`, [id])).rows[0];
       if (!k) return 0;
       const versions = versionsOf(k);
       const ab = versions.length > 1;
@@ -340,7 +341,8 @@ export class CampaignWorker implements OnModuleDestroy {
         `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour, count(*)::int AS day
            FROM messages WHERE module_id = $1 AND created_at > now() - interval '1 day' AND status <> 'suppressed'`, [k.module_id])).rows[0];
       // Cloud: also within the plan's monthly allowance (locks the organisation's subscription while counting).
-      const room = Math.min(mod.hourly_limit - used.hour, mod.daily_limit - used.day, BATCH, await this.plans.sendRoom(c, k.org_id, "campaigns"));
+      // Warm-up: a new sender's bulk mail rises gradually, day by day.
+      const room = Math.min(mod.hourly_limit - used.hour, mod.daily_limit - used.day, BATCH, await this.plans.sendRoom(c, k.org_id, "campaigns"), await warmupRoom(c, k.module_id));
       if (room <= 0) return 0;
       let limit = room, inTest = 0;
       if (testing) {
@@ -352,6 +354,9 @@ export class CampaignWorker implements OnModuleDestroy {
       let where = `m.list_id = $1 AND m.status = 'subscribed' AND NOT EXISTS (SELECT 1 FROM messages x WHERE x.campaign_id = $2 AND x.contact_id = ct.id)`;
       if (k.segment_rules) where += ` AND ${segmentSql(k.segment_rules, params)}`;
       const notYet = where;
+      // Receiving domains the delivery guard has slowed down are skipped for now, not dropped.
+      params.push(k.module_id);
+      where += ` AND ${THROTTLED(`$${params.length}`, "ct.email")}`;
       if (k.local_text) {
         params.push(k.local_text, k.fallback_timezone ?? "UTC");
         where += ` AND ($${params.length - 1}::timestamp AT TIME ZONE coalesce(ct.timezone, $${params.length})) <= now()`;
@@ -383,8 +388,9 @@ export class CampaignWorker implements OnModuleDestroy {
         return people.length;
       }
       if (people.length < room) {
-        // Done when nobody is left, including people whose local time hasn't come yet.
-        const left = k.local_text ? (await c.query(`SELECT 1 FROM list_members m JOIN contacts ct ON ct.id = m.contact_id WHERE ${notYet} LIMIT 1`, params.slice(0, params.length - 2))).rowCount : 0;
+        // Done when nobody is left, including people whose local time hasn't come yet or whose domain is slowed down.
+        const nParams = notYet.match(/\$\d+/g)?.reduce((a, x) => Math.max(a, Number(x.slice(1))), 0) ?? 0;
+        const left = (await c.query(`SELECT 1 FROM list_members m JOIN contacts ct ON ct.id = m.contact_id WHERE ${notYet} LIMIT 1`, params.slice(0, nParams))).rowCount;
         if (!left) await c.query("UPDATE campaigns SET status = 'sent', finished_at = now() WHERE id = $1", [id]);
       }
       return people.length;
