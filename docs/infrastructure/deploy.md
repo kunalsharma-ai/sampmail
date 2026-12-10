@@ -50,6 +50,13 @@ Put it behind a load balancer that ends TLS. Ports: 4000 (HTTP API), and `SMTP_S
 
 `docker run -p 8080:8080 sampmail-web` behind the same TLS load balancer, on the address in `WEB_APP_URL`. It must be a real host name with https: passkeys and single sign-on depend on it.
 
+The web app is installable (a Progressive Web App): `manifest.webmanifest`, `icons/` and `sw.js` are served from the
+web root, and browsers only allow service workers over https. nginx sends `sw.js` with `expires -1`, so a new version
+reaches people on their next visit. The service worker keeps only the app's own files and web fonts, never API answers.
+Offline mail reading is a separate choice each person makes for their mailbox on that device (My Email → Mail settings
+→ This device). It keeps what they open in the browser's IndexedDB, and closing the mailbox or signing out deletes it.
+Test: `apps/cloud-web/e2e/live-offline.mjs`. If the icon changes, run `node scripts/make-icons.mjs` in `apps/cloud-web`.
+
 ## 5. Turn features on
 
 Each feature stays off, and says so in the app, until its settings are present.

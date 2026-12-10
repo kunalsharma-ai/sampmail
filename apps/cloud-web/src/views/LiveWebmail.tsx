@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon, Clock, AlarmClock } from "lucide-react";
 import { ApiError, serverMeta, type ServerMeta } from "@/lib/api";
+import { keep, offline } from "@/lib/offline";
 import { CalendarView, ContactsView, NotesView, TasksView } from "@/views/MailWorkspace";
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
@@ -44,7 +45,10 @@ export function LiveWebmail() {
   const [signedIn, setSignedIn] = useState<{ address: string; name: string } | null | undefined>(undefined);
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => {
-    serverMeta().then((m) => setAvailable(m.webmail)).catch(() => setAvailable(false));
+    const tab = offline.tab();
+    if (tab) offline.use(tab);
+    // Without a connection, a mailbox this tab kept mail for still opens, from what was kept.
+    serverMeta().then((m) => setAvailable(m.webmail)).catch(() => setAvailable(!!tab && !navigator.onLine ? true : false));
     if (!store.get()) { setSignedIn(null); return; }
     wm<{ address: string; name: string }>("GET", "/me").then(setSignedIn).catch(() => { store.set(null); setSignedIn(null); });
   }, []);
@@ -59,7 +63,7 @@ export function LiveWebmail() {
   }
   if (signedIn === undefined || available === null) return <div className="muted p-6" role="status">Loading…</div>;
   if (!signedIn) return <MailboxSignIn onDone={setSignedIn} />;
-  return <Mailbox me={signedIn} onSignOut={async () => { await wm("POST", "/logout").catch(() => null); store.set(null); setSignedIn(null); }} onExpired={() => { store.set(null); setSignedIn(null); }} />;
+  return <Mailbox me={signedIn} onSignOut={async () => { await wm("POST", "/logout").catch(() => null); await offline.clear(signedIn.address); offline.use(null); store.set(null); setSignedIn(null); }} onExpired={() => { offline.use(null); store.set(null); setSignedIn(null); }} />;
 }
 
 function MailboxSignIn({ onDone }: { onDone: (m: { address: string; name: string }) => void }) {
@@ -89,6 +93,7 @@ function MailboxSignIn({ onDone }: { onDone: (m: { address: string; name: string
 
 function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: string }; onSignOut: () => void; onExpired: () => void }) {
   const { notify } = useStore();
+  useEffect(() => { offline.use(me.address); void keep("/me", me); }, [me]);
   const [folders, setFolders] = useState<Folder[]>([]);
   const [folder, setFolder] = useState("INBOX");
   const [page, setPage] = useState(1);
@@ -100,17 +105,19 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [prefs, setPrefs] = useState<MailPrefs | null>(null);
   const [settings, setSettings] = useState(false);
   const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks" | "notes">("mail");
-  const failed = useCallback((e: ApiError) => { if (e.status === 401) { notify(e.message); onExpired(); } else setErr(e.message); }, [notify, onExpired]);
+  // Kept in a ref so loaders don't re-run (and screens don't reload) whenever a toast or the parent re-renders.
+  const cb = useRef({ notify, onExpired }); cb.current = { notify, onExpired };
+  const failed = useCallback((e: ApiError) => { if (e.status === 401) { cb.current.notify(e.message); cb.current.onExpired(); } else setErr(e.message); }, []);
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   useEffect(() => { serverMeta().then(setMeta).catch(() => null); }, []);
 
   const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
     try { return await p; } catch (e) {
       const x = e as ApiError;
-      if (x.status === 401) { notify(x.message); onExpired(); return undefined; }
+      if (x.status === 401) { cb.current.notify(x.message); cb.current.onExpired(); return undefined; }
       setErr(x.message); return undefined;
     }
-  }, [notify, onExpired]);
+  }, []);
 
   const loadFolders = useCallback(async () => { const f = await guard(wm<Folder[]>("GET", "/folders")); if (f) setFolders(f); }, [guard]);
   const loadList = useCallback(async () => {
@@ -196,7 +203,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       {view === "notes" && <NotesView onFail={failed} />}
       {view === "mail" && <>
       {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">Automatic reply is on{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>Change</button></div>}
-      {settings && prefs ? <MailSettings prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
+      {settings && prefs ? <MailSettings address={me.address} name={me.name} prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
 
       <div className="grid lg:grid-cols-[220px_minmax(300px,420px)_1fr] gap-3 mt-4">
         <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label="Folders">

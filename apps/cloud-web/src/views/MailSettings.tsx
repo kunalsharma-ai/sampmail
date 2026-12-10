@@ -6,6 +6,8 @@ import { ApiError } from "@/lib/api";
 import { wm } from "@/lib/webmail";
 import { useStore } from "@/lib/store";
 import { Toggle } from "@/views/LiveAdmin";
+import { keep, offline } from "@/lib/offline";
+import { usePwa } from "@/lib/pwa";
 
 type Field = "from" | "to" | "subject" | "header" | "size";
 type Op = "contains" | "is" | "starts" | "ends" | "over" | "under";
@@ -25,9 +27,9 @@ const ACTIONS: { v: ActionType; label: string }[] = [
 const newRule = (): Rule => ({ name: "", enabled: true, match: "all", conditions: [{ field: "from", op: "contains", value: "" }], actions: [{ type: "move", folder: "" }] });
 
 /** Signature, automatic reply and mail rules for the open mailbox. */
-export function MailSettings({ prefs, folders, onChange, onClose, onExpired }: { prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
-  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "import">("signature");
-  const tabs = [["signature", "Signature"], ["vacation", "Automatic reply"], ["rules", "Rules"], ["import", "Import mail"]] as const;
+export function MailSettings({ address, name, prefs, folders, onChange, onClose, onExpired }: { address: string; name: string; prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
+  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "import" | "device">("signature");
+  const tabs = [["signature", "Signature"], ["vacation", "Automatic reply"], ["rules", "Rules"], ["import", "Import mail"], ["device", "This device"]] as const;
   return (
     <div className="glass p-4 mt-4 grid gap-4 max-w-[980px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -39,6 +41,7 @@ export function MailSettings({ prefs, folders, onChange, onClose, onExpired }: {
       </div>
       {tab === "signature" && <SignatureTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
       {tab === "import" && <ImportTab onExpired={onExpired} />}
+      {tab === "device" && <DeviceTab address={address} name={name} />}
       {(tab === "vacation" || tab === "rules") && !prefs.rulesAvailable && (
         <p className="muted m-0">Automatic replies and rules aren't switched on for this server yet. The hosting team turns them on by connecting the mail server's rules service (ManageSieve).</p>)}
       {tab === "vacation" && prefs.rulesAvailable && <VacationTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
@@ -238,6 +241,38 @@ function ImportTab({ onExpired }: { onExpired: () => void }) {
             {j.folders.length > 0 && <details><summary className="cursor-pointer text-[13px]">Folders</summary><ul className="text-[13px] muted m-0 mt-1 pl-4">{j.folders.map((x) => <li key={x.source}>{x.source}{x.target !== x.source ? ` → ${x.target}` : ""}: {x.copied}/{x.total}</li>)}</ul></details>}
           </li>);
       })}</ul>}
+    </div>
+  );
+}
+
+function DeviceTab({ address, name }: { address: string; name: string }) {
+  const { notify } = useStore();
+  const pwa = usePwa();
+  const [on, setOn] = useState(() => offline.enabled(address));
+  const [count, setCount] = useState<number | null>(null);
+  useEffect(() => { void offline.count(address).then(setCount); }, [address, on]);
+  const toggle = async (v: boolean) => {
+    await offline.set(address, v); setOn(v);
+    if (v) await keep("/me", { address, name });
+    notify(v ? "Mail you open from now on is kept on this device for reading offline." : "Mail kept on this device was deleted.");
+  };
+  return (
+    <div className="grid gap-4 max-w-[760px]">
+      <div className="flex gap-3 items-start p-3 rounded-[12px]" style={{ background: "var(--surface)" }}>
+        <div className="flex-1">
+          <div className="font-semibold">Keep mail on this device for reading offline</div>
+          <div className="text-[13px] muted">Folders, message lists and messages you open, plus contacts, calendar, tasks and notes, are kept in this browser so you can still read them when the connection drops. Attachments aren&rsquo;t kept. Closing the mailbox or signing out deletes it all. Don&rsquo;t turn this on on a shared or public computer.</div>
+          {on && count !== null && <div className="text-[13px] mt-1" style={{ color: "#00CFA6" }}>{count} item{count === 1 ? "" : "s"} kept on this device.</div>}
+        </div>
+        <Toggle on={on} label="Keep mail on this device" onChange={(v) => void toggle(v)} />
+      </div>
+      <div className="flex gap-3 items-center flex-wrap p-3 rounded-[12px]" style={{ background: "var(--surface)" }}>
+        <div className="flex-1 min-w-[220px]">
+          <div className="font-semibold">Install SampMail as an app</div>
+          <div className="text-[13px] muted">{pwa.installed ? "SampMail is installed on this device." : pwa.canInstall ? "Opens in its own window, from your dock, Start menu or home screen, and loads without a connection." : "In Chrome or Edge, use Install in the address bar. On an iPhone or iPad, tap Share, then Add to Home Screen."}</div>
+        </div>
+        {pwa.canInstall && !pwa.installed && <button className="btn btn-primary" onClick={() => void pwa.install()}>Install</button>}
+      </div>
     </div>
   );
 }

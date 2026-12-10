@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { OfflineBanner } from "./OfflineBanner";
 import { useBrand } from "@/lib/brand";
 import { themes, type ThemeId } from "@sampmail/fluent-4d";
 import { ChevronsLeft, ChevronsRight, LifeBuoy, Menu, Palette, Plus, Search, Star } from "lucide-react";
@@ -169,6 +170,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         )}
 
+        <OfflineBanner />
         <main id="sm-main" tabIndex={-1} className="flex-1 overflow-y-auto px-3 sm:px-5 pb-10 pt-4 outline-none">{children}</main>
       </div>
 
