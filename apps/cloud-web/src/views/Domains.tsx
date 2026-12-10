@@ -98,13 +98,15 @@ function DemoDomains() {
               const isOpen = open === c.id || expert;
               return (
                 <li key={c.id} className="rounded-[16px] border border-[var(--border)]" style={{ background: "var(--surface)" }}>
-                  <button className="w-full flex items-center gap-3 p-3 text-left bg-transparent border-0 cursor-pointer" aria-expanded={isOpen} onClick={() => setOpen(open === c.id ? null : c.id)}>
-                    <span className={`dot ${s.tone}`} />
-                    <span className="flex-1"><b>{c.label}</b><span className="block text-[13px] muted">{PLAIN[c.id]}</span></span>
-                    <span className={`chip ${s.tone}`}>{s.label}</span>
-                    {GUIDE[c.id] && <InfoButton id={GUIDE[c.id]!} />}
-                    {!expert && <ChevronDown size={16} className="muted" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />}
-                  </button>
+                  <div className="flex items-center">
+                    <button className="flex-1 min-w-0 flex items-center gap-3 p-3 text-left bg-transparent border-0 cursor-pointer" aria-expanded={isOpen} onClick={() => setOpen(open === c.id ? null : c.id)}>
+                      <span className={`dot ${s.tone}`} />
+                      <span className="flex-1"><b>{c.label}</b><span className="block text-[13px] muted">{PLAIN[c.id]}</span></span>
+                      <span className={`chip ${s.tone}`}>{s.label}</span>
+                      {!expert && <ChevronDown size={16} className="muted" style={{ transform: isOpen ? "rotate(180deg)" : undefined }} />}
+                    </button>
+                    {GUIDE[c.id] && <span className="pr-3"><InfoButton id={GUIDE[c.id]!} /></span>}
+                  </div>
                   {isOpen && (
                     <div className="px-3 pb-3 grid gap-3">
                       {c.status !== "pass" && TROUBLE[c.id] && (

@@ -195,7 +195,7 @@ function DemoSecurity() {
           {([["mail", "Email in mailboxes", ["1 year", "3 years", "7 years", "Forever"]], ["trash", "Deleted items (recoverable)", ["7 days", "30 days", "90 days"]], ["logs", "Delivery and audit logs", ["90 days", "1 year", "3 years"]]] as const).map(([k, l, opts]) => (
             <div key={k} className="flex gap-3 items-center flex-wrap p-3 rounded-[12px]" style={{ background: "var(--surface)" }}>
               <div className="flex-1 min-w-[180px] text-[14px] font-semibold">{l}</div>
-              <div className="tabs" role="radiogroup" aria-label={l}>{opts.map((o) => <button key={o} role="radio" aria-checked={ret[k] === o} aria-selected={ret[k] === o} className="tab" onClick={() => setRet({ ...ret, [k]: o })}>{o}</button>)}</div>
+              <div className="tabs" role="radiogroup" aria-label={l}>{opts.map((o) => <button key={o} role="radio" aria-checked={ret[k] === o} className="tab" onClick={() => setRet({ ...ret, [k]: o })}>{o}</button>)}</div>
             </div>
           ))}
           <div className="flex gap-3 items-start p-3 rounded-[12px]" style={{ background: "var(--surface)" }}>

@@ -244,3 +244,30 @@ jobs:
       - name: Grafana log
         if: failure()
         run: docker logs grafana 2>&1 | tail -50
+
+  # Accessibility (WCAG 2.2 AA with axe-core) on every screen in all ten themes, and no sideways scrolling at
+  # phone width. The web app is built without an API address, so every screen shows its sample data.
+  accessibility:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Browser for the test
+        run: npm i --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
+      - name: Build the web app
+        run: npm run build -w @sampmail/cloud-web
+      - name: Every screen, every theme
+        working-directory: apps/cloud-web
+        run: |
+          (cd out && python3 -m http.server 8777 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          sleep 1
+          WEB_URL=http://127.0.0.1:8777/ SHOTS_DIR=/tmp/a11y-shots node e2e/a11y.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-screens
+          path: /tmp/a11y-shots

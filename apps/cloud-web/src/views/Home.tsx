@@ -86,14 +86,14 @@ export function Home() {
       </div>
       <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(230px,1fr))]">
         {actions.map((a) => (
-          <div key={a.id} data-tour={`card-${a.id}`} className="glass lum-border card-lift p-4 flex flex-col gap-3 cursor-pointer" role="button" tabIndex={0}
-            onClick={() => go(a.route)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(a.route); } }}>
+          <div key={a.id} data-tour={`card-${a.id}`} className="glass lum-border card-lift card-link p-4 flex flex-col gap-3 cursor-pointer relative">
             <div className="flex items-start justify-between">
               <div className="dim-icon" style={{ ["--c1" as string]: a.c1, ["--c2" as string]: a.c2 }}><a.icon size={22} /></div>
-              {a.guide && <InfoButton id={a.guide} />}
+              {a.guide && <span className="relative z-10"><InfoButton id={a.guide} /></span>}
             </div>
             <div>
-              <div className="font-bold text-[16px]">{a.title}</div>
+              {/* The title is the card's one button; its ::after covers the card so the whole card is clickable. */}
+              <button type="button" className="card-link-target font-bold text-[16px] text-left" onClick={() => go(a.route)}>{a.title}</button>
               <div className="text-[13px] muted">{a.desc}</div>
             </div>
           </div>

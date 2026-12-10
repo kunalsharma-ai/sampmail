@@ -140,7 +140,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="hidden md:flex items-center gap-1.5 ml-auto">
             <div className="tabs" role="radiogroup" aria-label={t("Interface mode")}>
               {MODES.map(([m, label]) => (
-                <button key={m} role="radio" aria-checked={prefs.mode === m} aria-selected={prefs.mode === m} className="tab" onClick={() => setPrefs({ mode: m })}>{t(label)}</button>
+                <button key={m} role="radio" aria-checked={prefs.mode === m} className="tab" onClick={() => setPrefs({ mode: m })}>{t(label)}</button>
               ))}
             </div>
             <InfoButton id="interface-modes" />
@@ -159,7 +159,7 @@ export function Shell({ children }: { children: ReactNode }) {
         {/* mode switch on small screens */}
         <div className="md:hidden mx-3 mt-2 flex items-center gap-2">
           <div className="tabs flex-1" role="radiogroup" aria-label={t("Interface mode")}>
-            {MODES.map(([m, label]) => <button key={m} role="radio" aria-checked={prefs.mode === m} aria-selected={prefs.mode === m} className="tab flex-1" onClick={() => setPrefs({ mode: m })}>{t(label)}</button>)}
+            {MODES.map(([m, label]) => <button key={m} role="radio" aria-checked={prefs.mode === m} className="tab flex-1" onClick={() => setPrefs({ mode: m })}>{t(label)}</button>)}
           </div>
           <InfoButton id="interface-modes" />
         </div>

@@ -62,7 +62,7 @@ export function SharedInbox() {
       <section aria-label="Shared conversations" className="glass overflow-hidden flex flex-col">
         <div className="p-3 border-b border-[var(--border)]">
           <div className="text-[13px] muted">Shared mailbox</div><b className="text-[15px] break-all">support@myfrequentrewards.com</b>
-          <div className="tabs mt-2" role="radiogroup" aria-label="View">{([["open", "Open"], ["mine", "Mine"], ["all", "All"]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={view === k} aria-selected={view === k} className="tab" onClick={() => setView(k)}>{l}</button>)}</div>
+          <div className="tabs mt-2" role="radiogroup" aria-label="View">{([["open", "Open"], ["mine", "Mine"], ["all", "All"]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={view === k} className="tab" onClick={() => setView(k)}>{l}</button>)}</div>
         </div>
         <ul className="list-none m-0 p-1.5 overflow-y-auto">
           {list.map((x) => (
@@ -114,8 +114,8 @@ export function SharedInbox() {
 
         <div className="grid gap-2 p-3 rounded-[14px]" style={{ background: "var(--surface)" }}>
           <div className="tabs justify-self-start" role="radiogroup" aria-label="Reply type">
-            <button role="radio" aria-checked={!internal} aria-selected={!internal} className="tab" onClick={() => setInternal(false)}>Reply to customer</button>
-            <button role="radio" aria-checked={internal} aria-selected={internal} className="tab" onClick={() => setInternal(true)}>Internal note</button>
+            <button role="radio" aria-checked={!internal} className="tab" onClick={() => setInternal(false)}>Reply to customer</button>
+            <button role="radio" aria-checked={internal} className="tab" onClick={() => setInternal(true)}>Internal note</button>
           </div>
           <textarea className="input min-h-[80px]" aria-label={internal ? "Internal note" : "Reply"} placeholder={internal ? "Only your team sees this. Type @ to mention someone." : `Reply to ${c.from}`} value={note} onChange={(e) => setNote(e.target.value)} />
           <button className="btn btn-primary justify-self-start" onClick={post}><Send size={15} /> {internal ? "Add note" : "Send reply"}</button>

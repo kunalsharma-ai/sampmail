@@ -88,7 +88,7 @@ export function StudioEditor({ t, setT, sample, setSample, kind, setKind, initia
         <section className="glass p-3 grid gap-3 content-start" aria-label="Blocks">
           <Field label="Subject" value={t.subject} onChange={(v) => setT({ ...t, subject: v })} />
           <Field label="Preview text" value={t.preheader} onChange={(v) => setT({ ...t, preheader: v })} />
-          <div className="tabs" role="radiogroup" aria-label="Email type">{(["transactional", "marketing"] as const).map((k) => <button key={k} role="radio" aria-checked={kind === k} aria-selected={kind === k} className="tab" onClick={() => setKind(k)}>{k === "marketing" ? "Marketing" : "Transactional"}</button>)}</div>
+          <div className="tabs" role="radiogroup" aria-label="Email type">{(["transactional", "marketing"] as const).map((k) => <button key={k} role="radio" aria-checked={kind === k} className="tab" onClick={() => setKind(k)}>{k === "marketing" ? "Marketing" : "Transactional"}</button>)}</div>
           <ul className="list-none m-0 p-0 grid gap-1.5">
             {t.blocks.map((x, i) => (
               <li key={x.id} draggable onDragStart={() => setDrag(x.id)} onDragOver={(e) => e.preventDefault()} onDrop={() => dropOn(x.id)}

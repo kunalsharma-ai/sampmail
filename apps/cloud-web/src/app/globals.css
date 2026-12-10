@@ -36,3 +36,9 @@ ul.pl-5, ol.pl-5 { list-style: revert; }
 .feature-row { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border); background: var(--surface); transition: border-color 0.2s, background 0.2s; }
 .feature-row[data-on="false"] { border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); background: color-mix(in srgb, var(--danger) 7%, var(--surface)); }
 .feature-row[data-on="false"] .dim-icon { filter: grayscale(0.85); opacity: 0.7; }
+
+/* Cards that act as one link: the title button's ::after covers the card (no buttons nested inside buttons). */
+.card-link-target { cursor: pointer; }
+.card-link-target::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.card-link-target:focus-visible { outline: none; }
+.card-link:has(.card-link-target:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
