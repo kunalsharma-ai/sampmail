@@ -9,7 +9,7 @@ export const hasDovecot = (() => { try { execFileSync("dovecot", ["--version"], 
  * Starts a real Dovecot (IMAP, no TLS, localhost only) that signs mailboxes in through the API's mail_users view,
  * configured the way docs/infrastructure/mail-servers.md describes. For tests on machines where Dovecot is installed.
  */
-export async function startDovecot(databaseUrl: string, opts: { submissionPort?: number } = {}): Promise<{ port: number; sievePort: number; lmtpPort: number; dir: string; stop: () => void }> {
+export async function startDovecot(databaseUrl: string, opts: { submissionPort?: number; master?: { user: string; password: string } } = {}): Promise<{ port: number; sievePort: number; lmtpPort: number; dir: string; stop: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), "sm-dovecot-"));
   const u = new URL(databaseUrl);
   const port = 20000 + Math.floor(Math.random() * 20000), sievePort = port + 1, lmtpPort = port + 2;
@@ -29,10 +29,12 @@ export async function startDovecot(databaseUrl: string, opts: { submissionPort?:
     `service lmtp {\n  inet_listener lmtp {\n    address = 127.0.0.1\n    port = ${lmtpPort}\n  }\n}`, "ssl = no",
     "disable_plaintext_auth = no", "auth_mechanisms = plain login", "mail_uid = nobody", "mail_gid = nogroup", "first_valid_uid = 0",
     "namespace inbox {\n  inbox = yes\n  separator = /\n  mailbox Sent {\n    special_use = \\Sent\n    auto = subscribe\n  }\n  mailbox Trash {\n    special_use = \\Trash\n    auto = subscribe\n  }\n  mailbox Drafts {\n    special_use = \\Drafts\n    auto = subscribe\n  }\n}",
+    ...(opts.master ? ["auth_master_user_separator = *", `passdb {\n  driver = passwd-file\n  args = ${dir}/master-users\n  master = yes\n}`] : []),
     `passdb {\n  driver = sql\n  args = ${dir}/sql.conf\n}`, `userdb {\n  driver = sql\n  args = ${dir}/sql.conf\n}`,
     `service imap-login {\n  inet_listener imap {\n    port = ${port}\n  }\n  inet_listener imaps {\n    port = 0\n  }\n}`,
     "service pop3-login {\n  inet_listener pop3 {\n    port = 0\n  }\n}",
   ].join("\n"));
+  if (opts.master) writeFileSync(join(dir, "master-users"), `${opts.master.user}:{PLAIN}${opts.master.password}\n`);
   execFileSync("chmod", ["-R", "a+rwx", dir]);
   const proc: ChildProcess = spawn("dovecot", ["-F", "-c", join(dir, "dovecot.conf")], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 1500));

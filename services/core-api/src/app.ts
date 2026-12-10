@@ -12,7 +12,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   // Writing mail in webmail carries attachments (base64), so those two routes take larger bodies.
   const big = Math.ceil(((config.webmail?.maxAttachmentBytes ?? 7 * 1048576) * 4) / 3) + 2_000_000;
-  if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts"], json({ limit: big }));
+  if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts", "/v1/webmail/schedule"], json({ limit: big }));
   // Contact imports and campaign content are bigger than ordinary requests.
   app.use(/^\/v1\/orgs\/[^/]+\/(lists\/[^/]+\/import|campaigns(\/[^/]+)?|automations(\/[^/]+)?|designs(\/[^/]+)?)$/, json({ limit: "6mb" }));
   // Documents and pictures for AI analysis and AI Studio apps (10 MB files, base64-encoded).
