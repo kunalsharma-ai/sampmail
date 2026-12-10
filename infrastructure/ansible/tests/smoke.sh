@@ -10,6 +10,7 @@ maildir=/var/vmail/$D/anita
 count() { find "$maildir"/new "$maildir"/cur -type f 2>/dev/null | wc -l; }
 wait_for() { # wait_for <seconds> <command…>
   local t=$1; shift; for _ in $(seq "$t"); do "$@" && return 0; sleep 1; done; return 1; }
+more_than() { [ "$(count)" -gt "$1" ]; }
 newest() { ls -t "$maildir"/new/* "$maildir"/cur/* 2>/dev/null | head -1; }
 
 # 1. Postfix reads SampMail's database.
@@ -28,11 +29,11 @@ pass "dovecot sign-in"
 # 3. Incoming mail on port 25: mailbox, alias, unknown address, spam and virus.
 before=$(count)
 out=$(swaks --server 127.0.0.1:25 --from ravi@partner.example --to "$A" --header "Subject: smoke inbound" --body "hello anita" 2>&1) || fail "delivery to mailbox" "$out"
-wait_for 30 test "$(count)" -gt "$before" || fail "message never reached the maildir" "$(journalctl -u postfix -u dovecot --no-pager -n 40)"
+wait_for 30 more_than "$before" || fail "message never reached the maildir" "$(journalctl -u postfix -u dovecot --no-pager -n 40)"
 pass "delivery over port 25"
 before=$(count)
 out=$(swaks --server 127.0.0.1:25 --from ravi@partner.example --to "sales@$D" --header "Subject: smoke alias" 2>&1) || fail "delivery to alias" "$out"
-wait_for 30 test "$(count)" -gt "$before" || fail "alias message never arrived"
+wait_for 30 more_than "$before" || fail "alias message never arrived"
 pass "alias delivery"
 out=$(swaks --server 127.0.0.1:25 --from ravi@partner.example --to "nobody@$D" 2>&1) && fail "unknown address accepted" "$out"
 echo "$out" | grep -q "550" || fail "unknown address not refused with 550" "$out"
@@ -60,7 +61,7 @@ for port in 587 465; do
   out=$(swaks --server 127.0.0.1:$port "${tls[@]}" --auth LOGIN --auth-user "$A" --auth-password "$PW" --from "ceo@$D" --to "$A" 2>&1) && fail "submission $port as someone else accepted" "$out"
   before=$(count)
   out=$(swaks --server 127.0.0.1:$port "${tls[@]}" --auth LOGIN --auth-user "$A" --auth-password "$PW" --from "sales@$D" --to "$A" --header "Subject: smoke submit $port" 2>&1) || fail "submission $port" "$out"
-  wait_for 30 test "$(count)" -gt "$before" || fail "submitted message never arrived"
+  wait_for 30 more_than "$before" || fail "submitted message never arrived"
   grep -q "^DKIM-Signature:.*d=$D" "$(newest)" || grep -A3 "^DKIM-Signature" "$(newest)" | grep -q "d=$D" || fail "submitted mail not DKIM-signed for $D" "$(head -40 "$(newest)")"
 done
 pass "submission on 587 and 465 with DKIM"
