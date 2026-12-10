@@ -50,18 +50,18 @@ await p.click("text=Save billing details"); await p.waitForSelector("text=Billin
 await shot("02-billing-details");
 
 await p.click("role=tab[name='Plan and usage']"); await p.click("text=Choose Business");
-await p.fill("#b-seats", "5"); await p.waitForSelector("text=₹745 a month plus 18% GST");
+await p.fill("#b-seats", "5"); await p.waitForSelector("text=/₹745 a month plus 18% GST\\. Billed yearly: ₹8,940 for 12 months/");
 await shot("03-choose-business");
 await p.click("form[aria-label='Choose Business'] button:has-text('Confirm')");
 await p.waitForSelector("[role=tab][aria-selected=true]:has-text('Invoices')");
-await p.waitForSelector("text=₹879.10"); await p.waitForSelector("text=/Due /");
+await p.waitForSelector("text=₹10,549.20"); await p.waitForSelector("text=/Due /");
 await shot("04-invoices");
 
 await p.click("button.mono"); await p.waitForSelector("#invoice-frame");
 const f = p.frameLocator("#invoice-frame");
 await f.locator("text=Tax invoice").waitFor();
 const inv = await f.locator("body").innerText();
-for (const s of ["Acme Retail Pvt Ltd", "27AAPFU0939F1ZV", "07AAACB5343E1Z3", "IGST 18%", "₹134.10", "₹879.10", "998315", "Place of supply: Maharashtra"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
+for (const s of ["Acme Retail Pvt Ltd", "27AAPFU0939F1ZV", "07AAACB5343E1Z3", "IGST 18%", "₹1,609.20", "₹10,549.20", "998315", "Place of supply: Maharashtra"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
 await shot("05-invoice");
 await docShot(p, "05b-invoice-document");
 
@@ -70,7 +70,7 @@ const pg = require("pg"); const db = new pg.Client({ connectionString: process.e
 await db.query("UPDATE invoices SET status = 'paid', paid_at = now(), payment_ref = 'UTR123456' WHERE org_id = (SELECT id FROM organisations WHERE name = $1)", [`Acme Retail ${RUN}`]);
 await db.end();
 await p.click("text=Invoices >> nth=-1"); await p.click("role=tab[name='Plan and usage']");
-await p.click("button[aria-label=Refresh]"); await p.waitForSelector("text=5 seats · ₹745 a month plus 18% GST");
+await p.click("button[aria-label=Refresh]"); await p.waitForSelector("text=5 seats · ₹745 a month plus 18% GST, billed yearly");
 await shot("06-plan-active");
 await p.click("role=tab[name='Invoices']"); await p.waitForSelector("text=/Paid /");
 await p.click("button.mono"); await f.locator(".stamp").waitFor();
