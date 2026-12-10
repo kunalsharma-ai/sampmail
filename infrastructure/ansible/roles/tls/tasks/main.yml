@@ -34,10 +34,9 @@
       changed_when: false
 
 - name: Self-signed certificate (tests only; mail providers won't trust it)
-  # The common name can hold 64 characters; clients check the full host name in subjectAltName.
   ansible.builtin.command:
     cmd: >-
-      openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN={{ sampmail_hostname if sampmail_hostname | length <= 64 else sampmail_hostname[:64] }}"
+      openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN={{ sampmail_hostname[:64] }}"
       -addext "subjectAltName=DNS:{{ sampmail_hostname }}" -keyout {{ tls_dir }}/key.pem -out {{ tls_dir }}/cert.pem
     creates: "{{ tls_dir }}/cert.pem"
   when: tls_mode == 'selfsigned'

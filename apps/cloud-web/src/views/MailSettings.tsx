@@ -28,8 +28,8 @@ const newRule = (): Rule => ({ name: "", enabled: true, match: "all", conditions
 
 /** Signature, automatic reply and mail rules for the open mailbox. */
 export function MailSettings({ address, name, prefs, folders, onChange, onClose, onExpired }: { address: string; name: string; prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
-  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "import" | "device">("signature");
-  const tabs = [["signature", "Signature"], ["vacation", "Automatic reply"], ["rules", "Rules"], ["import", "Import mail"], ["device", "This device"]] as const;
+  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "smime" | "import" | "device">("signature");
+  const tabs = [["signature", "Signature"], ["vacation", "Automatic reply"], ["rules", "Rules"], ["smime", "Security (S/MIME)"], ["import", "Import mail"], ["device", "This device"]] as const;
   return (
     <div className="glass p-4 mt-4 grid gap-4 max-w-[980px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -40,6 +40,7 @@ export function MailSettings({ address, name, prefs, folders, onChange, onClose,
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn btn-sm ${tab === k ? "btn-primary" : ""}`} onClick={() => setTab(k)}>{l}{k === "vacation" && prefs.vacation.enabled ? " · on" : ""}{k === "rules" && prefs.rules.length ? ` · ${prefs.rules.length}` : ""}</button>)}
       </div>
       {tab === "signature" && <SignatureTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
+      {tab === "smime" && <SmimeTab onExpired={onExpired} />}
       {tab === "import" && <ImportTab onExpired={onExpired} />}
       {tab === "device" && <DeviceTab address={address} name={name} />}
       {(tab === "vacation" || tab === "rules") && !prefs.rulesAvailable && (
@@ -273,6 +274,54 @@ function DeviceTab({ address, name }: { address: string; name: string }) {
         </div>
         {pwa.canInstall && !pwa.installed && <button className="btn btn-primary" onClick={() => void pwa.install()}>Install</button>}
       </div>
+    </div>
+  );
+}
+
+interface SmimeStatus { certificate: { subject: string; issuer: string; validFrom: string; validTo: string; fingerprint: string; trusted: boolean } | null; signByDefault: boolean; encryptByDefault: boolean; knownPeople: number }
+
+function SmimeTab({ onExpired }: { onExpired: () => void }) {
+  const { busy, run, field, Errors } = useSave(onExpired);
+  const [st, setSt] = useState<SmimeStatus | null>(null);
+  const [file, setFile] = useState<{ name: string; b64: string } | null>(null);
+  const [pass, setPass] = useState("");
+  useEffect(() => { wm<SmimeStatus>("GET", "/smime").then(setSt).catch((e) => { if ((e as ApiError).status === 401) onExpired(); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = async (f: File | undefined) => {
+    if (!f) return;
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+    setFile({ name: f.name, b64: btoa(bin) });
+  };
+  const install = async (e: React.FormEvent) => {
+    e.preventDefault(); if (!file) return;
+    const r = await run(() => wm<SmimeStatus>("POST", "/smime", { file: file.b64, passphrase: pass }), "Certificate added. Your mail will be signed.");
+    if (r) { setSt(r); setFile(null); setPass(""); }
+  };
+  const prefs = async (p: { signByDefault: boolean; encryptByDefault: boolean }) => { const r = await run(() => wm<SmimeStatus>("PUT", "/smime/prefs", p), "Saved."); if (r) setSt(r); };
+  const remove = async () => { if (!window.confirm("Remove your certificate? Encrypted mail you received can't be opened here without it.")) return; const r = await run(() => wm<SmimeStatus>("DELETE", "/smime"), "Certificate removed."); if (r) setSt(r); };
+  if (!st) return <span className="muted" role="status">Loading…</span>;
+  const c = st.certificate;
+  return (
+    <div className="grid gap-4 max-w-[760px]">
+      <p className="m-0 muted">S/MIME signs your mail so people can tell it really came from you and wasn&rsquo;t changed, and encrypts it so only the people it&rsquo;s for can read it. You need a certificate for your address from a certificate authority (or your company&rsquo;s own). Your private key is stored locked with your mailbox password: if that password changes, add the certificate again.</p>
+      {c ? (
+        <div className="rounded-[12px] p-3 grid gap-2" style={{ background: "rgba(0,207,166,0.08)", border: "1px solid rgba(0,207,166,0.4)" }}>
+          <div className="flex items-center gap-2 flex-wrap"><strong className="flex-1">Your certificate</strong><span className="chip" style={{ color: c.trusted ? "#00CFA6" : "#E7C58B" }}>{c.trusted ? "From a known authority" : "Authority not in the public list"}</span></div>
+          <div className="text-[13px] grid gap-0.5"><span><span className="muted">For </span>{c.subject}</span><span><span className="muted">Issued by </span>{c.issuer}</span><span><span className="muted">Valid until </span>{new Date(c.validTo).toLocaleDateString([], { dateStyle: "medium" })}</span></div>
+          <Row label="Sign every message by default"><Toggle on={st.signByDefault} label="Sign every message by default" onChange={(v) => void prefs({ signByDefault: v, encryptByDefault: st.encryptByDefault })} /></Row>
+          <Row label="Encrypt by default" hint="Only works for people who have sent you signed mail; you can switch it off per message."><Toggle on={st.encryptByDefault} label="Encrypt by default" onChange={(v) => void prefs({ signByDefault: st.signByDefault, encryptByDefault: v })} /></Row>
+          <span className="text-[13px] muted">{st.knownPeople} {st.knownPeople === 1 ? "person has" : "people have"} sent you signed mail, so you can encrypt to them.</span>
+          <button className="btn btn-sm justify-self-start" onClick={() => void remove()} disabled={busy}><Trash2 size={14} /> Remove certificate</button>
+        </div>
+      ) : <p className="m-0">No certificate yet.</p>}
+      <form className="grid gap-3" onSubmit={install} aria-label="Add a certificate" noValidate>
+        <div className="field"><label htmlFor="sm-file">{c ? "Replace with another certificate" : "Certificate file (.p12 or .pfx)"}</label>
+          <input id="sm-file" type="file" accept=".p12,.pfx,application/x-pkcs12" className="input" onChange={(e) => void pick(e.target.files?.[0])} />
+          {field("file") && <span className="text-[12px] tone-danger">{field("file")}</span>}</div>
+        <div className="field"><label htmlFor="sm-pass">The file&rsquo;s password</label><input id="sm-pass" type="password" className="input" autoComplete="off" value={pass} onChange={(e) => setPass(e.target.value)} />{field("passphrase") && <span className="text-[12px] tone-danger">{field("passphrase")}</span>}</div>
+        <Errors />
+        <button className="btn btn-primary justify-self-start" type="submit" disabled={busy || !file}>{busy ? "Checking…" : "Add certificate"}</button>
+      </form>
     </div>
   );
 }
