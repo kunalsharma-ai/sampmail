@@ -270,21 +270,26 @@ export class WebmailService {
     try { await c.messageDelete(String(uid), { uid: true }); } finally { lock.release(); }
   }
 
-  async send(ctx: Ctx, b: ComposeInput & { draftUid?: number }) {
+  /** Hands a built message to the mail server's submission port, signed in as the mailbox. */
+  async submit(ctx: Ctx, to: string[], raw: Buffer | string) {
     const cfg = this.cfg;
-    const needsImap = !!b.include?.indexes.length;
-    const raw = needsImap ? await this.withImap(ctx, (c) => this.compose(ctx, c, b, false)) : await this.compose(ctx, null, b, false);
     const t = nodemailer.createTransport({
       host: cfg.smtp.host, port: cfg.smtp.port, secure: cfg.smtp.tls === "tls", requireTLS: cfg.smtp.tls === "starttls", ignoreTLS: cfg.smtp.tls === "none",
       auth: { user: ctx.address, pass: ctx.password }, tls: { rejectUnauthorized: cfg.rejectUnauthorized }, connectionTimeout: 10_000,
     });
     try {
-      await t.sendMail({ envelope: { from: ctx.address, to: [...b.to, ...b.cc, ...b.bcc] }, raw });
+      await t.sendMail({ envelope: { from: ctx.address, to }, raw });
     } catch (e) {
       const err = e as { responseCode?: number; response?: string; message: string };
       if (err.responseCode === 535) throw new UnauthorizedException({ error: "mailbox_signed_out", message: "The mailbox password has changed. Sign in again." });
       throw new BadRequestException({ error: "send_failed", message: `The mail server didn't accept the message: ${err.response ?? err.message}` });
     } finally { t.close(); }
+  }
+
+  async send(ctx: Ctx, b: ComposeInput & { draftUid?: number }) {
+    const needsImap = !!b.include?.indexes.length;
+    const raw = needsImap ? await this.withImap(ctx, (c) => this.compose(ctx, c, b, false)) : await this.compose(ctx, null, b, false);
+    await this.submit(ctx, [...b.to, ...b.cc, ...b.bcc], raw);
     // Keep a copy in Sent. If that fails the message has still gone, so say so rather than fail.
     let savedToSent = true;
     try {
