@@ -42,7 +42,7 @@ export class WebmailService {
     return this.config.webmail;
   }
 
-  private imap(user: string, pass: string) {
+  imap(user: string, pass: string) {
     const c = this.cfg;
     return new ImapFlow({
       host: c.imap.host, port: c.imap.port, secure: c.imap.tls === "tls", doSTARTTLS: c.imap.tls === "starttls" ? true : c.imap.tls === "none" ? false : undefined,
@@ -51,7 +51,7 @@ export class WebmailService {
   }
 
   /** Runs fn with a signed-in IMAP connection and always signs out afterwards. */
-  private async withImap<T>(ctx: Ctx, fn: (c: ImapFlow) => Promise<T>): Promise<T> {
+  async withImap<T>(ctx: Ctx, fn: (c: ImapFlow) => Promise<T>): Promise<T> {
     const c = this.imap(ctx.address, ctx.password);
     try {
       await c.connect();
@@ -216,7 +216,7 @@ export class WebmailService {
   }
 
   /** Path of the folder with a special use, creating it (with `fallback` as name) when the server has none. */
-  private async special(c: ImapFlow, use: string, fallback: string) {
+  async special(c: ImapFlow, use: string, fallback: string) {
     const list = await c.list();
     const f = list.find((x) => x.specialUse === use) ?? list.find((x) => x.path.toLowerCase() === fallback.toLowerCase());
     if (f) return f.path;
@@ -228,7 +228,7 @@ export class WebmailService {
    * Builds the message: new files from the browser plus any attachments kept from a stored message (forwarding, or
    * editing a draft), within the size limit. Bcc stays in the built message only when keepBcc (drafts).
    */
-  private async compose(ctx: Ctx, c: ImapFlow | null, b: ComposeInput, keepBcc: boolean) {
+  async compose(ctx: Ctx, c: ImapFlow | null, b: ComposeInput, keepBcc: boolean) {
     const cfg = this.cfg;
     const files: { filename: string; contentType: string; content: Buffer }[] = b.attachments.map((a) => ({ filename: a.filename, contentType: a.contentType || "application/octet-stream", content: Buffer.from(a.content, "base64") }));
     if (b.include?.indexes.length) {
@@ -265,7 +265,7 @@ export class WebmailService {
     });
   }
 
-  private async deleteFrom(c: ImapFlow, folder: string, uid: number) {
+  async deleteFrom(c: ImapFlow, folder: string, uid: number) {
     const lock = await c.getMailboxLock(folder);
     try { await c.messageDelete(String(uid), { uid: true }); } finally { lock.release(); }
   }
@@ -322,7 +322,7 @@ const Attachment = z.object({
   contentType: z.string().max(200).regex(/^[\w.+-]+\/[\w.+-]+$/, "Not a valid file type.").optional(),
   content: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/, "Not valid base64."),
 });
-const ComposeBody = z.object({
+export const ComposeBody = z.object({
   to: list, cc: list, bcc: list, subject: z.string().max(300).transform((s) => s.replace(/[\r\n]+/g, " ")),
   text: z.string().max(500_000), html: z.string().max(1_000_000).optional(),
   inReplyTo: z.string().max(500).optional(), references: z.array(z.string().max(500)).max(50).optional(),
@@ -330,7 +330,7 @@ const ComposeBody = z.object({
   include: z.object({ folder: z.string().min(1).max(200), uid: z.number().int().positive(), indexes: z.array(z.number().int().min(0)).max(50) }).optional(),
   draftUid: z.number().int().positive().optional(),
 });
-type ComposeInput = z.infer<typeof ComposeBody>;
+export type ComposeInput = z.infer<typeof ComposeBody>;
 const SendBody = ComposeBody.refine((b) => b.to.length + b.cc.length + b.bcc.length > 0, { message: "Add at least one recipient.", path: ["to"] });
 const mb = (n: number) => `${(n / 1048576).toFixed(1)} MB`;
 

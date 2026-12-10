@@ -205,6 +205,13 @@ People read and send their mailbox's email in the web app ("My Email"). Set `WEB
 - Everything people type is escaped into Sieve strings (tested), header names are letters, digits and dashes only.
 - Tested against a real Dovecot 2.3 with Pigeonhole: mail delivered over LMTP is filed, flagged, forwarded and answered (`test/e2e/mail-settings.test.ts`, browser test `apps/cloud-web/e2e/live-mail-settings.mjs`).
 
+### Send later and snooze
+- `POST /v1/webmail/schedule` (same body as `/send` plus `sendAt`, a minute to a year ahead). The message is built at once (attachments included), kept encrypted with the server key, and a worker hands it to the outgoing relay (`SMTP_RELAY_HOST`) when due, DKIM-signed with the domain's key, with Bcc removed and the Date set to the sending time. Temporary relay errors retry after 1, 5, 15 and 60 minutes; a refusal shows as "Not sent" with the server's answer. Suspended mailboxes and unverified domains don't send. The content is deleted once sent.
+- `GET /v1/webmail/scheduled` lists waiting, failed and recently sent messages; `POST /v1/webmail/scheduled/:id/cancel` stops one and puts it back in Drafts (with Bcc) to edit.
+- `POST /v1/webmail/messages/:uid/snooze {folder, until}` moves a message to a `Snoozed` folder; the worker moves it back to its folder, unread, at that time. `GET /v1/webmail/snoozed`, `POST /v1/webmail/snoozed/:id/return` (bring it back now).
+- Both finish while the person is signed out, so SampMail reaches the mailbox through a Dovecot master user (`MAIL_MASTER_USER`, `MAIL_MASTER_PASSWORD`): to bring snoozed mail back and to put a scheduled message's copy in Sent. Without it snoozing is off (`snooze_unavailable`) and scheduled messages are still sent, without a copy in Sent. `GET /v1/meta` reports `webmailSchedule` and `webmailSnooze`.
+- Tested against a real Dovecot with a master user (`test/e2e/webmail-later.test.ts`, browser test `apps/cloud-web/e2e/live-later.mjs`).
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).

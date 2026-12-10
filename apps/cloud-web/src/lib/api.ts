@@ -71,7 +71,7 @@ export interface MessageRow { id: string; template_slug: string; to_email: strin
 export interface MessageDetail extends MessageRow { expires_at: string | null; next_attempt_at: string | null; events: { type: string; detail: string | null; at: string }[] }
 export interface WebhookDelivery { id: string; event: string; message_id: string; status: string; attempts: number; last_response: string | null; created_at: string }
 export interface Suppression { email: string; reason: string; created_at: string }
-export interface ServerMeta { product: "core" | "cloud"; smtpSubmission: { host: string | null; port: number; starttls: boolean } | null; passwordResetByEmail: boolean; mailboxes: { imapHost: string; smtpHost: string } | null; webmail: boolean; webmailRules?: boolean; webmailAttachmentLimit: number | null; campaigns: boolean; billing?: boolean; ai?: boolean; sso?: boolean; features?: Record<string, boolean> }
+export interface ServerMeta { product: "core" | "cloud"; smtpSubmission: { host: string | null; port: number; starttls: boolean } | null; passwordResetByEmail: boolean; mailboxes: { imapHost: string; smtpHost: string } | null; webmail: boolean; webmailRules?: boolean; webmailSchedule?: boolean; webmailSnooze?: boolean; webmailAttachmentLimit: number | null; campaigns: boolean; billing?: boolean; ai?: boolean; sso?: boolean; features?: Record<string, boolean> }
 let metaPromise: Promise<ServerMeta> | null = null;
 /** Public facts about this server (cached for the page's lifetime). */
 export const serverMeta = () => (metaPromise ??= api<ServerMeta>("GET", "/meta").catch((e) => { metaPromise = null; throw e; }));

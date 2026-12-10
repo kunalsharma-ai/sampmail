@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon } from "lucide-react";
-import { ApiError, serverMeta } from "@/lib/api";
+import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon, Clock, AlarmClock } from "lucide-react";
+import { ApiError, serverMeta, type ServerMeta } from "@/lib/api";
+import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
@@ -34,6 +35,8 @@ const when = (d: string | null, long = false) => {
 };
 const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const ICON: Record<string, typeof Inbox> = { "\\Inbox": Inbox, "\\Sent": Send, "\\Trash": Trash2, "\\Drafts": FileText, "\\Archive": Archive };
+/** Not IMAP folders: the list of scheduled messages, and the Snoozed folder shown with when each message returns. */
+const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed";
 const ORDER = ["\\Inbox", "\\Drafts", "\\Sent", "\\Archive", "\\Junk", "\\Trash"];
 
 export function LiveWebmail() {
@@ -95,6 +98,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [err, setErr] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<MailPrefs | null>(null);
   const [settings, setSettings] = useState(false);
+  const [meta, setMeta] = useState<ServerMeta | null>(null);
+  useEffect(() => { serverMeta().then(setMeta).catch(() => null); }, []);
 
   const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
     try { return await p; } catch (e) {
@@ -107,6 +112,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const loadFolders = useCallback(async () => { const f = await guard(wm<Folder[]>("GET", "/folders")); if (f) setFolders(f); }, [guard]);
   const loadList = useCallback(async () => {
     setErr(null);
+    if (folder === SCHEDULED || folder === SNOOZED) return;
     const r = await guard(wm("GET", `/messages?folder=${encodeURIComponent(folder)}&page=${page}${query ? `&q=${encodeURIComponent(query)}` : ""}`));
     if (r) setList(r);
   }, [guard, folder, page, query]);
@@ -137,6 +143,11 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       if (b.seen === false && open?.uid === m.uid) setOpen(null);
       void loadFolders();
     }
+  };
+  const snooze = async (m: Msg, until: string) => {
+    const r = await guard(wm("POST", `/messages/${m.uid}/snooze`, { folder, until }));
+    if (r) { notify(`Snoozed until ${fmt(until)}.`); setOpen(null); void loadList(); void loadFolders(); }
+    return !!r;
   };
   const remove = async (uid: number) => {
     const r = await guard(wm<{ deleted?: boolean }>("POST", `/messages/${uid}/move`, { folder, to: "trash" }));
@@ -181,9 +192,17 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             <button key={f.path} className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === f.path ? "var(--surface)" : undefined }} aria-current={folder === f.path} onClick={() => { setFolder(f.path); setPage(1); setOpen(null); setQuery(""); setQ(""); }}>
               <I size={16} aria-hidden="true" /><span className="flex-1">{f.path === "INBOX" ? "Inbox" : f.name}</span>{f.unseen > 0 && <span className="chip tone-info">{f.unseen}</span>}
             </button>); })}
+          {meta?.webmailSchedule && <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === SCHEDULED ? "var(--surface)" : undefined }} aria-current={folder === SCHEDULED} onClick={() => { setFolder(SCHEDULED); setOpen(null); }}>
+            <Clock size={16} aria-hidden="true" /><span className="flex-1">Scheduled</span></button>}
         </nav>
 
         <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label="Messages">
+          {folder === SCHEDULED ? <ScheduledList onEdit={async (uid) => {
+            notify("Not scheduled any more. It's in Drafts."); setFolder(draftsPath); void loadFolders();
+            const m = uid ? await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(draftsPath)}`)) : undefined;
+            if (m) editDraft(m);
+          }} onError={(e) => setErr(e.message)} />
+          : folder === SNOOZED ? <SnoozedList onReturned={() => { notify("Returned to the inbox."); void loadFolders(); }} onError={(e) => setErr(e.message)} /> : <>
           <form role="search" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
             <label htmlFor="wm-q" className="sr-only">Search this folder</label>
             <input id="wm-q" className="input flex-1" placeholder="Search this folder" value={q} onChange={(e) => setQ(e.target.value)} />
@@ -208,23 +227,28 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
               <span className="muted">Page {page} of {pages}</span>
               <button className="btn btn-sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>Older</button>
             </div>)}
+          </>}
         </section>
 
         <section className={`glass p-4 min-w-0 content-start grid gap-3 ${open ? "" : "hidden lg:grid"}`} aria-label="Message">
           {!open ? <span className="muted">Choose a message to read it.</span> : <Reader m={open} onBack={() => setOpen(null)} onReply={() => reply(open, false)} onReplyAll={() => reply(open, true)} onForward={() => forward(open)}
-            onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} onEditDraft={folder === draftsPath ? () => editDraft(open) : undefined} />}
+            onFlag={() => flag(open, { flagged: !open.flagged })} onUnread={() => flag(open, { seen: false })} onDelete={() => remove(open.uid)} onDownload={(a) => download(open, a)} inTrash={folder === trashPath} onEditDraft={folder === draftsPath ? () => editDraft(open) : undefined}
+            onSnooze={meta?.webmailSnooze && folder !== draftsPath && folder !== SNOOZED ? (iso) => snooze(open, iso) : undefined} />}
         </section>
       </div>)}
 
-      {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired}
+      {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired} canSchedule={!!meta?.webmailSchedule}
+        onScheduled={(iso) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(`Scheduled for ${fmt(iso)}.`); if (wasDraft) { setOpen(null); void loadList(); void loadFolders(); } }}
         onSent={(saved) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open || wasDraft) { if (wasDraft && folder === draftsPath) setOpen(null); void loadList(); } }}
         onSaved={() => { notify("Draft saved."); void loadFolders(); if (folder === draftsPath) { setOpen(null); void loadList(); } }} />}
     </div>
   );
 }
 
-function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash, onEditDraft }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean; onEditDraft?: () => void }) {
+function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, onDelete, onDownload, inTrash, onEditDraft, onSnooze }: { m: Msg; onBack: () => void; onReply: () => void; onReplyAll: () => void; onForward: () => void; onFlag: () => void; onUnread: () => void; onDelete: () => void; onDownload: (a: Msg["attachments"][number]) => void; inTrash: boolean; onEditDraft?: () => void; onSnooze?: (iso: string) => Promise<boolean> }) {
   const [images, setImages] = useState(false);
+  const [snoozing, setSnoozing] = useState(false);
+  useEffect(() => setSnoozing(false), [m.uid]);
   useEffect(() => setImages(false), [m.uid]);
   const remote = hasRemoteImages(m.html);
   // No scripts, no same-origin access, no network except images the reader allows.
@@ -242,9 +266,11 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
         {!onEditDraft && <>
           <button className="btn btn-sm" onClick={onFlag} aria-pressed={m.flagged}><Flag size={14} /> {m.flagged ? "Unflag" : "Flag"}</button>
           <button className="btn btn-sm" onClick={onUnread}><MailOpen size={14} /> Mark unread</button>
+          {onSnooze && <button className="btn btn-sm" onClick={() => setSnoozing(!snoozing)} aria-expanded={snoozing}><AlarmClock size={14} /> Snooze</button>}
         </>}
         <button className="btn btn-sm" onClick={onDelete}><Trash2 size={14} /> {inTrash ? "Delete for good" : "Delete"}</button>
       </div>
+      {snoozing && onSnooze && <WhenPicker title="Snooze until" onClose={() => setSnoozing(false)} onPick={(iso) => void onSnooze(iso)} />}
       <div><h2 className="text-[20px] font-bold break-words m-0">{m.subject || "(no subject)"}</h2>
         <div className="text-[13px] mt-1 grid gap-0.5">
           <span><span className="muted">From </span>{full(m.from)}</span>
@@ -264,7 +290,8 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
   );
 }
 
-function Compose({ draft, from, onClose, onSent, onSaved, onExpired }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onSaved: () => void; onExpired: () => void }) {
+function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled, canSchedule }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onSaved: () => void; onExpired: () => void; onScheduled: (iso: string) => void; canSchedule: boolean }) {
+  const [later, setLater] = useState(false);
   const [d, setD] = useState(draft);
   const [showCc, setShowCc] = useState(!!(draft.cc || draft.bcc));
   const [err, setErr] = useState<ApiError | null>(null);
@@ -288,6 +315,11 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired }: { draft: 
     e.preventDefault(); setBusy("send"); setErr(null);
     try { const r = await wm<{ savedToSent: boolean }>("POST", "/send", payload()); onSent(r.savedToSent); }
     catch (x) { fail(x); } finally { setBusy(null); }
+  };
+  const schedule = async (sendAt: string) => {
+    setBusy("send"); setErr(null);
+    try { await wm("POST", "/schedule", { ...payload(), sendAt }); onScheduled(sendAt); }
+    catch (x) { fail(x); setLater(false); } finally { setBusy(null); }
   };
   const save = async () => {
     setBusy("save"); setErr(null);
@@ -338,8 +370,10 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired }: { draft: 
         </div>
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
         <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy}><Send size={14} /> {busy === "send" ? "Sending…" : "Send"}</button>
+          {canSchedule && <button type="button" className="btn" onClick={() => setLater(!later)} disabled={!!busy} aria-expanded={later}><Clock size={14} /> Send later</button>}
           <button type="button" className="btn" onClick={() => void save()} disabled={!!busy}><Save size={14} /> {busy === "save" ? "Saving…" : "Save draft"}</button>
           <button type="button" className="btn" onClick={onClose}>{d.draftUid ? "Close" : "Discard"}</button></div>
+        {later && <WhenPicker title="Send at" laterToday onClose={() => setLater(false)} onPick={(iso) => void schedule(iso)} busy={!!busy} />}
       </form>
     </div>
   );

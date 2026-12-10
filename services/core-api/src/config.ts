@@ -32,7 +32,12 @@ export interface Config {
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number;
     /** ManageSieve (Dovecot Pigeonhole, usually port 4190) for mail rules and automatic replies. Unset: those are off. */
-    sieve?: { host: string; port: number; tls: "tls" | "starttls" | "none" } | null } | null;
+    sieve?: { host: string; port: number; tls: "tls" | "starttls" | "none" } | null;
+    /**
+     * A Dovecot master user, so SampMail can reach a mailbox when its owner isn't signed in: snoozed mail coming back,
+     * a scheduled message's copy in Sent, mail imports. Signs in as "<address><separator><user>". Unset: those are off.
+     */
+    master?: { user: string; password: string; separator: string } | null } | null;
   /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
   seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null;
     /** GST Letter of Undertaking (ARN): with it, invoices to customers outside India are exports without IGST. Without it, IGST is charged. */
@@ -123,6 +128,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         rejectUnauthorized: env.WEBMAIL_TLS_INSECURE !== "true",
         // Files attached to one message, before encoding. 7 MB stays under Postfix's default 10 MB message_size_limit once base64-encoded.
         maxAttachmentBytes: Math.round(Number(env.WEBMAIL_MAX_ATTACHMENT_MB ?? 7) * 1024 * 1024),
+        master: env.MAIL_MASTER_USER && env.MAIL_MASTER_PASSWORD ? { user: env.MAIL_MASTER_USER, password: env.MAIL_MASTER_PASSWORD, separator: env.MAIL_MASTER_SEPARATOR || "*" } : null,
         sieve: env.WEBMAIL_SIEVE_HOST ? { host: env.WEBMAIL_SIEVE_HOST, port: Number(env.WEBMAIL_SIEVE_PORT ?? 4190), tls: tls("WEBMAIL_SIEVE_TLS", "starttls") } : null,
       };
     })() : null,
