@@ -9,6 +9,8 @@
  *
  *   SOURCE_DATABASE_URL=postgres://… RESTORE_DATABASE_URL=postgres://…/sampmail_drill SAMPMAIL_SECRET_KEY=… \
  *   DRILL_EMAIL=… DRILL_PASSWORD=… node tools/dr/drill.mjs
+ * PG_BIN: folder with pg_dump/pg_restore of the same major version as the server (e.g. /usr/lib/postgresql/16/bin);
+ * a newer pg_dump writes settings an older server can't restore.
  * Run from the repository root after building services/core-api (npm run build there). The drill account must not
  * need a second sign-in step; make one for the purpose (tools/load/setup.mjs does). docs/operations/disaster-recovery.md
  */
@@ -35,6 +37,7 @@ if (!/drill|restore|scratch/i.test(restoreDb) && env.DRILL_ALLOW_ANY_NAME !== "1
 }
 need("SAMPMAIL_SECRET_KEY"); need("DRILL_EMAIL"); need("DRILL_PASSWORD");
 const PORT = Number(env.DRILL_API_PORT ?? 4199);
+const bin = (name) => (env.PG_BIN ? join(env.PG_BIN, name) : name);
 
 const report = { checks: [] };
 const check = (name, ok, detail) => { report.checks.push({ name, ok, ...(detail ? { detail } : {}) }); console.error(`${ok ? "ok  " : "FAIL"} ${name}${detail ? ` (${typeof detail === "string" ? detail : JSON.stringify(detail)})` : ""}`); };
@@ -58,11 +61,17 @@ try {
   if (!file) {
     file = join(work, "sampmail.dump");
     const b0 = Date.now();
-    execFileSync("pg_dump", ["-Fc", "--no-owner", "-f", file, SOURCE], { stdio: ["ignore", "inherit", "inherit"] });
+    execFileSync(bin("pg_dump"), ["-Fc", "--no-owner", "-f", file, SOURCE], { stdio: ["ignore", "inherit", "inherit"] });
     report.backup = { seconds: (Date.now() - b0) / 1000, bytes: statSync(file).size };
   }
   // Counts are taken right after the dump; on a live source, rows written in between make small differences.
   const before = SOURCE ? await counts(SOURCE) : null;
+
+  // A pg_restore newer than the server fails on settings the server doesn't know; say so plainly.
+  const clientMajor = Number(/(\d+)/.exec(execFileSync(bin("pg_restore"), ["--version"]).toString().replace(/^\D+/, ""))?.[1]);
+  const probe = new pg.Client({ connectionString: Object.assign(new URL(RESTORE), { pathname: "/postgres" }).toString() }); await probe.connect();
+  const serverMajor = Math.floor(Number((await probe.query("SHOW server_version_num")).rows[0].server_version_num) / 10000); await probe.end();
+  if (clientMajor > serverMajor) throw new Error(`pg_restore ${clientMajor} is newer than the PostgreSQL ${serverMajor} server. Set PG_BIN to the version ${serverMajor} tools (for example /usr/lib/postgresql/${serverMajor}/bin).`);
 
   // 2. Restore into a fresh database.
   const r0 = Date.now();
@@ -71,7 +80,7 @@ try {
   await admin.query(`DROP DATABASE IF EXISTS "${restoreDb}" WITH (FORCE)`);
   await admin.query(`CREATE DATABASE "${restoreDb}"`);
   await admin.end();
-  execFileSync("pg_restore", ["--no-owner", "--no-privileges", "--exit-on-error", "-d", RESTORE, file], { stdio: ["ignore", "inherit", "inherit"] });
+  execFileSync(bin("pg_restore"), ["--no-owner", "--no-privileges", "--exit-on-error", "-d", RESTORE, file], { stdio: ["ignore", "inherit", "inherit"] });
   report.restore = { seconds: (Date.now() - r0) / 1000 };
   check("backup restored", true, `${report.restore.seconds}s`);
 
