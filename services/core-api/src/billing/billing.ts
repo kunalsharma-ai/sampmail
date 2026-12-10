@@ -8,7 +8,7 @@ import { AccessService, CAN } from "../orgs/access.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
-import { financialYear, gst, prorate, rupees, SAC_CODE, validGstin } from "./money.js";
+import { financialYear, gst, money, prorate, SAC_CODE, validGstin } from "./money.js";
 import { PlanService, TRIAL_SENDS } from "./plans.js";
 import { paymentMethods } from "./payment-methods.js";
 
@@ -39,7 +39,7 @@ export class BillingService {
 
   async listPlans() {
     this.requireCloud();
-    return (await this.db.query("SELECT id, name, description, price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve FROM plans WHERE active ORDER BY sort, id")).rows;
+    return (await this.db.query("SELECT id, name, description, price_paise, price_usd_cents, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve FROM plans WHERE active ORDER BY sort, id")).rows;
   }
 
   async overview(user: AuthUser, orgId: string) {
@@ -51,11 +51,11 @@ export class BillingService {
       `SELECT (SELECT count(*)::int FROM mailboxes WHERE org_id = $1) AS mailboxes,
               (SELECT count(*)::int FROM shared_inboxes WHERE org_id = $1) AS shared_inboxes,
               (SELECT count(*)::int FROM domains WHERE org_id = $1 AND verified_at IS NOT NULL) AS domains`, [orgId])).rows[0];
-    const profile = await this.db.one("SELECT legal_name, gstin, address, state_code, email FROM billing_profiles WHERE org_id = $1", [orgId]);
+    const profile = await this.db.one("SELECT legal_name, gstin, tax_id, address, state_code, country, email FROM billing_profiles WHERE org_id = $1", [orgId]);
     const overdue = await this.db.one("SELECT count(*)::int AS n, coalesce(sum(total_paise), 0)::bigint AS total FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [orgId]);
     return {
       subscription: {
-        plan: s.plan_id, planName: s.plan_name, status: e.status, seats: s.seats, trialEndsAt: s.trial_ends_at, periodStart: s.current_period_start, periodEnd: s.current_period_end,
+        plan: s.plan_id, planName: s.plan_name, currency: s.currency, status: e.status, seats: s.seats, trialEndsAt: s.trial_ends_at, periodStart: s.current_period_start, periodEnd: s.current_period_end,
         cancelAtPeriodEnd: s.cancel_at_period_end, pendingPlan: s.pending_plan_id, pendingSeats: s.pending_seats, blocked: e.blocked,
       },
       usage: { ...usage, seats: s.seats, sends: await this.plans.sendsUsed(this.db.pool, orgId, e.periodStart), includedSends: e.includedSends, trialSends: TRIAL_SENDS },
@@ -63,18 +63,37 @@ export class BillingService {
       managedBy: s.reseller_org_id ? { name: s.brand_name, supportEmail: s.support_email } : null,
       overdue: { invoices: overdue.n, totalPaise: Number(overdue.total) },
       canInvoice: !!this.config.seller,
-      payment: paymentMethods(this.config),
+      // Invoices to buyers outside India carry no GST when the seller has an export Letter of Undertaking.
+      exportTaxFree: !!this.config.seller?.lut,
+      payment: paymentMethods(this.config, s.currency),
     };
   }
 
-  async setProfile(user: AuthUser, orgId: string, b: { legalName: string; gstin?: string | null; address: string; stateCode: string; email: string }, ip: string | null) {
+  /**
+   * Billing details. The country decides the price list: India pays in rupees with GST, everywhere else in US dollars.
+   * It can change freely until the first invoice; after that only support can move an organisation between lists.
+   */
+  async setProfile(user: AuthUser, orgId: string, b: z.infer<typeof ProfileBody>, ip: string | null) {
     this.requireCloud();
     await this.access.require(user, orgId, CAN.manageBilling);
+    const country = b.country ?? "IN";
+    const india = country === "IN";
+    if (india && (!b.stateCode || b.stateCode === "96")) throw new BadRequestException({ error: "invalid_request", message: "Choose your state; it decides how GST is charged.", fields: [{ field: "stateCode", problem: "Choose a state." }] });
+    if (!india && b.gstin) throw new BadRequestException({ error: "invalid_request", message: "A GSTIN is only for businesses in India. Put your VAT or tax number in Tax ID instead.", fields: [{ field: "gstin", problem: "Only for India." }] });
+    const stateCode = india ? b.stateCode! : "96";
+    const currency = india ? "INR" : "USD";
+    const s = await this.plans.subscription(this.db.pool, orgId);
+    if (s.currency !== currency && !s.reseller_org_id) {
+      const billed = (await this.db.query("SELECT 1 FROM invoices WHERE org_id = $1 LIMIT 1", [orgId])).rowCount;
+      if (billed) throw new ConflictException({ error: "currency_locked", message: `This organisation is billed in ${s.currency === "INR" ? "rupees" : "US dollars"}. To move your billing to another country, contact SampMail support.`, fields: [{ field: "country", problem: "Contact support to change." }] });
+      await this.db.query("UPDATE subscriptions SET currency = $2, updated_at = now() WHERE org_id = $1", [orgId, currency]);
+    }
+    b = { ...b, stateCode };
     if (b.gstin && b.gstin.slice(0, 2) !== b.stateCode) throw new BadRequestException({ error: "invalid_request", message: "The GSTIN's first two digits are its state code; they don't match the state you chose.", fields: [{ field: "stateCode", problem: `Your GSTIN is registered in state ${b.gstin.slice(0, 2)}.` }] });
     await this.db.query(
-      `INSERT INTO billing_profiles (org_id, legal_name, gstin, address, state_code, email) VALUES ($1,$2,$3,$4,$5,$6)
-       ON CONFLICT (org_id) DO UPDATE SET legal_name = $2, gstin = $3, address = $4, state_code = $5, email = $6, updated_at = now()`,
-      [orgId, b.legalName, b.gstin || null, b.address, b.stateCode, b.email]);
+      `INSERT INTO billing_profiles (org_id, legal_name, gstin, address, state_code, email, country, tax_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       ON CONFLICT (org_id) DO UPDATE SET legal_name = $2, gstin = $3, address = $4, state_code = $5, email = $6, country = $7, tax_id = $8, updated_at = now()`,
+      [orgId, b.legalName, b.gstin || null, b.address, b.stateCode, b.email, country, b.taxId || null]);
     await this.audit.record({ orgId, actorId: user.id, action: "billing.profile_updated", target: b.legalName, ip });
     return this.overview(user, orgId);
   }
@@ -83,24 +102,27 @@ export class BillingService {
   async issue(c: pg.PoolClient, orgId: string, lines: Line[], period: { start: Date; end: Date } | null) {
     const seller = this.config.seller;
     if (!seller) throw new ServiceUnavailableException({ error: "billing_unavailable", message: "Invoices can't be issued yet: SampMail's own billing details aren't configured. Contact support." });
-    const b = (await c.query("SELECT legal_name, gstin, address, state_code, email FROM billing_profiles WHERE org_id = $1", [orgId])).rows[0];
-    if (!b) throw new BadRequestException({ error: "billing_profile_needed", message: "Add your billing details (legal name, address, state) first; they go on the GST invoice." });
+    const b = (await c.query("SELECT legal_name, gstin, tax_id, address, state_code, country, email FROM billing_profiles WHERE org_id = $1", [orgId])).rows[0];
+    if (!b) throw new BadRequestException({ error: "billing_profile_needed", message: "Add your billing details (legal name, address, country) first; they go on the invoice." });
+    const currency = (await c.query("SELECT currency FROM subscriptions WHERE org_id = $1", [orgId])).rows[0]?.currency ?? "INR";
     const subtotal = lines.reduce((a, l) => a + l.amount_paise, 0);
-    const tax = gst(subtotal, seller.stateCode, b.state_code);
+    // Outside India it's an export of services: without IGST under the seller's Letter of Undertaking, with it otherwise.
+    const exportLut = b.country !== "IN" ? seller.lut ?? null : null;
+    const tax = gst(subtotal, seller.stateCode, b.state_code, { lut: exportLut });
     const fy = financialYear(new Date());
     const seq = (await c.query("INSERT INTO invoice_counters (fy, last) VALUES ($1, 1) ON CONFLICT (fy) DO UPDATE SET last = invoice_counters.last + 1 RETURNING last", [fy])).rows[0].last;
     const number = `${seller.invoicePrefix}/${fy}/${String(seq).padStart(5, "0")}`;
     const inv = (await c.query(
-      `INSERT INTO invoices (org_id, number, status, seller, buyer, lines, subtotal_paise, cgst_paise, sgst_paise, igst_paise, total_paise, period_start, period_end, due_at)
-       VALUES ($1,$2,'open',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + make_interval(days => $13)) RETURNING id, number, total_paise`,
-      [orgId, number, { legalName: seller.legalName, gstin: seller.gstin, address: seller.address, stateCode: seller.stateCode, email: seller.email, bankDetails: seller.bankDetails ?? null },
-        { legalName: b.legal_name, gstin: b.gstin, address: b.address, stateCode: b.state_code, email: b.email },
-        JSON.stringify(lines), subtotal, tax.cgst, tax.sgst, tax.igst, tax.total, period?.start ?? null, period?.end ?? null, DUE_DAYS])).rows[0];
-    return inv as { id: string; number: string; total_paise: string };
+      `INSERT INTO invoices (org_id, number, status, seller, buyer, lines, subtotal_paise, cgst_paise, sgst_paise, igst_paise, total_paise, period_start, period_end, due_at, currency)
+       VALUES ($1,$2,'open',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, now() + make_interval(days => $13), $14) RETURNING id, number, total_paise, currency`,
+      [orgId, number, { legalName: seller.legalName, gstin: seller.gstin, address: seller.address, stateCode: seller.stateCode, email: seller.email, bankDetails: seller.bankDetails ?? null, exportLut },
+        { legalName: b.legal_name, gstin: b.gstin, taxId: b.tax_id, address: b.address, stateCode: b.state_code, country: b.country, email: b.email },
+        JSON.stringify(lines), subtotal, tax.cgst, tax.sgst, tax.igst, tax.total, period?.start ?? null, period?.end ?? null, DUE_DAYS, currency])).rows[0];
+    return inv as { id: string; number: string; total_paise: string; currency: string };
   }
 
-  planLine(p: { name: string; price_paise: number }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
-    return { description: `${p.name} plan, ${seats} user${seats === 1 ? "" : "s"} × ${rupees(p.price_paise)} per month, ${dateIn(start)} to ${dateIn(end)}${note}`, sac: SAC_CODE, quantity: seats, unit_paise: p.price_paise, amount_paise: amount ?? seats * p.price_paise };
+  planLine(p: { name: string; price_paise: number; currency?: string }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
+    return { description: `${p.name} plan, ${seats} user${seats === 1 ? "" : "s"} × ${money(p.price_paise, p.currency ?? "INR")} per month, ${dateIn(start)} to ${dateIn(end)}${note}`, sac: SAC_CODE, quantity: seats, unit_paise: p.price_paise, amount_paise: amount ?? seats * p.price_paise };
   }
 
   /**
@@ -109,17 +131,19 @@ export class BillingService {
    */
   async rollClients(c: pg.PoolClient, resellerOrgId: string, start: Date, end: Date): Promise<Line[]> {
     const rows = (await c.query(
-      `SELECT cs.org_id, o.name, coalesce(cs.pending_seats, cs.seats) AS seats, cs.status, p.name AS plan_name, p.reseller_price_paise
+      `SELECT cs.org_id, o.name, coalesce(cs.pending_seats, cs.seats) AS seats, cs.status, p.name AS plan_name, rs.currency,
+              CASE WHEN rs.currency = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END AS reseller_price_paise
          FROM subscriptions cs JOIN organisations o ON o.id = cs.org_id JOIN plans p ON p.id = coalesce(cs.pending_plan_id, cs.plan_id)
+         JOIN subscriptions rs ON rs.org_id = o.reseller_org_id
         WHERE o.reseller_org_id = $1 ORDER BY o.name FOR UPDATE OF cs`, [resellerOrgId])).rows;
     await c.query(
       `UPDATE subscriptions cs SET plan_id = coalesce(pending_plan_id, plan_id), seats = coalesce(pending_seats, seats), pending_plan_id = NULL, pending_seats = NULL,
               current_period_start = $2, current_period_end = $3, updated_at = now()
          FROM organisations o WHERE o.id = cs.org_id AND o.reseller_org_id = $1`, [resellerOrgId, start, end]);
-    return rows.filter((r) => r.status === "active" && r.reseller_price_paise !== null).map((r) => this.clientLine(r.name, { name: r.plan_name, price_paise: r.reseller_price_paise }, r.seats, start, end));
+    return rows.filter((r) => r.status === "active" && r.reseller_price_paise !== null).map((r) => this.clientLine(r.name, { name: r.plan_name, price_paise: r.reseller_price_paise, currency: r.currency }, r.seats, start, end));
   }
 
-  clientLine(client: string, p: { name: string; price_paise: number }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
+  clientLine(client: string, p: { name: string; price_paise: number; currency?: string }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
     const l = this.planLine(p, seats, start, end, amount, note);
     return { ...l, description: `Client ${client}: ${l.description.replace(" per month", " per month (reseller price)")}` };
   }
@@ -130,7 +154,7 @@ export class BillingService {
     const result = await this.db.tx(async (c) => {
       const s = await this.plans.subscription(c, orgId, true);
       if (s.reseller_org_id) throw managed(s);
-      const p = (await c.query("SELECT id, name, price_paise, self_serve, active FROM plans WHERE id = $1", [b.planId])).rows[0];
+      const p = (await c.query("SELECT id, name, CASE WHEN $2 = 'USD' THEN price_usd_cents ELSE price_paise END AS price_paise, $2::text AS currency, self_serve, active FROM plans WHERE id = $1", [b.planId, s.currency])).rows[0];
       if (!p) throw new NotFoundException({ error: "not_found", message: "No such plan." });
       if (!p.active && p.id !== s.plan_id) throw new BadRequestException({ error: "plan_retired", message: `${p.name} isn't offered any more. Choose another plan.` });
       if (!p.self_serve || p.price_paise === null) throw new BadRequestException({ error: "contact_sales", message: `${p.name} is set up with our team. Write to us and we'll prepare it.` });
@@ -182,14 +206,14 @@ export class BillingService {
   async invoices(user: AuthUser, orgId: string) {
     this.requireCloud();
     await this.access.require(user, orgId, CAN.manageBilling);
-    return (await this.db.query("SELECT id, number, status, total_paise::int, issued_at, due_at, paid_at, period_start, period_end FROM invoices WHERE org_id = $1 ORDER BY issued_at DESC", [orgId])).rows;
+    return (await this.db.query("SELECT id, number, status, currency, total_paise::int, issued_at, due_at, paid_at, period_start, period_end FROM invoices WHERE org_id = $1 ORDER BY issued_at DESC", [orgId])).rows;
   }
 
   async invoice(user: AuthUser, orgId: string, id: string) {
     this.requireCloud();
     await this.access.require(user, orgId, CAN.manageBilling);
     const i = await this.db.one(
-      `SELECT id, number, status, seller, buyer, lines, subtotal_paise::int, cgst_paise::int, sgst_paise::int, igst_paise::int, total_paise::int,
+      `SELECT id, number, status, currency, seller, buyer, lines, subtotal_paise::int, cgst_paise::int, sgst_paise::int, igst_paise::int, total_paise::int,
               period_start, period_end, issued_at, due_at, paid_at, payment_ref, void_reason FROM invoices WHERE id = $1 AND org_id = $2`, [id, orgId]);
     if (!i) throw new NotFoundException({ error: "not_found", message: "Invoice not found." });
     return i;
@@ -220,7 +244,7 @@ export class BillingService {
   async openInvoices(user: AuthUser) {
     this.requirePlatform(user);
     return (await this.db.query(
-      `SELECT i.id, i.number, i.total_paise::int, i.issued_at, i.due_at, o.name AS org_name, i.buyer->>'legalName' AS buyer
+      `SELECT i.id, i.number, i.currency, i.total_paise::int, i.issued_at, i.due_at, o.name AS org_name, i.buyer->>'legalName' AS buyer
          FROM invoices i JOIN organisations o ON o.id = i.org_id WHERE i.status = 'open' ORDER BY i.due_at`)).rows;
   }
 
@@ -243,14 +267,15 @@ export class BillingService {
     for (const { org_id } of due) {
       try {
         await this.db.tx(async (c) => {
-          const s = (await c.query(`SELECT s.*, p.name AS plan_name, p.price_paise FROM subscriptions s JOIN plans p ON p.id = coalesce(s.pending_plan_id, s.plan_id)
+          const s = (await c.query(`SELECT s.*, p.name AS plan_name, CASE WHEN s.currency = 'USD' THEN p.price_usd_cents ELSE p.price_paise END AS price_paise
+                                      FROM subscriptions s JOIN plans p ON p.id = coalesce(s.pending_plan_id, s.plan_id)
                                      WHERE s.org_id = $1 AND s.current_period_end <= $2 FOR UPDATE OF s SKIP LOCKED`, [org_id, now])).rows[0];
           if (!s) return;
           const seats = s.pending_seats ?? s.seats;
           const start: Date = s.current_period_end;
           const end = (await c.query("SELECT $1::timestamptz + interval '1 month' AS e", [start])).rows[0].e as Date;
           // A suspended organisation isn't billed for more time until it has paid what it owes.
-          const lines = [...(s.price_paise !== null ? [this.planLine({ name: s.plan_name, price_paise: s.price_paise }, seats, start, end)] : []), ...await this.rollClients(c, org_id, start, end)];
+          const lines = [...(s.price_paise !== null ? [this.planLine({ name: s.plan_name, price_paise: s.price_paise, currency: s.currency }, seats, start, end)] : []), ...await this.rollClients(c, org_id, start, end)];
           if (s.status !== "suspended" && lines.length) await this.issue(c, org_id, lines, { start, end });
           await c.query(`UPDATE subscriptions SET plan_id = coalesce(pending_plan_id, plan_id), seats = $2, pending_plan_id = NULL, pending_seats = NULL,
                           current_period_start = $3, current_period_end = $4, updated_at = now() WHERE org_id = $1`, [org_id, seats, start, end]);
@@ -281,7 +306,10 @@ const ProfileBody = z.object({
   legalName: z.string().trim().min(2, "Enter the name registered for GST or your company's legal name.").max(200),
   gstin: z.string().trim().toUpperCase().refine((g) => g === "" || validGstin(g), "That isn't a valid GSTIN (check the last character).").nullable().optional(),
   address: z.string().trim().min(10, "Enter the full billing address.").max(500),
-  stateCode: z.string().regex(/^[0-9]{2}$/, "Choose a state."),
+  // Leave out for India (older clients); any other country is billed in US dollars.
+  country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, "Choose a country.").optional(),
+  stateCode: z.string().regex(/^[0-9]{2}$/, "Choose a state.").optional(),
+  taxId: z.string().trim().max(40).nullable().optional(),
   email: z.email("Enter the email for invoices.").max(254).transform((s) => s.toLowerCase()),
 });
 const ChooseBody = z.object({ planId: z.string().min(1).max(40), seats: z.number().int().min(1).max(100_000) });

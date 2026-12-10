@@ -1,4 +1,5 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import { GeoService } from "../billing/geo.js";
 import type { Request } from "express";
 import { z } from "zod";
 import { Zod } from "../common/zod.js";
@@ -16,11 +17,11 @@ const uuid = new ParseUUIDPipe();
 
 @Controller("orgs")
 export class OrgsController {
-  constructor(private orgs: OrgsService, private audit: AuditService, private access: AccessService) {}
+  constructor(private orgs: OrgsService, private audit: AuditService, private access: AccessService, private geo: GeoService) {}
 
   @Post()
   create(@CurrentUser() u: AuthUser, @Body(new Zod(CreateBody)) b: z.infer<typeof CreateBody>, @Req() req: Request) {
-    return this.orgs.create(u, b, clientIp(req));
+    return this.orgs.create(u, b, clientIp(req), this.geo.countryOf(req));
   }
 
   @Get(":orgId")

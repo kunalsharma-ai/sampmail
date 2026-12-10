@@ -5,7 +5,7 @@ import { CircleAlert, ExternalLink, Palette, Plus, Users } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, ApiError } from "@/lib/api";
-import { inr } from "@/lib/money";
+import { money } from "@/lib/money";
 
 /** Live reseller tab (SampMail Cloud): apply, brand, clients with their plans and seats, and the monthly cost. */
 
@@ -15,7 +15,7 @@ interface Client {
   id: string; name: string; plan_id: string; plan_name: string; seats: number; status: "active" | "suspended" | "cancelled"; pending_plan_id: string | null; pending_seats: number | null;
   client_price_paise: number | null; reseller_price_paise: number; current_period_end: string; mailboxes: number; domains: number; sends: number; owner_email: string | null; invited_email: string | null;
 }
-interface Overview { reseller: Reseller | null; isClient: boolean; prices: Price[]; ownPlan: { status: string; plan: string; periodEnd: string }; clients: Client[] }
+interface Overview { reseller: Reseller | null; isClient: boolean; currency: string; prices: Price[]; ownPlan: { status: string; plan: string; periodEnd: string }; clients: Client[] }
 
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const toPaise = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
@@ -44,11 +44,11 @@ export function LiveReseller() {
   );
 }
 
-function PriceTable({ prices }: { prices: Price[] }) {
+function PriceTable({ prices, cur }: { prices: Price[]; cur: string }) {
   return (
     <table className="w-full text-[14px] border-collapse">
       <thead><tr className="text-left muted text-[13px]"><th className="p-2 font-semibold">Plan</th><th className="p-2 font-semibold text-right">Our list price</th><th className="p-2 font-semibold text-right">Your price from us</th></tr></thead>
-      <tbody>{prices.map((p) => <tr key={p.id} className="border-t border-[var(--border)]"><td className="p-2">{p.name}{!p.price_confirmed && <span className="chip tone-warn ml-2">To be confirmed</span>}</td><td className="p-2 text-right">{inr(p.price_paise)}</td><td className="p-2 text-right font-semibold">{inr(p.reseller_price_paise)}</td></tr>)}</tbody>
+      <tbody>{prices.map((p) => <tr key={p.id} className="border-t border-[var(--border)]"><td className="p-2">{p.name}{!p.price_confirmed && <span className="chip tone-warn ml-2">To be confirmed</span>}</td><td className="p-2 text-right">{money(p.price_paise, cur)}</td><td className="p-2 text-right font-semibold">{money(p.reseller_price_paise, cur)}</td></tr>)}</tbody>
     </table>
   );
 }
@@ -79,8 +79,8 @@ function Apply({ o, isOwner, onDone }: { o: Overview; isOwner: boolean; onDone: 
       <section className="glass p-5 grid gap-3 content-start">
         <b className="text-[18px] flex items-center gap-2"><Users size={18} /> Resell SampMail under your brand</b>
         <p className="text-[14px] m-0">Set up email for your own clients. You create their organisations, choose their plans and seats, and look after them. We invoice you each month at the reseller price; you bill your clients your own way.</p>
-        <PriceTable prices={o.prices} />
-        <p className="text-[12px] faint m-0">Per user per month, plus GST. Your own organisation needs a paid plan before you add clients.</p>
+        <PriceTable prices={o.prices} cur={o.currency} />
+        <p className="text-[12px] faint m-0">Per user per month{o.currency === "INR" ? ", plus GST" : ", in US dollars"}. Your own organisation needs a paid plan before you add clients.</p>
       </section>
       {isOwner ? (
         <form className="glass p-5 grid gap-3 content-start" onSubmit={submit} aria-label="Apply to resell">
@@ -114,6 +114,8 @@ function BrandForm({ r, onSaved }: { r: Reseller; onSaved: (o: Overview) => void
 }
 
 function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void> }) {
+  const cur = o.currency;
+  const tax = cur === "INR" ? " + GST" : "";
   const { selectOrg, refresh } = useSession();
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
@@ -125,11 +127,11 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
   return (
     <>
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Reseller summary">
-        {[["Clients", String(o.clients.length)], ["Seats", active.reduce((a, c) => a + c.seats, 0).toLocaleString("en-IN")], ["Your cost a month", `${inr(cost)} + GST`], ["You charge a month", priced ? inr(charged) : "Add your prices"]].map(([l, v]) => (
+        {[["Clients", String(o.clients.length)], ["Seats", active.reduce((a, c) => a + c.seats, 0).toLocaleString("en-IN")], ["Your cost a month", `${money(cost, cur)}${tax}`], ["You charge a month", priced ? money(charged, cur) : "Add your prices"]].map(([l, v]) => (
           <div key={l} className="glass p-4"><div className="text-[13px] muted">{l}</div><div className="display text-[22px] font-extrabold">{v}</div></div>
         ))}
       </section>
-      {priced && active.length > 0 && <p className="text-[13px] muted m-0">Margin before GST: <b>{inr(charged - cost)}</b> a month. Your price per client is only your own record; SampMail never invoices your clients.</p>}
+      {priced && active.length > 0 && <p className="text-[13px] muted m-0">Margin before tax: <b>{money(charged - cost, cur)}</b> a month. Your price per client is only your own record; SampMail never invoices your clients.</p>}
       <section className="glass p-2 scroll-x" aria-label="Clients">
         <div className="flex items-center gap-2 p-3"><b className="flex-1">Clients</b><button className="btn btn-primary btn-sm" onClick={() => { setAdding(true); setEditing(null); }}><Plus size={14} /> Add client</button></div>
         {o.clients.length === 0 ? <p className="muted px-3 pb-4 m-0">No clients yet.</p> : (
@@ -141,8 +143,8 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
                 <td className="p-3">{c.plan_name}, {c.seats} seats{c.pending_plan_id && <div className="text-[12px] tone-warn">From {day(c.current_period_end)}: {o.prices.find((p) => p.id === c.pending_plan_id)?.name}, {c.pending_seats} seats</div>}</td>
                 <td className="p-3">{c.mailboxes} of {c.seats}</td>
                 <td className="p-3">{c.sends.toLocaleString("en-IN")}</td>
-                <td className="p-3 text-right">{inr(c.seats * c.reseller_price_paise)}</td>
-                <td className="p-3 text-right">{c.client_price_paise === null ? <span className="faint">Not set</span> : inr(c.seats * c.client_price_paise)}</td>
+                <td className="p-3 text-right">{money(c.seats * c.reseller_price_paise, cur)}</td>
+                <td className="p-3 text-right">{c.client_price_paise === null ? <span className="faint">Not set</span> : money(c.seats * c.client_price_paise, cur)}</td>
                 <td className="p-3"><span className={`chip ${c.status === "active" ? "tone-ok" : "tone-danger"}`}><span className="dot" />{c.status === "active" ? "Active" : "Paused"}</span></td>
                 <td className="p-3 whitespace-nowrap text-right"><button className="btn btn-sm" onClick={() => { setEditing(c); setAdding(false); }}>Change</button> <button className="btn btn-sm" onClick={() => void open(c.id)}><ExternalLink size={13} /> Open</button></td>
               </tr>
@@ -150,13 +152,13 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
           </table>
         )}
       </section>
-      {adding && <AddClient prices={o.prices} onClose={() => setAdding(false)} onDone={onChanged} />}
-      {editing && <EditClient key={editing.id} c={editing} prices={o.prices} onClose={() => setEditing(null)} onDone={onChanged} />}
+      {adding && <AddClient prices={o.prices} cur={o.currency} onClose={() => setAdding(false)} onDone={onChanged} />}
+      {editing && <EditClient key={editing.id} c={editing} prices={o.prices} cur={o.currency} onClose={() => setEditing(null)} onDone={onChanged} />}
     </>
   );
 }
 
-function AddClient({ prices, onClose, onDone }: { prices: Price[]; onClose: () => void; onDone: () => Promise<void> }) {
+function AddClient({ prices, cur, onClose, onDone }: { prices: Price[]; cur: string; onClose: () => void; onDone: () => Promise<void> }) {
   const { orgId } = useSession();
   const { notify } = useStore();
   const [f, setF] = useState({ name: "", ownerEmail: "", planId: prices[prices.length - 1]?.id ?? "", seats: "5", price: "" });
@@ -183,16 +185,16 @@ function AddClient({ prices, onClose, onDone }: { prices: Price[]; onClose: () =
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="field"><label htmlFor="cl-plan">Plan</label><select id="cl-plan" value={f.planId} onChange={(e) => setF({ ...f, planId: e.target.value })}>{prices.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <div className="field"><label htmlFor="cl-seats">Seats</label><input id="cl-seats" type="number" min={1} className="input" value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} />{fe("seats")}</div>
-        <div className="field"><label htmlFor="cl-price">You charge (₹ per seat)</label><input id="cl-price" type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="Optional" /></div>
+        <div className="field"><label htmlFor="cl-price">You charge ({cur === "USD" ? "US$" : "₹"} per seat)</label><input id="cl-price" type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="Optional" /></div>
       </div>
-      {p && <div className="text-[14px]">Your cost: {inr(p.reseller_price_paise * (Number(f.seats) || 0))} a month plus GST, charged now for the rest of this period and then on your monthly invoice.</div>}
+      {p && <div className="text-[14px]">Your cost: {money(p.reseller_price_paise * (Number(f.seats) || 0), cur)} a month{cur === "INR" ? " plus GST" : ""}, charged now for the rest of this period and then on your monthly invoice.</div>}
       {err && !err.fields.length && <div role="alert" className="tone-danger text-[14px]">{err.message}</div>}
       <div className="flex gap-2"><button className="btn btn-primary" disabled={busy}>Create client</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
     </form>
   );
 }
 
-function EditClient({ c, prices, onClose, onDone }: { c: Client; prices: Price[]; onClose: () => void; onDone: () => Promise<void> }) {
+function EditClient({ c, prices, cur, onClose, onDone }: { c: Client; prices: Price[]; cur: string; onClose: () => void; onDone: () => Promise<void> }) {
   const { orgId } = useSession();
   const { notify } = useStore();
   const [f, setF] = useState({ planId: c.pending_plan_id ?? c.plan_id, seats: String(c.pending_seats ?? c.seats), price: c.client_price_paise === null ? "" : String(c.client_price_paise / 100) });
@@ -214,7 +216,7 @@ function EditClient({ c, prices, onClose, onDone }: { c: Client; prices: Price[]
       <div className="grid gap-3 sm:grid-cols-3">
         <div className="field"><label htmlFor="ce-plan">Plan</label><select id="ce-plan" value={f.planId} onChange={(e) => setF({ ...f, planId: e.target.value })}>{prices.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
         <div className="field"><label htmlFor="ce-seats">Seats</label><input id="ce-seats" type="number" min={Math.max(1, c.mailboxes)} className="input" value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} /></div>
-        <div className="field"><label htmlFor="ce-price">You charge (₹ per seat)</label><input id="ce-price" type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
+        <div className="field"><label htmlFor="ce-price">You charge ({cur === "USD" ? "US$" : "₹"} per seat)</label><input id="ce-price" type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
       </div>
       <p className="text-[13px] muted m-0">More seats or a bigger plan apply now and the rest of this period is charged; fewer seats or a smaller plan start on {day(c.current_period_end)}.</p>
       {err && <div role="alert" className="tone-danger text-[14px]">{err.message}</div>}

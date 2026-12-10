@@ -37,6 +37,7 @@ import { SsoController, SsoService } from "./identity/sso.js";
 import { SamlService } from "./identity/saml.js";
 import { ScimController, ScimService, ScimSettingsController } from "./identity/scim.js";
 import { PlanService } from "./billing/plans.js";
+import { FxRates, GeoService, PricingController } from "./billing/geo.js";
 import { gatewayFor, PAYMENT_GATEWAY, PaymentsController, PaymentsService } from "./billing/payments.js";
 import { ConversationsController, InboxesController, InboxesService, SharedInboundService, SharedRelayController } from "./inboxes/inboxes.js";
 import { AutomationController, AutomationEnroller, AutomationService, AutomationWorker, EventsController } from "./automation/automation.js";
@@ -80,7 +81,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, ResellerController, PlatformController, AiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, PricingController, ResellerController, PlatformController, AiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
@@ -88,7 +89,7 @@ export class AppModule {
         { provide: Throttle, useFactory: () => (config.redisUrl ? new RedisThrottle(config.redisUrl) : new MemoryThrottle()) },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_INTERCEPTOR, useClass: FeatureGate },
-        FeatureSwitches,
+        FeatureSwitches, GeoService, FxRates,
         AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
       ],
       exports: [CONFIG],

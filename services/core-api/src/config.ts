@@ -32,7 +32,18 @@ export interface Config {
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number } | null;
   /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
-  seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null } | null;
+  seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null;
+    /** GST Letter of Undertaking (ARN): with it, invoices to customers outside India are exports without IGST. Without it, IGST is charged. */
+    lut?: string | null } | null;
+  /**
+   * Where a visitor's country comes from. `header`: a country header set by the CDN or proxy in front (e.g.
+   * cf-ipcountry); only trust it when every request passes through that proxy. `dbPath`: a MaxMind-format country
+   * database (GeoLite2-Country.mmdb) on this server. Neither: the country is unknown and prices show in US$ (or the
+   * default billing country's list).
+   */
+  geo?: { header: string | null; dbPath: string | null; defaultCountry: string };
+  /** Daily exchange rates for showing prices in local currencies (European Central Bank reference rates). Null: off. */
+  fxRatesUrl?: string | null;
   /** Online payment gateway for invoices. Unset: online payment isn't offered (UPI and bank transfer still are). */
   payments?: { gateway: "razorpay"; keyId: string; keySecret: string; webhookSecret: string | null; apiUrl: string } | null;
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
@@ -119,6 +130,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       const prefix = env.INVOICE_PREFIX ?? "SM";
       if (!/^[A-Z0-9]{1,5}$/.test(prefix)) throw new Error("INVOICE_PREFIX must be 1-5 capital letters or digits (GST invoice numbers are at most 16 characters).");
       return { legalName: env.SELLER_LEGAL_NAME, gstin, address: need("SELLER_ADDRESS"), stateCode: gstin.slice(0, 2), email: need("SELLER_EMAIL"), invoicePrefix: prefix, bankDetails: env.SELLER_BANK_DETAILS?.replace(/\\n/g, "\n") || null,
+        lut: env.SELLER_LUT_ARN?.trim() || null,
         upiId: env.SELLER_UPI_ID ? (/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,64}$/.test(env.SELLER_UPI_ID.trim()) ? env.SELLER_UPI_ID.trim() : (() => { throw new Error("SELLER_UPI_ID must be a UPI ID like frequentresearch@icici."); })()) : null };
     })() : null,
     payments: env.RAZORPAY_KEY_ID ? (() => {
@@ -132,6 +144,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       if (HOSTED_AI.test(url.hostname)) throw new Error("AI_BASE_URL must point at SampMail's own model server (vLLM), not a hosted AI service.");
       return { baseUrl: env.AI_BASE_URL.replace(/\/+$/, ""), model: need("AI_MODEL"), apiKey: env.AI_API_KEY || null, timeoutMs: Number(env.AI_TIMEOUT_MS ?? 60_000), monthlyRequests: Number(env.AI_MONTHLY_REQUESTS_PER_ORG ?? 2000) };
     })() : null,
+    geo: {
+      header: env.GEOIP_HEADER?.trim().toLowerCase() || null,
+      dbPath: env.GEOIP_DB?.trim() || null,
+      defaultCountry: (() => { const c = (env.DEFAULT_BILLING_COUNTRY ?? "IN").trim().toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) throw new Error("DEFAULT_BILLING_COUNTRY must be a two-letter country code such as IN or US."); return c; })(),
+    },
+    fxRatesUrl: env.FX_RATES_URL === "off" ? null : (env.FX_RATES_URL || "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"),
     platformAdmins: (env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };

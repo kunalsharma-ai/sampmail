@@ -30,11 +30,11 @@ export interface PaymentGateway {
   readonly name: string;
   /** Public key the browser's checkout uses. */
   readonly publicKey: string;
-  createOrder(amountPaise: number, receipt: string, notes: Record<string, string>): Promise<{ id: string }>;
+  createOrder(amountPaise: number, receipt: string, notes: Record<string, string>, currency?: string): Promise<{ id: string }>;
   /** Checks the signature the browser checkout hands back after paying. */
   checkoutSignatureValid(orderId: string, paymentId: string, signature: string): boolean;
   /** Asks the gateway itself, and captures an authorised payment. */
-  confirm(paymentId: string, expectedPaise: number): Promise<GatewayPayment>;
+  confirm(paymentId: string, expectedPaise: number, currency?: string): Promise<GatewayPayment>;
   webhookSignatureValid(body: Buffer, signature: string): boolean;
   /** Reads a webhook into the payment it's about, if it's one SampMail acts on. */
   parseWebhook(body: Buffer): GatewayPayment | null;
@@ -61,15 +61,15 @@ export class RazorpayGateway implements PaymentGateway {
   private read(p: any): GatewayPayment {
     return { id: p.id, orderId: p.order_id ?? null, amountPaise: Number(p.amount), currency: p.currency, status: p.status === "captured" ? "captured" : p.status === "authorized" ? "authorized" : p.status === "failed" ? "failed" : "other" };
   }
-  async createOrder(amountPaise: number, receipt: string, notes: Record<string, string>) {
-    return this.call<{ id: string }>("POST", "/orders", { amount: amountPaise, currency: "INR", receipt: receipt.slice(0, 40), notes });
+  async createOrder(amountPaise: number, receipt: string, notes: Record<string, string>, currency = "INR") {
+    return this.call<{ id: string }>("POST", "/orders", { amount: amountPaise, currency, receipt: receipt.slice(0, 40), notes });
   }
   checkoutSignatureValid(orderId: string, paymentId: string, signature: string) {
     return sameHex(hmacHex(this.c.keySecret, `${orderId}|${paymentId}`), signature);
   }
-  async confirm(paymentId: string, expectedPaise: number) {
+  async confirm(paymentId: string, expectedPaise: number, currency = "INR") {
     let p = this.read(await this.call("GET", `/payments/${encodeURIComponent(paymentId)}`));
-    if (p.status === "authorized" && p.amountPaise === expectedPaise) p = this.read(await this.call("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: expectedPaise, currency: "INR" }));
+    if (p.status === "authorized" && p.amountPaise === expectedPaise && p.currency === currency) p = this.read(await this.call("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: expectedPaise, currency }));
     return p;
   }
   webhookSignatureValid(body: Buffer, signature: string) {
@@ -88,7 +88,7 @@ export const gatewayFor = (config: Config): PaymentGateway | null => (config.pay
 
 // --- Service --------------------------------------------------------------------------------------------------------
 
-type InvoiceRow = { id: string; org_id: string; number: string; status: string; total_paise: string | number; buyer: { legalName: string; email: string } };
+type InvoiceRow = { id: string; org_id: string; number: string; status: string; total_paise: string | number; currency: string; buyer: { legalName: string; email: string } };
 const UTR = /^[A-Za-z0-9]{6,30}$/;
 
 @Injectable()
@@ -99,7 +99,7 @@ export class PaymentsService {
 
   private async invoiceFor(user: AuthUser, orgId: string, id: string) {
     await this.access.require(user, orgId, CAN.manageBilling);
-    const i = await this.db.one<InvoiceRow>("SELECT id, org_id, number, status, total_paise, buyer FROM invoices WHERE id = $1 AND org_id = $2", [id, orgId]);
+    const i = await this.db.one<InvoiceRow>("SELECT id, org_id, number, status, total_paise, currency, buyer FROM invoices WHERE id = $1 AND org_id = $2", [id, orgId]);
     if (!i) throw new NotFoundException({ error: "not_found", message: "Invoice not found." });
     return i;
   }
@@ -116,12 +116,12 @@ export class PaymentsService {
 
   async options(user: AuthUser, orgId: string, id: string) {
     const i = await this.invoiceFor(user, orgId, id);
-    const m = paymentMethods(this.config);
+    const m = paymentMethods(this.config, i.currency);
     const payments = (await this.db.query(
       `SELECT id, method, status, amount_paise::int, reference, note, reject_reason, gateway_payment_id, created_at, decided_at
          FROM payments WHERE invoice_id = $1 AND status <> 'created' ORDER BY created_at DESC`, [id])).rows;
     return {
-      invoice: { id: i.id, number: i.number, status: i.status, totalPaise: Number(i.total_paise) },
+      invoice: { id: i.id, number: i.number, status: i.status, totalPaise: Number(i.total_paise), currency: i.currency },
       methods: m.methods,
       online: m.online && this.gateway ? { gateway: this.gateway.name } : null,
       upi: m.upi && i.status === "open" ? { ...m.upi, uri: this.upiUri(i) } : m.upi,
@@ -135,7 +135,7 @@ export class PaymentsService {
   async claim(user: AuthUser, orgId: string, id: string, b: z.infer<typeof ClaimBody>, ip: string | null) {
     const i = await this.invoiceFor(user, orgId, id);
     this.requireOpen(i);
-    const m = paymentMethods(this.config);
+    const m = paymentMethods(this.config, i.currency);
     if (!m.methods.includes(b.method)) throw new BadRequestException({ error: "method_unavailable", message: "That way of paying isn't offered." });
     const ref = b.reference.replace(/\s+/g, "").toUpperCase();
     if (!UTR.test(ref) || (b.method === "upi" && !/^\d{12}$/.test(ref))) {
@@ -143,8 +143,8 @@ export class PaymentsService {
     }
     try {
       const p = await this.db.one(
-        "INSERT INTO payments (invoice_id, org_id, method, status, amount_paise, reference, note, created_by) VALUES ($1,$2,$3,'claimed',$4,$5,$6,$7) RETURNING id",
-        [i.id, orgId, b.method, i.total_paise, ref, b.note ?? null, user.id]);
+        "INSERT INTO payments (invoice_id, org_id, method, status, amount_paise, reference, note, created_by, currency) VALUES ($1,$2,$3,'claimed',$4,$5,$6,$7,$8) RETURNING id",
+        [i.id, orgId, b.method, i.total_paise, ref, b.note ?? null, user.id, i.currency]);
       await this.audit.record({ orgId, actorId: user.id, action: "billing.payment_claimed", target: i.number, detail: { method: b.method, reference: ref }, ip });
       return { id: p!.id, status: "claimed", message: "Thanks. SampMail's team will check the payment against the bank statement, usually within one working day, and mark the invoice paid." };
     } catch (e) {
@@ -165,13 +165,13 @@ export class PaymentsService {
     const i = await this.invoiceFor(user, orgId, id);
     this.requireOpen(i);
     let order;
-    try { order = await g.createOrder(Number(i.total_paise), i.number, { invoice_id: i.id, org_id: orgId }); }
+    try { order = await g.createOrder(Number(i.total_paise), i.number, { invoice_id: i.id, org_id: orgId }, i.currency); }
     catch (e) { throw new ServiceUnavailableException({ error: "gateway_unavailable", message: `The payment gateway didn't answer (${(e as Error).message}). Try again, or pay by UPI or bank transfer.` }); }
-    await this.db.query("INSERT INTO payments (invoice_id, org_id, method, status, amount_paise, gateway, gateway_order_id, created_by) VALUES ($1,$2,'online','created',$3,$4,$5,$6)",
-      [i.id, orgId, i.total_paise, g.name, order.id, user.id]);
+    await this.db.query("INSERT INTO payments (invoice_id, org_id, method, status, amount_paise, gateway, gateway_order_id, created_by, currency) VALUES ($1,$2,'online','created',$3,$4,$5,$6,$7)",
+      [i.id, orgId, i.total_paise, g.name, order.id, user.id, i.currency]);
     await this.audit.record({ orgId, actorId: user.id, action: "billing.online_started", target: i.number, detail: { gateway: g.name, order: order.id }, ip });
     return {
-      gateway: g.name, key: g.publicKey, orderId: order.id, amountPaise: Number(i.total_paise), currency: "INR",
+      gateway: g.name, key: g.publicKey, orderId: order.id, amountPaise: Number(i.total_paise), currency: i.currency,
       name: this.config.seller!.legalName, description: `Invoice ${i.number}`, prefill: { name: i.buyer.legalName, email: i.buyer.email },
     };
   }
@@ -179,14 +179,14 @@ export class PaymentsService {
   /** Confirms a gateway payment: the gateway says it's captured, for this order and the full amount. Safe to repeat. */
   private async settleOnline(p: { gateway_order_id: string }, gp: GatewayPayment, actorId: string | null, ip: string | null) {
     return this.db.tx(async (c: pg.PoolClient) => {
-      const pay = (await c.query("SELECT id, invoice_id, org_id, status, amount_paise FROM payments WHERE gateway_order_id = $1 FOR UPDATE", [p.gateway_order_id])).rows[0];
+      const pay = (await c.query("SELECT id, invoice_id, org_id, status, amount_paise, currency FROM payments WHERE gateway_order_id = $1 FOR UPDATE", [p.gateway_order_id])).rows[0];
       if (!pay) return { status: "unknown" as const };
       if (pay.status === "confirmed") return { status: "confirmed" as const, already: true };
       if (gp.status === "failed") {
         await c.query("UPDATE payments SET status = 'failed', gateway_payment_id = $2, updated_at = now() WHERE id = $1 AND status = 'created'", [pay.id, gp.id]);
         return { status: "failed" as const };
       }
-      if (gp.status !== "captured" || gp.orderId !== p.gateway_order_id || gp.amountPaise !== Number(pay.amount_paise) || gp.currency !== "INR") return { status: "pending" as const };
+      if (gp.status !== "captured" || gp.orderId !== p.gateway_order_id || gp.amountPaise !== Number(pay.amount_paise) || gp.currency !== pay.currency) return { status: "pending" as const };
       const inv = (await c.query("SELECT id, org_id, number, status FROM invoices WHERE id = $1 FOR UPDATE", [pay.invoice_id])).rows[0];
       await c.query("UPDATE payments SET status = 'confirmed', gateway_payment_id = $2, reference = $2, decided_at = now(), updated_at = now() WHERE id = $1", [pay.id, gp.id]);
       if (inv.status === "open") await settleInvoice(c, inv, `${gp.id} (online)`);
@@ -202,7 +202,7 @@ export class PaymentsService {
     const p = await this.db.one("SELECT gateway_order_id FROM payments WHERE invoice_id = $1 AND gateway_order_id = $2", [i.id, b.orderId]);
     if (!p || !g.checkoutSignatureValid(b.orderId, b.paymentId, b.signature)) throw new BadRequestException({ error: "payment_unverified", message: "SampMail couldn't verify that payment. If money left your account, contact SampMail billing with the payment ID." });
     let gp;
-    try { gp = await g.confirm(b.paymentId, Number(i.total_paise)); }
+    try { gp = await g.confirm(b.paymentId, Number(i.total_paise), i.currency); }
     catch (e) { throw new ServiceUnavailableException({ error: "gateway_unavailable", message: `Your payment went through to the gateway, but SampMail couldn't confirm it yet (${(e as Error).message}). It will be confirmed automatically shortly.` }); }
     const r = await this.settleOnline(p, gp, user.id, ip);
     if (r.status === "confirmed") return { paid: true, duplicate: !!r.duplicate, message: r.duplicate ? `Payment received, but invoice ${i.number} was already paid. SampMail billing will refund the extra payment.` : `Invoice ${i.number} is paid. Thank you.` };
@@ -227,7 +227,7 @@ export class PaymentsService {
   async pending(user: AuthUser, status: string) {
     this.billing.requirePlatform(user);
     return (await this.db.query(
-      `SELECT p.id, p.method, p.status, p.amount_paise::int, p.reference, p.note, p.reject_reason, p.created_at, p.decided_at,
+      `SELECT p.id, p.method, p.status, p.currency, p.amount_paise::int, p.reference, p.note, p.reject_reason, p.created_at, p.decided_at,
               i.id AS invoice_id, i.number, i.status AS invoice_status, i.total_paise::int, o.name AS org_name, u.email AS claimed_by
          FROM payments p JOIN invoices i ON i.id = p.invoice_id JOIN organisations o ON o.id = p.org_id LEFT JOIN users u ON u.id = p.created_by
         WHERE p.status = $1 AND p.method IN ('upi', 'bank_transfer') ORDER BY p.created_at LIMIT 500`, [status])).rows;

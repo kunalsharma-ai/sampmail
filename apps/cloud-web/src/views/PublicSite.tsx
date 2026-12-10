@@ -1,8 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Bot, Check, ChevronLeft, Globe, Lock, Mail, Megaphone, Server, ShieldCheck, Sparkles, Workflow, Zap } from "lucide-react";
 import { useStore } from "@/lib/store";
+import { api, LIVE } from "@/lib/api";
+import { approx, money, type Currency, type Local, type Pricing } from "@/lib/money";
 
 const PRODUCTS = [
   { icon: Mail, title: "Business email", desc: "Professional mailboxes on your own domain, with calendar, contacts and shared inboxes." },
@@ -13,11 +15,19 @@ const PRODUCTS = [
   { icon: Server, title: "Your own mail servers", desc: "Dedicated servers in our cloud, on your VPS or in your data centre, set up by a guided wizard." },
 ];
 
+/**
+ * The approved price list (2026-12-10): one US$ price worldwide, rupees in India.
+ * Yearly prices per user a month; paying monthly costs about 20% more. When the site runs against the API,
+ * GET /pricing replaces these with the live list (Super Admin can change it) and the visitor's country from their IP.
+ */
 const PLANS = [
-  { name: "Starter", price: "₹99", unit: "per user / month", for: "Small teams getting a professional address", features: ["10 GB mailbox", "Custom domain", "Webmail, calendar, contacts", "Simple mode and guided setup", "Email support"], cta: "Start free trial" },
-  { name: "Business", price: "₹249", unit: "per user / month", for: "Growing companies that send from their apps", features: ["50 GB mailbox", "Shared inboxes", "Transactional email: 50,000/month included", "Campaigns and automation", "Private AI writing help", "Priority support"], cta: "Start free trial", featured: true },
-  { name: "Enterprise", price: "Custom", unit: "annual contract", for: "Dedicated infrastructure and governance", features: ["Dedicated servers and IP pools", "AI employees", "SSO, retention, legal hold", "On-premise or hybrid", "White-label and reseller options", "Named success manager"], cta: "Talk to us" },
-];
+  { id: "starter", name: "Starter", usd: [199, 239], inr: [6900, 7900], for: "Small teams getting a professional address", features: ["10 GB mailbox", "Custom domain", "Webmail, calendar, contacts", "Private AI writing help", "Guided setup and email support"] },
+  { id: "business", name: "Business", usd: [499, 599], inr: [14900, 17900], featured: true, for: "Growing companies that send from their apps", features: ["30 GB mailbox", "Shared inboxes", "App and campaign email: 10,000 a month", "Campaigns, automation, Template Studio", "Single sign-on"] },
+  { id: "pro", name: "Pro", usd: [899, 1079], inr: [29900, 34900], for: "Teams that send at volume", features: ["50 GB mailbox", "App and campaign email: 50,000 a month", "Delivery reports", "Everything in Business", "Priority support"] },
+  { id: "enterprise", name: "Enterprise", usd: [1499, null], inr: [49900, null], from: true, for: "Dedicated infrastructure and governance", features: ["100 GB mailbox", "Dedicated servers and IP pools", "Sending volume by agreement", "On-premise or hybrid", "White-label and reseller options"] },
+] as { id: string; name: string; usd: [number, number | null]; inr: [number, number | null]; featured?: boolean; from?: boolean; for: string; features: string[] }[];
+/** Monthly billing costs about 20% more than yearly; rounded to end in 9. */
+const monthlyOf = (yearly: number, cur: Currency) => (cur === "USD" ? Math.round((yearly * 1.2) / 10) * 10 - 1 : Math.round((yearly * 1.2) / 1000) * 1000 - 100);
 
 const FAQ = [
   ["Do you use outside AI services like ChatGPT?", "No. SampMail's AI runs on our own servers. Your email is never sent to an outside AI company, and it is never used for training without your explicit permission."],
@@ -31,6 +41,20 @@ const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ behav
 export function PublicSite() {
   const { go } = useStore();
   const [annual, setAnnual] = useState(true);
+  // Which list to show: India sees rupees; everyone else US$ with their own currency beside it. Live: from the visitor's IP.
+  const [cur, setCur] = useState<Currency>(() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Calcutta" || Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Kolkata" ? "INR" : "USD"; } catch { return "USD"; } });
+  const [local, setLocal] = useState<Local | null>(null);
+  const [live, setLive] = useState<Pricing["plans"] | null>(null);
+  useEffect(() => { if (LIVE) api<Pricing>("GET", "/pricing").then((x) => { setCur(x.currency); setLocal(x.local); if (x.plans.length) setLive(x.plans); }).catch(() => {}); }, []);
+  const plans = PLANS.map((p) => {
+    const l = live?.find((x) => x.id === p.id);
+    const livePrice = l ? (cur === "USD" ? l.price_usd_cents : l.price_paise) : null;
+    // Enterprise is priced per agreement in the catalogue; the site still shows its "from" price.
+    const yearly = livePrice ?? (l && !p.from ? null : cur === "USD" ? p.usd[0] : p.inr[0]);
+    const listed = cur === "USD" ? p.usd : p.inr;
+    const monthly = yearly === null || p.from ? null : yearly === listed[0] ? listed[1] : monthlyOf(yearly, cur);
+    return { ...p, name: l?.name ?? p.name, yearly, monthly };
+  });
   return (
     <div className="min-h-dvh">
       <div className="sm-aurora" aria-hidden="true"><i /></div>
@@ -45,7 +69,7 @@ export function PublicSite() {
           <button className="btn btn-primary" onClick={() => go("signup")}>Start free</button>
         </nav>
       </div>
-      <div className="max-w-[1240px] mx-auto px-4 text-center text-[12px] faint mt-2">Prototype of the public website. Prices and plans are placeholders, not decided.</div>
+      {!LIVE && <div className="max-w-[1240px] mx-auto px-4 text-center text-[12px] faint mt-2">Preview of the public website.</div>}
 
       <header className="max-w-[1240px] mx-auto px-4 pt-12 pb-16 grid lg:grid-cols-[1.1fr_1fr] gap-10 items-center">
         <div>
@@ -98,24 +122,29 @@ export function PublicSite() {
 
       <section id="site-pricing" className="max-w-[1240px] mx-auto px-4 py-12">
         <div className="flex items-end gap-4 flex-wrap">
-          <div className="flex-1"><h2 className="text-[34px] font-extrabold">Simple pricing</h2><p className="muted mt-1 mb-0">Placeholder prices for the prototype. Final pricing is a business decision still to be made.</p></div>
+          <div className="flex-1"><h2 className="text-[34px] font-extrabold">Simple pricing</h2><p className="muted mt-1 mb-0">Per user, per month. {cur === "INR" ? "Prices in rupees for India, plus 18% GST." : "One price in US dollars worldwide" + (local ? `, with the amount in ${local.currency} for guidance.` : ".")}</p>
+            <div className="tabs mt-3" role="radiogroup" aria-label="Currency">
+              <button role="radio" aria-checked={cur === "USD"} aria-selected={cur === "USD"} className="tab" onClick={() => setCur("USD")}>US$</button>
+              <button role="radio" aria-checked={cur === "INR"} aria-selected={cur === "INR"} className="tab" onClick={() => setCur("INR")}>₹ India</button>
+            </div></div>
           <div className="tabs" role="radiogroup" aria-label="Billing period">
             <button role="radio" aria-checked={!annual} aria-selected={!annual} className="tab" onClick={() => setAnnual(false)}>Monthly</button>
-            <button role="radio" aria-checked={annual} aria-selected={annual} className="tab" onClick={() => setAnnual(true)}>Yearly (2 months free)</button>
+            <button role="radio" aria-checked={annual} aria-selected={annual} className="tab" onClick={() => setAnnual(true)}>Yearly (save about 17%)</button>
           </div>
         </div>
-        <div className="grid gap-4 mt-7 lg:grid-cols-3">
-          {PLANS.map((p) => (
+        <div className="grid gap-4 mt-7 md:grid-cols-2 xl:grid-cols-4">
+          {plans.map((p) => { const price = p.yearly === null ? null : annual || p.monthly === null ? p.yearly : p.monthly; return (
             <article key={p.name} className={`glass p-6 grid gap-4 content-start ${p.featured ? "lum-border" : ""}`} style={p.featured ? { borderColor: "var(--accent-2)", boxShadow: "0 0 0 1px var(--accent-2), var(--shadow)" } : undefined}>
               <div className="flex items-center gap-2"><h3 className="text-[21px] font-bold flex-1">{p.name}</h3>{p.featured && <span className="chip tone-info">Most popular</span>}</div>
               <div className="muted text-[14px]">{p.for}</div>
-              <div><span className="display text-[40px] font-extrabold">{p.price === "Custom" ? p.price : annual ? `₹${Math.round(parseInt(p.price.slice(1)) * 10 / 12)}` : p.price}</span> <span className="muted text-[14px]">{p.unit}{annual && p.price !== "Custom" ? ", billed yearly" : ""}</span></div>
+              <div><span className="text-[14px] muted">{p.from ? "From " : ""}</span><span className="display text-[40px] font-extrabold">{price === null ? "Talk to us" : money(price, cur)}</span>{price !== null && <span className="muted text-[14px]"> per user / month{annual || p.monthly === null ? ", billed yearly" : ""}</span>}
+                {price !== null && cur === "USD" && approx(price, local) && <div className="text-[13px] muted">{approx(price, local)} {local!.currency}</div>}</div>
               <ul className="list-none p-0 m-0 grid gap-2 text-[14px]">{p.features.map((f) => <li key={f} className="flex gap-2"><Check size={16} className="tone-ok shrink-0 mt-0.5" />{f}</li>)}</ul>
-              <button className={`btn ${p.featured ? "btn-primary" : ""}`} onClick={() => go("signup")}>{p.cta}</button>
+              <button className={`btn ${p.featured ? "btn-primary" : ""}`} onClick={() => go("signup")}>{p.from ? "Talk to sales" : "Start 14-day free trial"}</button>
             </article>
-          ))}
+          ); })}
         </div>
-        <p className="text-[13px] muted mt-4">Extra transactional email, AI credits, storage and dedicated IPs are pay-as-you-go. Prices exclude GST.</p>
+        <p className="text-[13px] muted mt-4">Extra sending, storage, dedicated IPs and AI actions are add-ons. {cur === "INR" ? "Prices exclude GST." : "Billed in US dollars; your bank may convert at its own rate."}</p>
       </section>
 
       <section className="max-w-[1240px] mx-auto px-4 py-12">

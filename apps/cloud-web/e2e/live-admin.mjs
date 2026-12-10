@@ -71,29 +71,32 @@ await p.click("text=Restore"); await p.waitForSelector("text=Suspend organisatio
 if ((await send(10)).status !== 202) fail("restored customer can't send");
 await p.fill("#pa-days", "7"); await p.click("button:has-text('Extend trial')"); await p.waitForSelector("text=Trial extended.");
 
-// Confirm a price (then put it back so other tests see the placeholder prices).
+// Change the reseller prices in both lists (then put them back for other tests).
 await p.click("role=tab[name='Plans and prices']");
 const biz = "form[aria-label='Business plan']";
 await p.fill(`${biz} >> #pr-business`, "260"); await p.click(`${biz} >> text=Save Business`); await p.waitForSelector("text=The reseller price can't be above the list price.");
-await p.fill(`${biz} >> #pr-business`, "189"); await p.click(`${biz} >> button[aria-label='Price to be confirmed']`);
+await p.fill(`${biz} >> #pr-business`, "95"); await p.fill(`${biz} >> #pru-business`, "6");
+await p.click(`${biz} >> text=Save Business`); await p.waitForSelector("text=The reseller price can't be above the list price.");
+if ((await p.inputValue(`${biz} >> #pu-business`)) !== "4.99") fail("US$ list price not shown");
+await p.fill(`${biz} >> #pru-business`, "3.19");
 await p.click(`${biz} >> text=Save Business`); await p.waitForSelector("text=Business saved.");
-const pub = (await call("GET", "/plans")).body.find((x) => x.id === "business");
-if (!pub.price_confirmed || pub.reseller_price_paise !== undefined && pub.reseller_price_paise !== 18900) fail("price not saved " + JSON.stringify(pub));
+const saved = (await db.query("SELECT reseller_price_paise, reseller_price_usd_cents FROM plans WHERE id = 'business'")).rows[0];
+if (saved.reseller_price_paise !== 9500 || saved.reseller_price_usd_cents !== 319) fail("prices not saved " + JSON.stringify(saved));
 await shot("03-prices");
-await db.query("UPDATE plans SET price_confirmed = false, reseller_price_paise = 19900 WHERE id = 'business'");
+await db.query("UPDATE plans SET reseller_price_paise = 9900, reseller_price_usd_cents = 329 WHERE id = 'business'");
 
 // Add a plan with some features left out, see customers offered it, then delete it.
 await db.query("DELETE FROM plans WHERE id = 'growth-e2e'");
 await p.click("text=New plan");
 const np = "form[aria-label='New plan']";
 await p.fill(`${np} >> #pi-new`, "growth-e2e"); await p.fill(`${np} >> #pn-new`, "Growth"); await p.fill(`${np} >> #pd-new`, "For growing teams");
-await p.fill(`${np} >> #pp-new`, "149"); await p.fill(`${np} >> #pr-new`, "99"); await p.fill(`${np} >> #pq-new`, "30"); await p.fill(`${np} >> #ps-new`, "20000");
+await p.fill(`${np} >> #pp-new`, "149"); await p.fill(`${np} >> #pr-new`, "99"); await p.fill(`${np} >> #pu-new`, "4.49"); await p.fill(`${np} >> #pq-new`, "30"); await p.fill(`${np} >> #ps-new`, "20000");
 await p.click(`${np} >> button[aria-label='AI assistant in Growth']`); await p.click(`${np} >> button[aria-label='Single sign-on in Growth']`);
 await p.waitForSelector(`${np} >> text=Features in this plan (6 of 8)`);
 await shot("03b-new-plan");
 await p.click(`${np} >> text=Create plan`); await p.waitForSelector("text=Growth created.");
 const growth = (await call("GET", "/plans")).body.find((x) => x.id === "growth-e2e");
-if (!growth || growth.price_paise !== 14900 || growth.features.ai !== false || growth.features.sso !== false || growth.features.campaigns !== true) fail("new plan not offered as set: " + JSON.stringify(growth));
+if (!growth || growth.price_paise !== 14900 || growth.price_usd_cents !== 449 || growth.features.ai !== false || growth.features.sso !== false || growth.features.campaigns !== true) fail("new plan not offered as set: " + JSON.stringify(growth));
 const gf = "form[aria-label='Growth plan']";
 await p.click(`${gf} >> button[aria-label='Retire this plan']`); await p.click(`${gf} >> text=Save Growth`); await p.waitForSelector("text=Growth saved.");
 if ((await call("GET", "/plans")).body.some((x) => x.id === "growth-e2e")) fail("retired plan still offered");

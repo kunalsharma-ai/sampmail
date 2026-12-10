@@ -55,7 +55,7 @@ await p.waitForSelector("text=No clients yet.");
 await p.click("text=Add client");
 await p.fill("#cl-name", "Shree Clinics"); await p.fill("#cl-owner", `dr+${RUN}@shree.example`); await p.selectOption("#cl-plan", "business");
 await p.fill("#cl-seats", "4"); await p.fill("#cl-price", "299");
-await p.waitForSelector("text=Your cost: ₹796 a month plus GST");
+await p.waitForSelector("text=Your cost: ₹396 a month plus GST");
 await shot("03-add-client");
 await p.click("text=Create client");
 await p.waitForSelector("section[aria-label=Clients] >> text=Shree Clinics");
@@ -68,12 +68,12 @@ await shot("04-clients");
 await p.click("section[aria-label=Clients] >> text=Change"); await p.fill("#ce-seats", "6");
 await p.click("form[aria-label='Change Shree Clinics'] >> text=Save");
 await p.waitForSelector("text=Business, 6 seats");
-await p.waitForSelector("text=Margin before GST");
+await p.waitForSelector("text=Margin before tax");
 await shot("05-clients-changed");
 
 const invs = (await call("GET", `/orgs/${orgId}/billing/invoices`)).body;
 const inv = (await call("GET", `/orgs/${orgId}/billing/invoices/${invs[0].id}`)).body;
-if (!/^Client Shree Clinics: Business plan, 6 users × ₹199\.00 per month \(reseller price\)/.test(inv.lines[0].description)) fail("upgrade invoice line: " + inv.lines[0].description);
+if (!/^Client Shree Clinics: Business plan, 6 users × ₹99\.00 per month \(reseller price\)/.test(inv.lines[0].description)) fail("upgrade invoice line: " + inv.lines[0].description);
 if (invs.length !== 3) fail(`expected 3 invoices (own plan, client, client upgrade), got ${invs.length}`);
 
 // Open the client as its reseller.
