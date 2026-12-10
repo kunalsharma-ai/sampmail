@@ -1,0 +1,30 @@
+- name: ClamAV
+  when: clamav_enabled
+  block:
+    - name: ClamAV daemon and signature updates
+      ansible.builtin.apt:
+        name: [clamav-daemon, clamav-freshclam]
+        state: present
+    - name: Signatures present?
+      ansible.builtin.find:
+        paths: /var/lib/clamav
+        patterns: ["main.cvd", "main.cld"]
+      register: clam_db
+    - name: First signature download (the daemon can't start without them)
+      when: clam_db.matched == 0
+      block:
+        - name: Stop the updater so it doesn't hold the lock
+          ansible.builtin.service: { name: clamav-freshclam, state: stopped }
+        - name: freshclam
+          ansible.builtin.command: freshclam --stdout
+          register: fc
+          retries: 3
+          delay: 60
+          until: fc.rc == 0
+          changed_when: true
+    - name: Updater running
+      ansible.builtin.service: { name: clamav-freshclam, state: started, enabled: true }
+    - name: Daemon running
+      ansible.builtin.service: { name: clamav-daemon, state: started, enabled: true }
+    - name: Daemon socket ready
+      ansible.builtin.wait_for: { path: /var/run/clamav/clamd.ctl, timeout: 300 }

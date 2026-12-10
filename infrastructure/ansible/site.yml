@@ -1,0 +1,39 @@
+# SampMail mail server: Postfix (MX, relay for the API, submission), Dovecot (IMAP/POP3/LMTP), Rspamd (spam, DKIM
+# and ARC signing), ClamAV (viruses), TLS certificates, monitoring and backups. Mailboxes, domains and aliases come
+# from SampMail's database through read-only views (docs/infrastructure/mail-servers.md).
+#
+# Run by the API's server wizard, or by hand:
+#   ansible-playbook -i inventory.ini site.yml -e @vars.yml
+- name: SampMail mail server
+  hosts: mail
+  become: true
+  pre_tasks:
+    - name: Check the required settings
+      ansible.builtin.assert:
+        that:
+          - sampmail_hostname is defined and sampmail_hostname | length > 3
+          - sampmail_db.host is defined and sampmail_db.password is defined
+          - sampmail_api_url is defined
+          - sampmail_relay_token is defined and sampmail_relay_token | length >= 24
+        fail_msg: "Set sampmail_hostname, sampmail_db (host, name, user, password), sampmail_api_url and sampmail_relay_token (see group_vars.example.yml)."
+    - name: Supported systems only
+      ansible.builtin.assert:
+        that:
+          - (ansible_distribution == 'Ubuntu' and ansible_distribution_version is version('22.04', '>=')) or (ansible_distribution == 'Debian' and ansible_distribution_major_version | int >= 12)
+        fail_msg: "SampMail mail servers run on Ubuntu 22.04/24.04 or Debian 12+. This is {{ ansible_distribution }} {{ ansible_distribution_version }}."
+  roles:
+    - base
+    - tls
+    - clamav
+    - rspamd
+    - postfix
+    - dovecot
+    - sampmail_hooks
+    - monitoring
+    - backup
+  post_tasks:
+    - name: Record which configuration this server runs
+      ansible.builtin.copy:
+        dest: /etc/sampmail/config-version
+        content: "{{ sampmail_config_version | default('manual') }}\n"
+        mode: "0644"

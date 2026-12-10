@@ -1,0 +1,6 @@
+message_size_limit_mb: 40
+ip_pools: []
+sampmail_bounce_domain: ""
+sampmail_api_networks: []
+sampmail_relay_port: 2525
+rspamd_milter: "inet:127.0.0.1:11332"

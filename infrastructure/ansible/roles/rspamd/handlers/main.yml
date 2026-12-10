@@ -1,0 +1,2 @@
+- name: Restart rspamd
+  ansible.builtin.service: { name: rspamd, state: restarted }

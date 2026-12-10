@@ -1,0 +1,3 @@
+backup_dir: /var/backups/sampmail
+backup_keep_days: 14
+backup_rsync_target: ""

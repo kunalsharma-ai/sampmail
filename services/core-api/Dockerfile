@@ -13,7 +13,12 @@ RUN npm run build -w @sampmail/core-api && npm prune --omit=dev -w @sampmail/cor
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production
+# The server wizard: ssh-keygen/ssh/ssh-keyscan to reach new mail servers, ansible-playbook to set them up.
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-client ansible-core ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
+COPY infrastructure/ansible ./ansible
+ENV PROVISION_PLAYBOOK_DIR=/app/ansible
 COPY --from=build /repo/node_modules ./node_modules
 COPY --from=build /repo/services/core-api/dist ./dist
 COPY --from=build /repo/services/core-api/migrations ./migrations

@@ -1,0 +1,11 @@
+# Managed by SampMail. Mail sent by people through submission is signed with their domain's SampMail DKIM key.
+# Keys and the selector map are written by /usr/local/bin/sampmail-dkim-sync.
+enabled = true;
+path = "/var/lib/rspamd/dkim/$domain.$selector.key";
+selector_map = "/etc/rspamd/dkim_selectors.map";
+use_domain = "header";
+sign_authenticated = true;
+sign_local = false;
+allow_username_mismatch = true;
+try_fallback = false;
+use_esld = false;

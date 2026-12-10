@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, CircleAlert, CircleX, Cloud, HardDrive, Loader2, Plus, Server, X } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveServers } from "./LiveServers";
 
 /* ---------------- topology visualisation ---------------- */
 
@@ -204,7 +206,7 @@ function ServerWizard({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function Servers() {
+function DemoServers() {
   const { prefs } = useStore();
   const [wiz, setWiz] = useState(false);
   const expert = atLeast(prefs.mode, "expert");
@@ -240,4 +242,8 @@ export function Servers() {
       {wiz && <ServerWizard onClose={() => setWiz(false)} />}
     </div>
   );
+}
+
+export function Servers() {
+  return LIVE ? <LiveServers /> : <DemoServers />;
 }

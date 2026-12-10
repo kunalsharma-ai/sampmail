@@ -1,0 +1,18 @@
+#!/bin/sh
+# Postfix pipe transport for bounce and complaint reports to SampMail (VERP addresses on BOUNCE_DOMAIN).
+# master.cf:  sampmail-inbound unix - n n - 10 pipe flags=Rq user=sampmail argv=/usr/local/bin/sampmail-inbound ${recipient}
+# Reads SAMPMAIL_API_URL and SAMPMAIL_RELAY_TOKEN from /etc/sampmail/relay.env (owner sampmail, mode 0600).
+set -u
+. /etc/sampmail/relay.env
+
+rcpt=$(printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/+/%2B/g' -e 's/&/%26/g' -e 's/=/%3D/g' -e 's/ /%20/g')
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 120 -X POST \
+  -H "Authorization: Bearer $SAMPMAIL_RELAY_TOKEN" -H "Content-Type: message/rfc822" \
+  --data-binary @- "$SAMPMAIL_API_URL/v1/relay/inbound?rcpt=$rcpt")
+
+case "$code" in
+  200) exit 0 ;;          # stored
+  413) exit 69 ;;         # EX_UNAVAILABLE: too big
+  400) exit 65 ;;         # EX_DATAERR: not a message the API can read, bounce it
+  *)   exit 75 ;;         # EX_TEMPFAIL: API down or wrong token: Postfix keeps it and retries
+esac
