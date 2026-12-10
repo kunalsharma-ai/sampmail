@@ -28,9 +28,11 @@ const ACTIONS: { v: ActionType; label: string }[] = [
 const newRule = (): Rule => ({ name: "", enabled: true, match: "all", conditions: [{ field: "from", op: "contains", value: "" }], actions: [{ type: "move", folder: "" }] });
 
 /** Signature, automatic reply and mail rules for the open mailbox. */
+import { MailBackup } from "@/views/MailBackup";
+
 export function MailSettings({ address, name, prefs, folders, onChange, onClose, onExpired }: { address: string; name: string; prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
-  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "smime" | "import" | "device">("signature");
-  const tabs = [["signature", msg("Signature")], ["vacation", msg("Automatic reply")], ["rules", msg("Rules")], ["smime", msg("Security (S/MIME)")], ["import", msg("Import mail")], ["device", msg("This device")]] as const;
+  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "smime" | "import" | "backup" | "device">("signature");
+  const tabs = [["signature", msg("Signature")], ["vacation", msg("Automatic reply")], ["rules", msg("Rules")], ["smime", msg("Security (S/MIME)")], ["import", msg("Import mail")], ["backup", msg("Backup")], ["device", msg("This device")]] as const;
   return (
     <div className="glass p-4 mt-4 grid gap-4 max-w-[980px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -44,6 +46,7 @@ export function MailSettings({ address, name, prefs, folders, onChange, onClose,
       {tab === "smime" && <SmimeTab onExpired={onExpired} />}
       {tab === "import" && <ImportTab onExpired={onExpired} />}
       {tab === "device" && <DeviceTab address={address} name={name} />}
+      {tab === "backup" && <MailBackup folders={folders} onExpired={onExpired} />}
       {(tab === "vacation" || tab === "rules") && !prefs.rulesAvailable && (
         <p className="muted m-0">{t("Automatic replies and rules aren't switched on for this server yet. The hosting team turns them on by connecting the mail server's rules service (ManageSieve).")}</p>)}
       {tab === "vacation" && prefs.rulesAvailable && <VacationTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}

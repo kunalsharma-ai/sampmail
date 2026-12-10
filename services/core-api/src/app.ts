@@ -22,6 +22,10 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use(/^\/v1\/(orgs\/[^/]+\/ai\/(documents|apps\/[^/]+\/(test|run))|ai\/apps\/[^/]+\/run)$/, json({ limit: "15mb" }));
   // Writing and translation can carry long emails; AI Studio apps carry their instructions; test suites carry many cases.
   app.use(/^\/v1\/(orgs\/[^/]+\/(ai\/(write|translate|apps(\/[^/]+)?|employees(\/[^/]+)?|suggestions\/[^/]+\/approve))|platform\/ai\/suites(\/[^/]+)?)$/, json({ limit: "1mb" }));
+  // Moving an organisation in from a SampMail export file.
+  app.use(/^\/v1\/orgs\/[^/]+\/import$/, json({ limit: "60mb" }));
+  // Restoring a mailbox folder from an mbox backup file.
+  if (config.webmail) app.use("/v1/webmail/import-mbox", raw({ type: () => true, limit: "60mb" }));
   // Mail for shared inboxes arrives whole, attachments included (25 MB of attachments, base64-encoded).
   app.use("/v1/relay/shared", raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
   // Replies written in a shared inbox can be long threads.

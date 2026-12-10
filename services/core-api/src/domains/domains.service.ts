@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { Db } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
@@ -47,6 +47,9 @@ export class DomainsService {
 
   async add(user: AuthUser, orgId: string, name: string, ip: string | null) {
     await this.access.require(user, orgId, CAN.manageDomains);
+    const practice = (await this.db.one("SELECT playground FROM organisations WHERE id = $1", [orgId]))?.playground;
+    if (practice && !/\.(example|test)$/i.test(name))
+      throw new BadRequestException({ error: "practice_domain", message: "In the playground, use a practice name ending in .example or .test (like yourcompany.example), so no real domain is claimed.", fields: [{ field: "name", problem: "Use a name ending in .example or .test." }] });
     const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
     const pub = publicKey.export({ type: "spki", format: "der" }).toString("base64");
     const priv = privateKey.export({ type: "pkcs8", format: "pem" }).toString();

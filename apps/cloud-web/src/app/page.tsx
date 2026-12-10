@@ -26,6 +26,9 @@ import { Billing } from "@/views/Billing";
 import { Admin } from "@/views/Admin";
 import { Accounts } from "@/views/Accounts";
 import { Developer } from "@/views/Developer";
+import { ActivityTimeline, Portability } from "@/views/LiveHome";
+import { MagicSetup, Playground } from "@/views/LiveSetup";
+import { LIVE } from "@/lib/api";
 import { clearAccountLink, InvitePage, readAccountLink, ResetPassword, type AccountLink } from "@/views/AccountLinks";
 import { LanguageGate, t } from "@/lib/i18n";
 
@@ -51,6 +54,10 @@ function View() {
     case "admin": return <Admin />;
     case "accounts": return <Accounts />;
     case "developer": return <Developer />;
+    case "activity": return LIVE ? <ActivityTimeline /> : <Planned route={route} />;
+    case "portability": return LIVE ? <Portability /> : <Planned route={route} />;
+    case "setup": return LIVE ? <MagicSetup /> : <Planned route={route} />;
+    case "playground": return LIVE ? <Playground /> : <Planned route={route} />;
     default: return <Planned route={route} />;
   }
 }

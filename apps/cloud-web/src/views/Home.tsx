@@ -8,6 +8,10 @@ import {
 import { atLeast, useStore, type Mode, type Route } from "@/lib/store";
 import { demoStats, demoOrg } from "@/lib/demo-data";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { useSession } from "@/lib/session";
+import { LiveHomeWidgets } from "@/views/LiveHome";
+import { IndustryWorkspace } from "@/views/LiveSetup";
 
 interface ActionCard { id: string; title: string; desc: string; icon: LucideIcon; c1: string; c2: string; route: Route; guide?: string; mode: Mode }
 
@@ -15,7 +19,7 @@ interface ActionCard { id: string; title: string; desc: string; icon: LucideIcon
 const ACTIONS: ActionCard[] = [
   { id: "create-email", title: "Create Email Account", desc: "A new address for a person or team", icon: MailPlus, c1: "#315CF5", c2: "#00CFE8", route: "create-email", guide: "create-email", mode: "simple" },
   { id: "compose", title: "Compose Email", desc: "Write and send a message", icon: PenLine, c1: "#875CFF", c2: "#315CF5", route: "inbox", mode: "simple" },
-  { id: "inbox", title: "Open My Inbox", desc: `${demoStats.unread} unread messages`, icon: Inbox, c1: "#00CFE8", c2: "#00CFA6", route: "inbox", mode: "simple" },
+  { id: "inbox", title: "Open My Inbox", desc: LIVE ? "Read and answer your mail" : `${demoStats.unread} unread messages`, icon: Inbox, c1: "#00CFE8", c2: "#00CFA6", route: "inbox", mode: "simple" },
   { id: "domain", title: "Add Domain", desc: "Use your own company domain", icon: Globe, c1: "#00CFA6", c2: "#315CF5", route: "domains", guide: "domain", mode: "simple" },
   { id: "transactional", title: "Create Transactional Email", desc: "OTPs and alerts from your app", icon: Zap, c1: "#E7C58B", c2: "#FF7185", route: "transactional", guide: "transactional", mode: "simple" },
   { id: "campaign", title: "Create Email Campaign", desc: "Send to many people with consent", icon: Megaphone, c1: "#FF7185", c2: "#875CFF", route: "campaigns", mode: "simple" },
@@ -56,6 +60,7 @@ function Orb() {
 
 export function Home() {
   const { prefs, setPrefs, go, openGuide } = useStore();
+  const session = useSession();
   const [customising, setCustomising] = useState(false);
   const actions = ACTIONS.filter((a) => atLeast(prefs.mode, a.mode));
   const pro = atLeast(prefs.mode, "professional");
@@ -69,7 +74,7 @@ export function Home() {
     <div className="max-w-[1240px] mx-auto">
       <section className="glass lum-border relative overflow-hidden p-6 sm:p-8 grid md:grid-cols-[1fr_300px] gap-4 items-center" style={{ borderRadius: 28 }}>
         <div>
-          <div className="flex items-center gap-2 flex-wrap"><span className="muted">{greet}, {demoOrg.user}</span><SimBadge /></div>
+          <div className="flex items-center gap-2 flex-wrap"><span className="muted">{greet}, {LIVE ? (session.me?.name?.split(" ")[0] ?? "") : demoOrg.user}</span>{!LIVE && <SimBadge />}</div>
           <h1 className="text-[clamp(30px,4.4vw,46px)] font-extrabold mt-2" style={{ textWrap: "balance" }}>What would you like to do today?</h1>
           <p className="muted mt-3 max-w-[560px]">Pick a task below, or describe it in your own words. SampMail will take you to the right place and explain each step.</p>
           <div className="flex gap-2 mt-5 flex-wrap">
@@ -80,6 +85,7 @@ export function Home() {
         <div className="h-[180px] md:h-[220px] hidden sm:block"><Orb /></div>
       </section>
 
+      {LIVE && <IndustryWorkspace />}
       <div className="flex items-center justify-between mt-8 mb-3 gap-3 flex-wrap">
         <h2 className="text-[20px] font-bold">Quick actions</h2>
         <span className="text-[13px] faint">{prefs.mode === "simple" ? "Simple mode shows everyday tasks. Switch to Professional or Expert for more." : `${actions.length} actions in ${prefs.mode} mode`}</span>
@@ -100,6 +106,7 @@ export function Home() {
         ))}
       </div>
 
+      {LIVE ? <LiveHomeWidgets /> : <>
       <div className="flex items-center justify-between mt-10 mb-3">
         <h2 className="text-[20px] font-bold">Your day at a glance</h2>
         <button className="btn btn-sm btn-ghost" aria-expanded={customising} onClick={() => setCustomising(!customising)}>{customising ? "Done" : "Personalise"}</button>
@@ -184,6 +191,7 @@ export function Home() {
           </div>
         )}
       </div>
+      </>}
     </div>
   );
 }
