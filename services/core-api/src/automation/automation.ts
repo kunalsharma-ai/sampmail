@@ -19,6 +19,7 @@ import { personalise, unsubscribeToken } from "../campaigns/campaigns.js";
 import { addTracking } from "../campaigns/tracking.js";
 import { ATTRIBUTE_KEY } from "../campaigns/segments.js";
 import { AiService } from "../ai/ai.js";
+import { warmupRoom } from "../reports/intelligence.js";
 
 const BASE_VARS = ["name", "first_name", "email", "unsubscribe_url"];
 const MAX_STEPS_PER_TICK = 20;
@@ -441,7 +442,10 @@ export class AutomationWorker implements OnModuleDestroy {
     const used = (await c.query(
       `SELECT count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS hour, count(*)::int AS day
          FROM messages WHERE module_id = $1 AND created_at > now() - interval '1 day' AND status <> 'suppressed'`, [r.module_id])).rows[0];
-    if (mod.paused_at || used.hour >= mod.hourly_limit || used.day >= mod.daily_limit || await this.plans.sendRoom(c, r.org_id, "automation") <= 0) {
+    // Warm-up and slowed-down receiving domains (emails to the person only; team notifications always go).
+    const held = toContact && ((await warmupRoom(c, r.module_id)) <= 0
+      || (await c.query("SELECT 1 FROM delivery_throttles WHERE module_id = $1 AND domain = split_part($2, '@', 2) AND until > now()", [r.module_id, to])).rowCount);
+    if (held || mod.paused_at || used.hour >= mod.hourly_limit || used.day >= mod.daily_limit || await this.plans.sendRoom(c, r.org_id, "automation") <= 0) {
       await c.query("UPDATE automation_runs SET next_at = now() + make_interval(mins => $2), updated_at = now() WHERE id = $1", [id, NO_ROOM_RETRY_MIN]);
       return false;
     }
