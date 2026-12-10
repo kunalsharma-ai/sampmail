@@ -9,7 +9,7 @@ export const canRunSshd = (() => {
   return process.getuid?.() === 0;
 })();
 
-export async function startSshd(): Promise<{ port: number; user: string; authorize: (publicKey: string) => void; stop: () => void }> {
+export async function startSshd(): Promise<{ port: number; user: string; keysFile: string; authorize: (publicKey: string) => void; stop: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), "sm-sshd-"));
   chmodSync(dir, 0o755);
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(dir, "host_ed25519")]);
@@ -23,7 +23,7 @@ export async function startSshd(): Promise<{ port: number; user: string; authori
   const proc: ChildProcess = spawn("/usr/sbin/sshd", ["-D", "-e", "-f", join(dir, "sshd_config")], { stdio: "ignore" });
   await new Promise((r) => setTimeout(r, 800));
   return {
-    port, user: userInfo().username,
+    port, user: userInfo().username, keysFile: join(dir, "authorized_keys"),
     authorize: (k) => writeFileSync(join(dir, "authorized_keys"), k.trim() + "\n", { mode: 0o600, flag: "a" }),
     stop: () => proc.kill("SIGTERM"),
   };
