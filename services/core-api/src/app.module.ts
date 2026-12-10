@@ -21,6 +21,7 @@ import { DeliveryWorker } from "./mailer/delivery.worker.js";
 import { ModulesController, SendController } from "./mailer/mailer.controller.js";
 import { WebhookService } from "./mailer/webhooks.js";
 import { InboundController, InboundService } from "./mailer/inbound.js";
+import { SampledgeController, SampledgeService } from "./mailer/sampledge.js";
 import { SystemMail } from "./system/system-mail.js";
 import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { MailboxesController, MailboxesService } from "./mailboxes/mailboxes.js";
@@ -81,7 +82,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, PricingController, ResellerController, PlatformController, AiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController],
+      controllers: [HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, ListsController, CampaignsController, UnsubscribeController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, PricingController, ResellerController, PlatformController, AiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
@@ -90,7 +91,7 @@ export class AppModule {
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_INTERCEPTOR, useClass: FeatureGate },
         FeatureSwitches, GeoService, FxRates,
-        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
+        AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
       ],
       exports: [CONFIG],
     };

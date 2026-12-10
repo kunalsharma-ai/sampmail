@@ -40,6 +40,11 @@ export class DeliveryWorker implements OnModuleDestroy {
 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); this.transport?.close(); }
 
+  /** Enhanced-privacy modules: once a message is finished, its body isn't kept. */
+  private async redact(id: string) {
+    await this.db.query("UPDATE messages SET html = '', text_body = '' WHERE id = $1 AND EXISTS (SELECT 1 FROM mail_modules md WHERE md.id = messages.module_id AND md.redact_bodies)", [id]);
+  }
+
   private async event(id: string, type: string, detail: string, hook?: HookEvent, data: Record<string, unknown> = {}) {
     await this.db.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [id, type, detail]);
     if (hook) await this.hooks.enqueue(this.db.pool, id, hook, { detail, ...data });
@@ -78,6 +83,7 @@ export class DeliveryWorker implements OnModuleDestroy {
     if (m.expires_at && m.expires_at.getTime() <= Date.now()) {
       await this.db.query("UPDATE messages SET status = 'expired', claimed_until = NULL WHERE id = $1", [id]);
       await this.event(id, "expired", "Not sent: it expired before it could be handed over. Sending an out-of-date code would only confuse the recipient.", "message.expired");
+      await this.redact(id);
       return;
     }
 
@@ -97,12 +103,14 @@ export class DeliveryWorker implements OnModuleDestroy {
       });
       await this.db.query("UPDATE messages SET status = 'accepted', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, info.response]);
       await this.event(id, "accepted", `Accepted by the relay: ${info.response}`, "message.accepted");
+      await this.redact(id);
     } catch (e) {
       const err = e as { responseCode?: number; response?: string; message: string };
       const detail = err.response ?? err.message;
       const permanent = typeof err.responseCode === "number" && err.responseCode >= 500;
       if (permanent) {
         await this.db.query("UPDATE messages SET status = 'failed', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, detail]);
+        await this.redact(id);
         await this.event(id, "failed", `Rejected permanently: ${detail}`, "message.failed");
         if (/\b5\.1\.1\b|user unknown|no such user/i.test(detail)) {
           await this.db.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1,$2,'hard_bounce') ON CONFLICT DO NOTHING", [m.org_id, m.to_email]);
@@ -114,6 +122,7 @@ export class DeliveryWorker implements OnModuleDestroy {
       if (wait === undefined) {
         await this.db.query("UPDATE messages SET status = 'failed', relay_response = $2, claimed_until = NULL WHERE id = $1", [id, detail]);
         await this.event(id, "failed", `Gave up after ${m.attempts} attempts. Last error: ${detail}`, "message.failed");
+        await this.redact(id);
         return;
       }
       await this.db.query("UPDATE messages SET status = 'deferred', relay_response = $2, claimed_until = NULL, next_attempt_at = now() + make_interval(mins => $3) WHERE id = $1", [id, detail, wait]);
