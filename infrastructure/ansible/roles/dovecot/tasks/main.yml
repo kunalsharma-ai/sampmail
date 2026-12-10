@@ -53,8 +53,15 @@
     line: '#!include auth-system.conf.ext'
   notify: Restart dovecot
 
-- name: Compile the threat protection script (needs the settings above for its extensions)
-  ansible.builtin.command: sievec /etc/dovecot/sieve/sampmail-scan.sieve
+- name: Threat protection filter is configured
+  ansible.builtin.command: doveconf -h -f protocol=lmtp plugin/sieve_global_extensions plugin/sieve_plugins plugin/sieve_before
+  register: sieve_conf
+  changed_when: false
+  failed_when: "'vnd.dovecot.filter' not in sieve_conf.stdout or 'sieve_extprograms' not in sieve_conf.stdout"
+  when: threat_protection
+
+- name: Compile the threat protection script
+  ansible.builtin.command: sievec -P sieve_extprograms -x "+vnd.dovecot.filter" /etc/dovecot/sieve/sampmail-scan.sieve
   when: threat_protection
   changed_when: scan_files.changed
 
