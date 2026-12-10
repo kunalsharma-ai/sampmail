@@ -1,0 +1,29 @@
+- name: Dovecot (IMAP, LMTP, optional POP3) with PostgreSQL
+  ansible.builtin.apt:
+    name: "{{ ['dovecot-imapd', 'dovecot-lmtpd', 'dovecot-pgsql'] + (['dovecot-pop3d'] if pop3_enabled else []) }}"
+    state: present
+
+- name: Dovecot settings
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+    group: dovecot
+  loop:
+    - { src: local.conf.j2, dest: /etc/dovecot/local.conf, mode: "0644" }
+    - { src: sql.conf.ext.j2, dest: /etc/dovecot/sampmail-sql.conf.ext, mode: "0640" }
+  notify: Restart dovecot
+
+- name: Turn off the default system-user sign-in
+  ansible.builtin.lineinfile:
+    path: /etc/dovecot/conf.d/10-auth.conf
+    regexp: '^!include auth-system\.conf\.ext'
+    line: '#!include auth-system.conf.ext'
+  notify: Restart dovecot
+
+- name: Dovecot configuration is valid
+  ansible.builtin.command: doveconf -n
+  changed_when: false
+
+- name: Dovecot running
+  ansible.builtin.service: { name: dovecot, state: started, enabled: true }

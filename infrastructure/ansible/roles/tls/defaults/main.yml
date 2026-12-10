@@ -1,0 +1,3 @@
+tls_mode: letsencrypt
+letsencrypt_email: ""
+tls_dir: /etc/sampmail/tls

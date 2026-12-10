@@ -1,0 +1,14 @@
+#!/bin/sh
+# Prints one line per service, "name ok" or "name down", and the Postfix queue size. Exit 0 only when all are up.
+# SampMail's API runs this over SSH for a server's health check.
+rc=0
+for s in postfix dovecot rspamd redis-server clamav-daemon; do
+  if systemctl list-unit-files "$s.service" >/dev/null 2>&1 && systemctl cat "$s.service" >/dev/null 2>&1; then
+    if systemctl is-active --quiet "$s"; then echo "$s ok"; else echo "$s down"; rc=1; fi
+  fi
+done
+q=$(postqueue -j 2>/dev/null | wc -l)
+echo "queue $q"
+echo "config $(cat /etc/sampmail/config-version 2>/dev/null || echo none)"
+echo "disk_free_pct $(df --output=pcent /var/vmail | tail -1 | tr -dc '0-9' | awk '{print 100-$1}')"
+exit $rc

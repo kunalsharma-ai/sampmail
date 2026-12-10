@@ -131,7 +131,7 @@ sampmail-shared_destination_recipient_limit = 1
 sampmail-shared unix - n n - 10 pipe
   flags=Rq user=sampmail argv=/usr/local/bin/sampmail-shared ${recipient}
 ```
-Install [`postfix/sampmail-shared`](postfix/sampmail-shared) as `/usr/local/bin/sampmail-shared` and create
+Install [`sampmail-shared`](../../infrastructure/ansible/roles/sampmail_hooks/files/sampmail-shared) as `/usr/local/bin/sampmail-shared` and create
 `/etc/sampmail/relay.env` (owner `sampmail`, mode 0600):
 ```
 SAMPMAIL_API_URL=https://core-api.internal

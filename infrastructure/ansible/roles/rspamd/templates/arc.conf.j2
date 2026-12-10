@@ -1,0 +1,11 @@
+# Managed by SampMail. ARC seals mail this server forwards (aliases to outside addresses).
+enabled = true;
+path = "/var/lib/rspamd/dkim/$domain.$selector.key";
+selector_map = "/etc/rspamd/dkim_selectors.map";
+use_domain = "recipient";
+sign_authenticated = true;
+sign_local = false;
+sign_inbound = true;
+allow_username_mismatch = true;
+try_fallback = false;
+use_esld = false;

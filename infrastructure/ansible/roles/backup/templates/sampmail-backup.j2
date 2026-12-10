@@ -1,0 +1,14 @@
+#!/bin/sh
+# Managed by SampMail. Archives /var/vmail and the mail server's settings with a SHA-256 checksum.
+set -eu
+dir={{ backup_dir }}
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+out="$dir/sampmail-$(hostname -f)-$stamp.tar.gz"
+tar --warning=no-file-changed -czf "$out.partial" -C / var/vmail etc/postfix etc/dovecot etc/rspamd/local.d etc/rspamd/dkim_selectors.map etc/sampmail var/lib/rspamd/dkim || [ $? -eq 1 ]
+mv "$out.partial" "$out"
+(cd "$dir" && sha256sum "$(basename "$out")" > "$(basename "$out").sha256")
+find "$dir" -name 'sampmail-*.tar.gz*' -mtime +{{ backup_keep_days }} -delete
+{% if backup_rsync_target %}
+rsync -a "$out" "$out.sha256" {{ backup_rsync_target }}/
+{% endif %}
+echo "sampmail-backup: $out"

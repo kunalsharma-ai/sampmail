@@ -1,0 +1,50 @@
+# The pieces that connect this mail server to SampMail's API: shared inbox and bounce pipes, and DKIM key sync.
+- name: How to reach the API (readable by the sampmail user only)
+  ansible.builtin.copy:
+    dest: /etc/sampmail/relay.env
+    owner: sampmail
+    group: sampmail
+    mode: "0600"
+    content: |
+      SAMPMAIL_API_URL={{ sampmail_api_url }}
+      SAMPMAIL_RELAY_TOKEN={{ sampmail_relay_token }}
+
+- name: Pipe and sync scripts
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    mode: "0755"
+  loop: [sampmail-shared, sampmail-inbound, sampmail-dkim-sync]
+
+- name: DKIM sync service and timer
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/{{ item.name }}"
+    mode: "0644"
+    content: "{{ item.content }}"
+  loop:
+    - name: sampmail-dkim-sync.service
+      content: |
+        [Unit]
+        Description=Fetch DKIM keys of SampMail's verified domains for Rspamd
+        After=network-online.target
+        [Service]
+        Type=oneshot
+        ExecStart=/usr/local/bin/sampmail-dkim-sync
+    - name: sampmail-dkim-sync.timer
+      content: |
+        [Unit]
+        Description=Fetch SampMail DKIM keys every 5 minutes
+        [Timer]
+        OnBootSec=1min
+        OnUnitActiveSec=5min
+        [Install]
+        WantedBy=timers.target
+  register: units
+
+- name: Timer on
+  ansible.builtin.systemd: { name: sampmail-dkim-sync.timer, state: started, enabled: true, daemon_reload: "{{ units.changed }}" }
+
+- name: First DKIM sync now (fails the deploy if the API can't be reached)
+  ansible.builtin.command: /usr/local/bin/sampmail-dkim-sync
+  register: sync
+  changed_when: "'updated' in sync.stdout"
