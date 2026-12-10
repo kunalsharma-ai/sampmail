@@ -18,6 +18,7 @@ import { clientIp, Public } from "../common/auth.js";
 import { newToken, sha256 } from "../crypto/tokens.js";
 import { open, seal } from "../crypto/secretbox.js";
 import { SmimeService } from "./smime.js";
+import { PgpService } from "./pgp.js";
 
 const SESSION_HOURS = 12;
 const IDLE_MINUTES = 120;
@@ -36,7 +37,14 @@ const addrList = (a: AddressObject | AddressObject[] | undefined) =>
 
 @Injectable()
 export class WebmailService {
-  constructor(private db: Db, @Inject(CONFIG) private config: Config, private throttle: Throttle, private smime: SmimeService) {}
+  constructor(private db: Db, @Inject(CONFIG) private config: Config, private throttle: Throttle, private smime: SmimeService, private pgp: PgpService) {}
+
+  /** A stored message as it can be read: S/MIME and PGP layers opened and checked. */
+  async opened(ctx: Ctx, source: Buffer) {
+    const s = await this.smime.openIncoming(ctx, source);
+    const g = await this.pgp.openIncoming(ctx, s.source);
+    return { source: g.source, smime: s.smime, pgp: g.pgp };
+  }
 
   private get cfg() {
     if (!this.config.webmail) throw new ServiceUnavailableException({ error: "webmail_unavailable", message: "Webmail isn't set up on this server yet. Use a mail app for now." });
@@ -156,10 +164,10 @@ export class WebmailService {
         const m = await c.fetchOne(String(uid), { source: true, flags: true }, { uid: true });
         if (!m || !m.source) throw new NotFoundException({ error: "not_found", message: "That message isn't in this folder any more." });
         if (!m.flags?.has("\\Seen")) await c.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
-        const opened = await this.smime.openIncoming(ctx, m.source);
+        const opened = await this.opened(ctx, m.source);
         const p = await simpleParser(opened.source);
         return {
-          smime: opened.smime,
+          smime: opened.smime, pgp: opened.pgp,
           uid, folder, subject: p.subject ?? "", date: p.date?.toISOString() ?? null, messageId: p.messageId ?? null, inReplyTo: p.inReplyTo ?? null, references: p.references ?? null,
           from: addrList(p.from), to: addrList(p.to), cc: addrList(p.cc), bcc: addrList(p.bcc), replyTo: addrList(p.replyTo),
           html: typeof p.html === "string" ? p.html : null,
@@ -177,7 +185,7 @@ export class WebmailService {
     try {
       const m = await c.fetchOne(String(uid), { source: true }, { uid: true });
       if (!m || !m.source) throw new NotFoundException({ error: "not_found", message: "That message isn't in this folder any more." });
-      const p = await simpleParser((await this.smime.openIncoming(ctx, m.source)).source);
+      const p = await simpleParser((await this.opened(ctx, m.source)).source);
       return p.attachments.filter((x) => x.contentDisposition !== "inline" || !x.cid)
         .map((a, i) => ({ filename: a.filename ?? `attachment-${i + 1}`, contentType: a.contentType || "application/octet-stream", content: a.content }));
     } finally { lock.release(); }
@@ -293,7 +301,9 @@ export class WebmailService {
   async send(ctx: Ctx, b: ComposeInput & { draftUid?: number }) {
     const needsImap = !!b.include?.indexes.length;
     const built = needsImap ? await this.withImap(ctx, (c) => this.compose(ctx, c, b, false)) : await this.compose(ctx, null, b, false);
-    const raw = await this.smime.protectOutgoing(ctx, built, [...b.to, ...b.cc, ...b.bcc], b.smime ?? {});
+    if ((b.smime?.sign || b.smime?.encrypt) && (b.pgp?.sign || b.pgp?.encrypt)) throw new BadRequestException({ error: "two_kinds", message: "Choose S/MIME or PGP for this message, not both." });
+    const rcpt = [...b.to, ...b.cc, ...b.bcc];
+    const raw = b.smime?.sign || b.smime?.encrypt ? await this.smime.protectOutgoing(ctx, built, rcpt, b.smime) : await this.pgp.protectOutgoing(ctx, built, rcpt, b.pgp ?? {});
     await this.submit(ctx, [...b.to, ...b.cc, ...b.bcc], raw);
     // Keep a copy in Sent. If that fails the message has still gone, so say so rather than fail.
     let savedToSent = true;
@@ -342,6 +352,7 @@ export const ComposeBody = z.object({
   include: z.object({ folder: z.string().min(1).max(200), uid: z.number().int().positive(), indexes: z.array(z.number().int().min(0)).max(50) }).optional(),
   draftUid: z.number().int().positive().optional(),
   smime: z.object({ sign: z.boolean().optional(), encrypt: z.boolean().optional() }).optional(),
+  pgp: z.object({ sign: z.boolean().optional(), encrypt: z.boolean().optional() }).optional(),
 });
 export type ComposeInput = z.infer<typeof ComposeBody>;
 const SendBody = ComposeBody.refine((b) => b.to.length + b.cc.length + b.bcc.length > 0, { message: "Add at least one recipient.", path: ["to"] });
