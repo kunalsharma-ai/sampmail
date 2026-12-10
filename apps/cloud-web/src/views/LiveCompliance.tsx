@@ -69,7 +69,7 @@ function RetentionTab({ orgId }: { orgId: string }) {
             <label className="text-[13px] muted" htmlFor={`ret-${x.folder}`}>Delete after</label>
             <input id={`ret-${x.folder}`} className="input w-[90px]" inputMode="numeric" value={x.days} onChange={(e) => setRules(rules.map((y, j) => (j === i ? { ...y, days: Number(e.target.value.replace(/\D/g, "")) || 0 } : y)))} />
             <span className="text-[13px] muted">days</span>
-            <div className="tabs" role="group" aria-label={`Quick choices for ${k.label}`}>{PRESETS.filter(([d]) => x.folder !== "all" || d >= 30).map(([d, l]) => <button key={d} className="tab" aria-pressed={x.days === d} aria-selected={x.days === d} onClick={() => setRules(rules.map((y, j) => (j === i ? { ...y, days: d } : y)))}>{l}</button>)}</div>
+            <div className="tabs" role="group" aria-label={`Quick choices for ${k.label}`}>{PRESETS.filter(([d]) => x.folder !== "all" || d >= 30).map(([d, l]) => <button key={d} className="tab" aria-pressed={x.days === d} onClick={() => setRules(rules.map((y, j) => (j === i ? { ...y, days: d } : y)))}>{l}</button>)}</div>
             <button className="icon-btn" aria-label={`Remove the rule for ${k.label}`} onClick={() => setRules(rules.filter((_, j) => j !== i))}><Trash2 size={14} /></button>
           </li>);
       })}</ul>

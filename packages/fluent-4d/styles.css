@@ -14,7 +14,7 @@
 
   --r-sm: 10px; --r-md: 14px; --r-lg: 20px; --r-xl: 28px;
 
-  --ok: #00CFA6; --warn: #E7C58B; --danger: #FF7185; --info: #00CFE8;
+  --ok: #00CFA6; --warn: #E7C58B; --danger: #FF8A9A; --info: #00CFE8;
 
   /* default = Aurora Glass */
   --bg: #0A1022;
@@ -28,7 +28,7 @@
   --border-glow: rgba(135, 92, 255, 0.55);
   --ink: #F8FAFF;
   --ink-soft: #B4C0D6;
-  --ink-faint: #8794AD;
+  --ink-faint: #9CA8C0;
   --accent: #315CF5;
   --accent-2: #00CFE8;
   --accent-3: #875CFF;
@@ -50,9 +50,9 @@
   --surface: rgba(255,255,255,0.62); --surface-2: rgba(255,255,255,0.85); --surface-solid: #FFFFFF;
   --border: rgba(16,24,44,0.10); --border-glow: rgba(49,92,245,0.35);
   --ink: #0B1222; --ink-soft: #46526A; --ink-faint: #64708A;
-  --accent: #2A50E0; --accent-2: #0090A3; --accent-3: #6A3FF0;
+  --accent: #2A50E0; --accent-2: #006F7D; --accent-3: #6A3FF0;
   --shadow: 0 1px 0 rgba(255,255,255,0.9) inset, 0 18px 40px -22px rgba(16,24,44,0.35);
-  --ok: #00876C; --warn: #8A6420; --danger: #C8304A; --info: #007C8C;
+  --ok: #00735C; --warn: #8A6420; --danger: #C8304A; --info: #006F7D;
   color-scheme: light;
 }
 [data-sm-theme="sapphire"] {
@@ -95,9 +95,9 @@
     --surface: rgba(255,255,255,0.62); --surface-2: rgba(255,255,255,0.85); --surface-solid: #FFFFFF;
     --border: rgba(16,24,44,0.10); --border-glow: rgba(49,92,245,0.35);
     --ink: #0B1222; --ink-soft: #46526A; --ink-faint: #64708A;
-    --accent: #2A50E0; --accent-2: #0090A3; --accent-3: #6A3FF0;
+    --accent: #2A50E0; --accent-2: #006F7D; --accent-3: #6A3FF0;
     --shadow: 0 1px 0 rgba(255,255,255,0.9) inset, 0 18px 40px -22px rgba(16,24,44,0.35);
-    --ok: #00876C; --warn: #8A6420; --danger: #C8304A; --info: #007C8C;
+    --ok: #00735C; --warn: #8A6420; --danger: #C8304A; --info: #006F7D;
     color-scheme: light;
   }
 }
@@ -216,7 +216,7 @@ a { color: var(--accent-2); }
 /* tabs */
 .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
 .tab { white-space: nowrap; padding: 6px 14px; border-radius: 10px; border: 0; background: transparent; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
-.tab[aria-selected="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow); }
+.tab[aria-selected="true"], .tab[aria-checked="true"], .tab[aria-pressed="true"] { background: var(--surface-2); color: var(--ink); box-shadow: var(--shadow); }
 
 /* dimensional icon tile */
 .dim-icon {

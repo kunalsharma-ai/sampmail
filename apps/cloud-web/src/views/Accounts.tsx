@@ -71,7 +71,7 @@ function DemoAccounts() {
             <input className="bg-transparent border-0 outline-none flex-1 text-[15px]" placeholder="Search by name, address or department" aria-label="Search accounts" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <div className="tabs scroll-x" role="radiogroup" aria-label="Filter">
-            {([["all", "All"], ["Active", "Active"], ["Suspended", "Suspended"], ["Invited", "Invited"], ["nomfa", "No MFA"]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={filter === k} aria-selected={filter === k} className="tab" onClick={() => setFilter(k)}>{l}</button>)}
+            {([["all", "All"], ["Active", "Active"], ["Suspended", "Suspended"], ["Invited", "Invited"], ["nomfa", "No MFA"]] as const).map(([k, l]) => <button key={k} role="radio" aria-checked={filter === k} className="tab" onClick={() => setFilter(k)}>{l}</button>)}
           </div>
         </div>
 

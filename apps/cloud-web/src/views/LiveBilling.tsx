@@ -172,8 +172,8 @@ function PlanTab({ o, plans, onChanged, goDetails }: { o: Overview; plans: Plan[
 
       {!o.managedBy && <div className="flex items-center gap-3 flex-wrap">
         <div className="tabs" role="radiogroup" aria-label="Billing cycle">
-          <button role="radio" aria-checked={cycle === "monthly"} aria-selected={cycle === "monthly"} className="tab" onClick={() => setCycle("monthly")}>Monthly</button>
-          <button role="radio" aria-checked={cycle === "yearly"} aria-selected={cycle === "yearly"} className="tab" onClick={() => setCycle("yearly")}>Yearly (save about 17%)</button>
+          <button role="radio" aria-checked={cycle === "monthly"} className="tab" onClick={() => setCycle("monthly")}>Monthly</button>
+          <button role="radio" aria-checked={cycle === "yearly"} className="tab" onClick={() => setCycle("yearly")}>Yearly (save about 17%)</button>
         </div>
         <span className="text-[13px] muted">{cycle === "yearly" ? "Paid for 12 months at a time." : "Paid month by month; about 20% more than yearly."}{paid && cycle !== s.cycle ? ` Switching starts on ${day(s.periodEnd)}.` : ""}</span>
       </div>}

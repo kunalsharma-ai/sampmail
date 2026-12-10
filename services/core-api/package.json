@@ -10,7 +10,8 @@
     "migrate": "node dist/src/db/migrate-cli.js",
     "test": "tsc -p tsconfig.json && node --test 'dist/test/unit/*.test.js'",
     "test:e2e": "tsc -p tsconfig.json && node --test --test-concurrency=1 'dist/test/e2e/*.test.js'",
-    "docs:sampledge": "tsc -p tsconfig.json && node scripts/sampledge-docs.mjs"
+    "docs:sampledge": "tsc -p tsconfig.json && node scripts/sampledge-docs.mjs",
+    "docs:openapi": "tsc -p tsconfig.json && node scripts/openapi-docs.mjs"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",

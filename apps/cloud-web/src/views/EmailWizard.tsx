@@ -99,7 +99,7 @@ export function EmailWizard() {
       </div>
 
       {/* step indicator */}
-      <ol data-tour="wizard-steps" className="list-none p-0 m-0 mt-5 flex gap-1.5 scroll-x pb-1" aria-label="Progress">
+      <ol data-tour="wizard-steps" className="list-none p-0 m-0 mt-5 flex gap-1.5 scroll-x pb-1" aria-label="Progress" tabIndex={0}>
         {STEPS.map((s, i) => (
           <li key={s} aria-current={i === step ? "step" : undefined} className="flex items-center gap-2 shrink-0 px-3 h-9 rounded-full text-[13px] font-semibold border"
             style={{ borderColor: i === step ? "var(--accent-2)" : "var(--border)", background: i === step ? "var(--surface-2)" : "transparent", color: i <= step ? "var(--ink)" : "var(--ink-faint)" }}>

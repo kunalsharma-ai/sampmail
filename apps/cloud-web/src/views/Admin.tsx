@@ -61,8 +61,8 @@ function DemoAdmin() {
         <h1 className="text-[32px] font-extrabold">Super Admin</h1><InfoButton id="super-admin" /><SimBadge />
         <span className="flex-1" />
         <div className="tabs" role="radiogroup" aria-label="Platform">
-          <button role="radio" aria-checked={platform === "cloud"} aria-selected={platform === "cloud"} className="tab flex items-center gap-1.5" onClick={() => setPlatform("cloud")}><Cloud size={14} /> SampMail Cloud</button>
-          <button role="radio" aria-checked={platform === "core"} aria-selected={platform === "core"} className="tab flex items-center gap-1.5" onClick={() => setPlatform("core")}><Lock size={14} /> SampMail Core</button>
+          <button role="radio" aria-checked={platform === "cloud"} className="tab flex items-center gap-1.5" onClick={() => setPlatform("cloud")}><Cloud size={14} /> SampMail Cloud</button>
+          <button role="radio" aria-checked={platform === "core"} className="tab flex items-center gap-1.5" onClick={() => setPlatform("core")}><Lock size={14} /> SampMail Core</button>
         </div>
       </div>
       <p className="muted mt-1 max-w-[820px]">

@@ -28,7 +28,7 @@ function Topology() {
   return (
     <div className="grid lg:grid-cols-[1fr_280px] gap-4">
       <div className="scroll-x">
-        <svg viewBox="0 0 660 300" className="w-full min-w-[560px]" role="img" aria-label="Mail flow: inbound from the internet through mx1, the filter and storage; outbound from your apps through queues and IP pools.">
+        <svg viewBox="0 0 660 300" className="w-full min-w-[560px]" role="group" aria-label="Mail flow (choose a part to read about it): inbound from the internet through mx1, the filter and storage; outbound from your apps through queues and IP pools.">
           <defs>
             <linearGradient id="edge" x1="0" x2="1"><stop offset="0" stopColor="var(--accent-2)" stopOpacity=".2" /><stop offset="1" stopColor="var(--accent-2)" stopOpacity=".9" /></linearGradient>
           </defs>
@@ -159,7 +159,7 @@ function ServerWizard({ onClose }: { onClose: () => void }) {
           {s === 4 && (<><h3 className="text-[19px] font-bold">How many emails will you send per day?</h3>
             <div className="field"><label htmlFor="sv-vol">About <b>{f.perDay.toLocaleString("en-IN")}</b> per day</label><input id="sv-vol" type="range" min={1000} max={500000} step={1000} value={f.perDay} onChange={(e) => set({ perDay: +e.target.value })} className="w-full accent-[var(--accent)]" /><div className="hint">New IP addresses have to build trust gradually. Higher volume means a longer warm-up.</div></div></>)}
           {s === 5 && (<><h3 className="text-[19px] font-bold">How much storage per mailbox?</h3>
-            <div className="tabs" role="radiogroup">{[5, 10, 25, 50, 100].map((g) => <button key={g} role="radio" aria-checked={f.storage === g} aria-selected={f.storage === g} className="tab" onClick={() => set({ storage: g })}>{g} GB</button>)}</div>
+            <div className="tabs" role="radiogroup">{[5, 10, 25, 50, 100].map((g) => <button key={g} role="radio" aria-checked={f.storage === g} className="tab" onClick={() => set({ storage: g })}>{g} GB</button>)}</div>
             <div className="hint">Total with 30% headroom: about {Math.ceil((f.users * f.storage * 1.3) / 100) * 100} GB.</div></>)}
           {s === 6 && (<><h3 className="text-[19px] font-bold">Which domains will be connected?</h3>
             <div className="flex gap-2 flex-wrap">{["frequentresearch.com", "myfrequentrewards.com", "turn2opinion.com", "supply360.example"].map((d) => <Chk key={d} on={f.domains.includes(d)} onClick={() => toggle("domains", d)} label={d} />)}</div>
