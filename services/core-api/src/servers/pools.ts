@@ -161,7 +161,7 @@ export class PoolsService implements OnModuleDestroy {
       `SELECT DISTINCT s.id, host(s.ipv4) AS ip, s.hostname::text AS hostname, s.relay_port
          FROM mail_servers s
          ${withPool ? "JOIN pool_ips i ON i.server_id = s.id AND i.status = 'active' AND i.deployed_at IS NOT NULL JOIN ip_pools p ON p.id = i.pool_id AND p.name = $2" : ""}
-        WHERE s.status IN ('deployed', 'degraded') AND s.purpose <> 'mailboxes' AND (s.org_id IS NULL OR s.org_id = $1)`,
+        WHERE s.status IN ('deployed', 'degraded') AND s.purpose <> 'mailboxes' AND s.draining_since IS NULL AND (s.org_id IS NULL OR s.org_id = $1)`,
       withPool ? [m.org_id, withPool] : [m.org_id]).then((r) => r.rows);
     let servers = await sending(pool);
     // No server can send from that pool right now (not deployed yet, paused, blocklisted): send without one.

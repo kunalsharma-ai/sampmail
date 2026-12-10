@@ -16,6 +16,9 @@ import { ImportWorker } from "./webmail/import.js";
 import { RetentionWorker } from "./compliance/compliance.js";
 import { SimulatorWorker } from "./devtools/simulator.js";
 import { SlaWorker } from "./devtools/sla.js";
+import { CloudWorker } from "./infra/clouds.js";
+import { AutoscaleWorker } from "./infra/autoscale.js";
+import { HealingWorker } from "./infra/healing.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
@@ -36,6 +39,9 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(RetentionWorker).start();
   app.get(SimulatorWorker).start();
   app.get(SlaWorker).start();
+  app.get(CloudWorker).start();
+  app.get(AutoscaleWorker).start();
+  app.get(HealingWorker).start();
 }
 if (config.smtpSubmission) await app.get(SmtpSubmission).start();
 console.log(`SampMail ${config.product} API listening on :${config.port}`);
