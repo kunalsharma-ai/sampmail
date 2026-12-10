@@ -247,6 +247,27 @@ My Email → Mail settings → Security (S/MIME): a person uploads their certifi
 - API (webmail session): `GET/POST/DELETE /v1/webmail/smime`, `PUT /v1/webmail/smime/prefs`, `GET /v1/webmail/smime/peers?addresses=` and `smime: {sign, encrypt}` on send. reading a message (`GET /v1/webmail/messages/:uid`) includes `smime` {signed, encrypted, valid, trusted, signer}.
 - Checked against OpenSSL both ways (OpenSSL verifies and decrypts SampMail's mail; SampMail verifies and decrypts OpenSSL's) in `test/unit/smime.test.ts`, end to end with real Dovecot in `test/e2e/smime.test.ts`, and in the browser with `apps/cloud-web/e2e/live-smime.mjs`.
 
+## Mailbox backups and ransomware recovery
+On when `BACKUP_DIR` (durable storage, ideally a separate disk or a mounted object store) and the Dovecot master user (`MAIL_MASTER_*`) are set. The admin overview reports `available`.
+- `BackupWorker` backs up each active mailbox on its organisation's schedule (`backup_policies`: every 24 hours, kept 30 days by default). Only new or changed messages are copied: each message is stored once by its SHA-256, encrypted with the organisation's key (`OrgKeys`, so customer-held keys cover backups too), and each backup is a manifest of folders and messages.
+- New backups are locked for `immutable_days` (default 7): no one, owners included, can delete them; attempts are refused and audited (`backup.delete_refused`).
+- Each backup is compared with the one before. If at least the set share of messages (default 30%) vanished, or 10+ messages and 20% were replaced by other content, a `security_alerts` row is raised, owners and admins are emailed, and the last good backup is locked for 90 days. Mailboxes under 20 messages are not judged.
+- Restore (`backups.manage` + MFA): into a separate `Restored YYYY-MM-DD HH:MM/<folder>` folder, or in place (missing messages put back, nothing removed; a backup of the current state is taken first). Messages already there (same Message-ID and size) are skipped. `POST /v1/orgs/:org/backups/recover {before, target}` restores every mailbox from its last backup before a moment, for an attack on many mailboxes.
+- Admin API: `GET /v1/orgs/:org/backups`, `PUT …/backups/policy`, `GET …/backups/mailboxes/:mb`, `POST …/mailboxes/:mb/run`, `GET …/snapshots/:id/folders`, `POST …/snapshots/:id/restore`, `DELETE …/snapshots/:id`, `POST …/recover`, `POST …/alerts/:id/resolve`, `GET …/jobs`.
+- Mailbox owners (webmail session): `GET /v1/webmail/backups`, `POST /v1/webmail/backups` (back up now, once an hour), `GET …/:id/folders`, `POST …/:id/restore {folders}` (always into a separate folder), `GET …/:id/download?folder=` (mbox).
+- Tested against real Dovecot in `test/e2e/backups.test.ts` and in the browser with `apps/cloud-web/e2e/live-backups.mjs`.
+
+## Confidential messages
+My Email → Write → "Send confidentially". The message (text and files) is stored on SampMail encrypted with the organisation's key (`OrgKeys`, so customer-held keys cover it) and never sent by email. Each recipient gets an email from the sender's own mailbox with a personal link (`WEB_APP_URL/#secure=smc_…`, only its SHA-256 is stored). Needs `WEB_APP_URL` and webmail.
+- Recipients prove who they are with a one-time code emailed to that address (through SampMail's own email, `SYSTEM_MAIL_MODULE`), a passcode the sender gives them another way, or the link alone. Five wrong tries lock the link until the sender unlocks it. A correct code opens a 30-minute reading session.
+- The sender sees every open, code request, wrong code, download and reply (`GET /v1/webmail/confidential/:id`), can withdraw it for everyone or one person, unlock a locked link, and change the expiry (1 to 90 days). `ConfidentialWorker` erases the content and replies when a message expires.
+- Recipients can reply on the page; replies are stored encrypted and put in the sender's inbox through the Dovecot master user (`MAIL_MASTER_*`).
+- Public API: `POST /v1/portal/start|code|verify {token, code?}`, then with header `x-portal-session`: `GET /v1/portal/message`, `GET /v1/portal/attachments/:index`, `POST /v1/portal/reply`.
+- Tested in `test/e2e/confidential.test.ts` and `apps/cloud-web/e2e/live-confidential.mjs`.
+
+## Security copilot
+Security → Security copilot (`threats.manage`). `GET /v1/orgs/:org/security/copilot` returns numbered facts from the organisation's own data (detections, held mail, lookalike domains, backup alerts and coverage, key custody, two-step sign-in coverage of owners and admins, confidential-message lockouts, recent security changes) and plain checks worked out from them without AI. `POST …/copilot/ask {question, history}` answers with SampMail's own model server only (`AiService`, counted against the AI allowance); the model must cite facts as `[F3]`, citations to facts that don't exist are removed, and the cited facts are returned with the answer. Questions are audited. Tested with the stand-in model (`test/e2e/copilot.test.ts`, `apps/cloud-web/e2e/live-copilot.mjs`); real answer quality depends on the model you run.
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).

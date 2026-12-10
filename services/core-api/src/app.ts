@@ -27,7 +27,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   // Restoring a mailbox folder from an mbox backup file.
   if (config.webmail) app.use("/v1/webmail/import-mbox", raw({ type: () => true, limit: "60mb" }));
   // Mail for shared inboxes arrives whole, attachments included (25 MB of attachments, base64-encoded).
-  app.use("/v1/relay/shared", raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
+  app.use(["/v1/relay/shared", "/v1/relay/scan"], raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
   // Replies written in a shared inbox can be long threads.
   app.use(/^\/v1\/orgs\/[^/]+\/(conversations\/[^/]+\/(reply|notes)|inboxes\/[^/]+\/conversations)$/, json({ limit: "1mb" }));
   // SAML providers post their signed answer as a form; single sign-on settings can carry a provider's metadata XML.
@@ -52,7 +52,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   // Bounce and complaint reports from the relay arrive as raw email.
   app.useBodyParser("raw", { type: ["message/rfc822", "text/plain"], limit: "2mb" });
   if (config.corsOrigins.length) {
-    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session"], maxAge: 600 });
+    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session", "x-portal-session"], maxAge: 600 });
   }
   app.setGlobalPrefix("v1", { exclude: ["health", "metrics", ".well-known/mta-sts.txt"] });
   app.enableShutdownHooks();

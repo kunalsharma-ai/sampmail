@@ -1,0 +1,11 @@
+#!/bin/sh
+# Sieve filter (vnd.dovecot.filter) for SampMail threat protection: the message comes in on stdin, the API's answer
+# (the message stamped or tagged, or a quarantine notice) goes out on stdout. Any failure exits non-zero, and Dovecot
+# then delivers the original message unchanged: mail is never lost because the API is down.
+set -u
+ENV_FILE=${SAMPMAIL_SCAN_ENV:-/etc/sampmail/scan.env}
+. "$ENV_FILE"
+rcpt=$(printf '%s' "$1" | sed -e 's/%/%25/g' -e 's/+/%2B/g' -e 's/&/%26/g' -e 's/=/%3D/g' -e 's/ /%20/g')
+exec curl -sf --max-time 55 -X POST \
+  -H "Authorization: Bearer $SAMPMAIL_RELAY_TOKEN" -H "Content-Type: message/rfc822" \
+  --data-binary @- "$SAMPMAIL_API_URL/v1/relay/scan?rcpt=$rcpt"

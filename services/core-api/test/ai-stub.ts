@@ -73,6 +73,13 @@ function answer(body: { messages: { role: string; content: unknown }[]; response
   const system = text(body.messages[0]?.content), user = text(body.messages[body.messages.length - 1]?.content);
   const rf = body.response_format;
   if (rf) return JSON.stringify(jsonAnswer(system, user, rf.json_schema?.schema ?? null, body.messages.some((m) => Array.isArray(m.content))));
+  if (system.includes("SampMail's security copilot")) {
+    // Not a model: cites the first two facts it was given (and one that doesn't exist, which SampMail must drop).
+    const facts = body.messages.map((m) => text(m.content)).join("\n").match(/^\[F\d+\] .*$/gm) ?? [];
+    const pick = facts.filter((f) => /OPEN ALERT|WITHOUT two-step|CAN receive/.test(f)).slice(0, 2);
+    const use = pick.length ? pick : facts.slice(0, 2);
+    return `Stand-in answer to "${user.slice(0, 80)}":\n${use.map((f) => `- ${f.replace(/^\[(F\d+)\] \([a-z]+\) /, "")} [${f.match(/^\[(F\d+)\]/)![1]}]`).join("\n")}\n- An invented claim [F999]`;
+  }
   if (system.includes("five different subject lines")) return '1. "Your order is on its way"\n2. Order update from Meera Foods\n- Track your parcel\n4) Delivery this week\n5. A note about your order';
   if (system.includes("Summarise the email conversation")) return `- Customer: ${(user.match(/Customer \(([^)]*)\) wrote:\n([^\n]*)/) ?? ["", "", ""]).slice(1).join(": ")}\n- Open: needs an answer`;
   if (system.includes("JSON for SampMail")) {

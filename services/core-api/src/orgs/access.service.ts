@@ -30,6 +30,8 @@ export const PERMISSIONS = {
   "servers.manage": "The organisation's own mail servers and IP pools",
   "compliance.manage": "Retention rules, legal holds and eDiscovery search across everyone's mail",
   "data.export": "Download a full copy of the organisation's data (portability and backup)",
+  "threats.manage": "Threat protection: lookalike and impersonation rules, attachment checks, the quarantine and releasing held mail",
+  "backups.manage": "Mailbox backups: schedule, restore, ransomware recovery and its alerts",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const ALL_PERMISSIONS = Object.keys(PERMISSIONS) as Permission[];
@@ -48,10 +50,10 @@ export const BUILT_IN_ROLES: Record<Exclude<Role, "custom">, { label: string; de
   member: { label: "Employee", description: "Their own mail, campaigns and shared inboxes", permissions: WORK },
   module_admin: { label: "Module Admin", description: "Sending modules, their keys, templates and suppressions", permissions: ["org.view", "modules.manage", "suppressions.remove", "templates.manage", "ai.use"] },
   domain_admin: { label: "Domain Admin", description: "Connect, check and remove domains", permissions: ["org.view", "domains.manage", "domains.delete"] },
-  mailbox_admin: { label: "Mailbox Admin", description: "Mailboxes, aliases and shared inboxes", permissions: ["org.view", "mailboxes.manage", "inboxes.manage", "inbox.work"] },
+  mailbox_admin: { label: "Mailbox Admin", description: "Mailboxes, aliases and shared inboxes", permissions: ["org.view", "mailboxes.manage", "inboxes.manage", "inbox.work", "backups.manage"] },
   campaign_manager: { label: "Campaign Manager", description: "Lists, campaigns, automations and templates", permissions: ["org.view", "campaigns.manage", "automation.manage", "templates.manage", "ai.use"] },
   ai_admin: { label: "AI Administrator", description: "AI settings, knowledge base and usage", permissions: ["org.view", "ai.manage", "ai.use", "knowledge.manage"] },
-  security_admin: { label: "Security Administrator", description: "Single sign-on, provisioning, MFA rule and the audit log", permissions: ["org.view", "security.manage", "audit.read"] },
+  security_admin: { label: "Security Administrator", description: "Single sign-on, provisioning, MFA rule, audit log, threat protection, the quarantine and backups", permissions: ["org.view", "security.manage", "audit.read", "threats.manage", "backups.manage"] },
   compliance_officer: { label: "Compliance Officer", description: "Audit log, retention, legal holds, eDiscovery and data exports", permissions: ["org.view", "audit.read", "compliance.manage", "data.export"] },
   support_executive: { label: "Support Executive", description: "Answers shared inboxes", permissions: ["org.view", "inbox.work", "ai.use"] },
   infrastructure_admin: { label: "Infrastructure Admin", description: "Own mail servers, IP pools and domains", permissions: ["org.view", "servers.manage", "domains.manage"] },
@@ -84,6 +86,8 @@ export const CAN = {
   manageServers: "servers.manage",
   manageCompliance: "compliance.manage",
   exportData: "data.export",
+  manageThreats: "threats.manage",
+  manageBackups: "backups.manage",
 } as const satisfies Record<string, Permission>;
 
 export type ScopeType = "module" | "domain" | "mailbox" | "campaign" | "workflow" | "server" | "app" | "agent";
