@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Copy, KeyRound, Plus, RotateCcw, Trash2, Webhook } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveDeveloper } from "./LiveDeveloper";
 
 type Tab = "keys" | "smtp" | "webhooks" | "code";
 
@@ -68,6 +70,10 @@ $msg = $sm->messages->send([
 };
 
 export function Developer() {
+  return LIVE ? <LiveDeveloper /> : <DemoDeveloper />;
+}
+
+function DemoDeveloper() {
   const { notify } = useStore();
   const [tab, setTab] = useState<Tab>("keys");
   const [keys, setKeys] = useState(KEYS);

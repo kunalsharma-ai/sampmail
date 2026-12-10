@@ -88,6 +88,8 @@ export interface Config {
   serverChecks?: { port25Hosts: string[]; dnsbl: string[]; healthMinutes: number; probePorts?: Record<number, number>; healthCommand?: string; blocklistMinutes?: number };
   /** TLS when the delivery worker hands mail to SampMail's own mail servers (their API relay port). Default require. */
   serverRelayTls?: "require" | "opportunistic" | "none";
+  /** Email preflight: an Rspamd controller (the same spam filter the mail servers run) that scores drafts. Null: content checks only. */
+  rspamd?: { url: string; password: string | null } | null;
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
@@ -129,6 +131,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
     serverRelayTls: ((v) => (v === "require" || v === "opportunistic" || v === "none" ? v : (() => { throw new Error("SERVER_RELAY_TLS must be require, opportunistic or none."); })()))(env.SERVER_RELAY_TLS ?? "require"),
     ssoAllowHttp: env.SSO_ALLOW_HTTP_ISSUERS === "true",
+    rspamd: env.RSPAMD_URL ? { url: env.RSPAMD_URL.replace(/\/+$/, ""), password: env.RSPAMD_PASSWORD || null } : null,
     redisUrl: env.REDIS_URL || null,
     systemMail: env.SYSTEM_MAIL_MODULE ? (() => {
       const [orgSlug, moduleSlug, extra] = env.SYSTEM_MAIL_MODULE.split("/").map((x) => x.trim());
