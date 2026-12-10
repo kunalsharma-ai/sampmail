@@ -30,6 +30,8 @@ const page = async (country) => {
   p.errs = []; p.on("pageerror", (e) => p.errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && !/status of 4\d\d/.test(m.text())) p.errs.push(m.text()); });
   return p;
 };
+// The invoice on its own, the way it prints: its HTML opened in a page of its own.
+const docShot = async (pg, n) => { const html = await pg.$eval("#invoice-frame", (e) => e.srcdoc); const q = await pg.context().newPage(); await q.setViewportSize({ width: 960, height: 900 }); await q.setContent(html); await q.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); await q.close(); };
 const shot = async (p, n, full = false) => { await p.waitForTimeout(700); return p.screenshot({ path: `${OUT}/${n}.png`, fullPage: full }); };
 
 // Public site, visitor from Germany, then from India.
@@ -76,6 +78,7 @@ for (const s of ["Vogel GmbH", "Tax ID: DE123456789", "Country: Germany", "Outsi
 if (inv.includes("IGST 18%") || inv.includes("CGST")) fail("an export under LUT carries no GST");
 if (await p.isVisible("text=/UPI QR/")) fail("UPI is only for rupee invoices");
 await shot(p, "06-export-invoice-usd", true);
+await docShot(p, "06b-export-invoice-document");
 
 // Once invoiced, the country can't move the account to rupees.
 await p.click("text=Invoices >> nth=-1"); await p.click("role=tab[name='Billing details']");

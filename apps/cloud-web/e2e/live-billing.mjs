@@ -22,6 +22,8 @@ if (!meta.billing) fail("the API must run as SampMail Cloud (SAMPMAIL_PRODUCT=cl
 const b = await chromium.launch({ args: ["--no-sandbox"] });
 const p = await (await b.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
 const errs = []; p.on("pageerror", (e) => errs.push(e.message)); p.on("console", (m) => { if (m.type() === "error" && !/status of 4\d\d/.test(m.text())) errs.push(m.text()); });
+// The invoice on its own, the way it prints: its HTML opened in a page of its own.
+const docShot = async (pg, n) => { const html = await pg.$eval("#invoice-frame", (e) => e.srcdoc); const q = await pg.context().newPage(); await q.setViewportSize({ width: 960, height: 900 }); await q.setContent(html); await q.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); await q.close(); };
 const shot = async (n, full = true) => { await p.waitForTimeout(700); return p.screenshot({ path: `${OUT}/${n}.png`, fullPage: full }); };
 
 await p.goto(base); await p.click("text=New to SampMail? Create an account");
@@ -61,6 +63,7 @@ await f.locator("text=Tax invoice").waitFor();
 const inv = await f.locator("body").innerText();
 for (const s of ["Acme Retail Pvt Ltd", "27AAPFU0939F1ZV", "07AAACB5343E1Z3", "IGST 18%", "₹134.10", "₹879.10", "998315", "Place of supply: Maharashtra"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
 await shot("05-invoice");
+await docShot(p, "05b-invoice-document");
 
 // Record the payment the way the platform team would, then the plan shows active and the invoice paid.
 const pg = require("pg"); const db = new pg.Client({ connectionString: process.env.DATABASE_URL }); await db.connect();
@@ -70,6 +73,8 @@ await p.click("text=Invoices >> nth=-1"); await p.click("role=tab[name='Plan and
 await p.click("button[aria-label=Refresh]"); await p.waitForSelector("text=5 seats · ₹745 a month plus 18% GST");
 await shot("06-plan-active");
 await p.click("role=tab[name='Invoices']"); await p.waitForSelector("text=/Paid /");
+await p.click("button.mono"); await f.locator(".stamp").waitFor();
+await docShot(p, "07-invoice-paid");
 
 if (errs.length) fail("page errors: " + errs.join(" | "));
 await b.close();

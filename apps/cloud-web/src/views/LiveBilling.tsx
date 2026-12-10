@@ -226,24 +226,106 @@ function Invoices({ o }: { o: Overview }) {
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+/** Amount in words, as Indian invoices show it: 87910 INR → "Rupees eight hundred seventy-nine and ten paise only". */
+function inWords(minor: number, currency: Currency | string) {
+  const ones = ["", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"];
+  const tens = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
+  const two = (n: number) => (n < 20 ? ones[n] : tens[Math.floor(n / 10)] + (n % 10 ? "-" + ones[n % 10] : ""));
+  const three = (n: number) => [n >= 100 ? ones[Math.floor(n / 100)] + " hundred" : "", two(n % 100)].filter(Boolean).join(" ");
+  const say = (n: number): string => {
+    if (n === 0) return "zero";
+    const parts: string[] = [];
+    const scale: [number, string][] = currency === "INR" ? [[1e7, "crore"], [1e5, "lakh"], [1e3, "thousand"]] : [[1e9, "billion"], [1e6, "million"], [1e3, "thousand"]];
+    for (const [v, w] of scale) if (n >= v) { parts.push(`${say(Math.floor(n / v))} ${w}`); n %= v; }
+    if (n) parts.push(three(n));
+    return parts.join(" ");
+  };
+  const major = Math.floor(minor / 100), cents = minor % 100;
+  const [big, small] = currency === "USD" ? ["US dollars", "cents"] : ["Rupees", "paise"];
+  const text = currency === "USD" ? `${say(major)} ${big}${cents ? ` and ${say(cents)} ${small}` : ""}` : `${big} ${say(major)}${cents ? ` and ${say(cents)} ${small}` : ""}`;
+  return text.charAt(0).toUpperCase() + text.slice(1) + " only";
+}
+
+/**
+ * The invoice as a printable page in SampMail's colours: gradient header, status badge, cards for the parties,
+ * a striped line table, a totals panel, ways to pay while it's open, and a paid/cancelled stamp. Colours print
+ * as shown (print-color-adjust) so the PDF matches the screen.
+ */
 function invoiceHtml(i: Invoice, upi: Overview["payment"]["upi"]) {
   const state = (c: string) => STATES.find(([k]) => k === c)?.[1] ?? c;
   const country = (c: string) => COUNTRIES.find(([k]) => k === c)?.[1] ?? c;
   const abroad = !!i.buyer.country && i.buyer.country !== "IN";
   const m = (v: number) => money(v, i.currency);
-  const party = (p: Party) => `<b>${esc(p.legalName)}</b><br>${esc(p.address).replace(/\n/g, "<br>")}<br>${p.country && p.country !== "IN" ? `Country: ${esc(country(p.country))}` : `State: ${esc(state(p.stateCode))} (${esc(p.stateCode)})`}${p.gstin ? `<br>GSTIN: ${esc(p.gstin)}` : ""}${p.taxId ? `<br>Tax ID: ${esc(p.taxId)}` : ""}<br>${esc(p.email)}`;
-  const row = (l: string, v: number, strong = false) => `<tr><td style="padding:6px 8px;text-align:right">${strong ? `<b>${l}</b>` : l}</td><td style="padding:6px 8px;text-align:right;width:140px">${strong ? `<b>${m(v)}</b>` : m(v)}</td></tr>`;
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(i.number)}</title><style>body{font:14px/1.5 Arial,Helvetica,sans-serif;color:#111;margin:32px}table{border-collapse:collapse;width:100%}th{background:#f2f4f8;text-align:left;padding:8px}td{vertical-align:top}.lines td{padding:8px;border-bottom:1px solid #e3e6ee}@media print{body{margin:12mm}}</style></head><body>
-<h1 style="margin:0 0 4px;font-size:22px">Tax invoice</h1><div style="color:#555">${esc(i.number)} · issued ${day(i.issued_at)} · due ${day(i.due_at)}${i.status === "paid" ? ` · <b style="color:#0a7a4f">Paid ${day(i.paid_at!)}${i.payment_ref ? ` (ref ${esc(i.payment_ref)})` : ""}</b>` : i.status === "void" ? ` · <b style="color:#b42318">Cancelled: ${esc(i.void_reason ?? "")}</b>` : ""}</div>
-<table style="margin:20px 0"><tr><td style="width:50%;padding-right:16px"><div style="color:#555;font-size:12px">From</div>${party(i.seller)}</td><td><div style="color:#555;font-size:12px">Bill to</div>${party(i.buyer)}</td></tr></table>
-<div style="color:#555;font-size:12px;margin-bottom:6px">Place of supply: ${abroad ? `Outside India (${esc(country(i.buyer.country!))}), export of services` : `${esc(state(i.buyer.stateCode))} (${esc(i.buyer.stateCode)})`} · Currency: ${i.currency === "USD" ? "US dollars" : "Indian rupees"}</div>
-<table class="lines"><tr><th>Description</th><th>SAC</th><th style="text-align:right">Qty</th><th style="text-align:right">Rate</th><th style="text-align:right">Amount</th></tr>
-${i.lines.map((l) => `<tr><td>${esc(l.description)}</td><td>${esc(l.sac)}</td><td style="text-align:right">${l.quantity}</td><td style="text-align:right">${m(l.unit_paise)}</td><td style="text-align:right">${m(l.amount_paise)}</td></tr>`).join("")}</table>
-<table style="margin-top:8px">${row("Taxable value", i.subtotal_paise)}${i.igst_paise ? row("IGST 18%", i.igst_paise) : abroad ? "" : row("CGST 9%", i.cgst_paise) + row("SGST 9%", i.sgst_paise)}${row("Total", i.total_paise, true)}</table>
-${abroad && i.seller.exportLut ? `<p style="font-size:13px;margin-top:12px">Supply meant for export under Letter of Undertaking without payment of integrated tax (IGST). LUT ARN: ${esc(i.seller.exportLut)}</p>` : ""}
-${i.status === "open" && upi && i.currency === "INR" ? `<div style="margin-top:20px"><b>Pay by UPI</b> to <span style="font-family:monospace">${esc(upi.vpa)}</span> (${esc(upi.payee)}), with the invoice number as the note.</div>` : ""}
-${i.status === "open" && i.seller.bankDetails ? `<div style="margin-top:12px"><b>Pay by bank transfer</b><pre style="font:13px/1.5 monospace;margin:4px 0 0">${esc(i.seller.bankDetails)}</pre></div>` : ""}
-<p style="color:#777;font-size:12px;margin-top:24px">This is a computer-generated invoice. Whether tax is payable on reverse charge: No.</p></body></html>`;
+  const overdue = i.status === "open" && new Date(i.due_at) < new Date();
+  const [badge, badgeBg, badgeInk] = i.status === "paid" ? [`Paid ${day(i.paid_at!)}`, "#00CFA6", "#04261f"] : i.status === "void" ? ["Cancelled", "#FF7185", "#3a0712"] : overdue ? ["Overdue", "#FF7185", "#3a0712"] : [`Due ${day(i.due_at)}`, "#E7C58B", "#3a2a07"];
+  const party = (label: string, accent: string, p: Party) => `<div class="card" style="border-top:4px solid ${accent}">
+    <div class="eyebrow" style="color:${accent}">${label}</div>
+    <div class="pname">${esc(p.legalName)}</div>
+    <div class="muted">${esc(p.address).replace(/\n/g, "<br>")}</div>
+    <div class="kv">${p.country && p.country !== "IN" ? `<span>Country: ${esc(country(p.country))}</span>` : `<span>State: ${esc(state(p.stateCode))} (${esc(p.stateCode)})</span>`}${p.gstin ? `<span>GSTIN: <b class="mono">${esc(p.gstin)}</b></span>` : ""}${p.taxId ? `<span>Tax ID: <b class="mono">${esc(p.taxId)}</b></span>` : ""}<span>${esc(p.email)}</span></div>
+  </div>`;
+  const taxRows = i.igst_paise ? [["IGST 18%", i.igst_paise]] : abroad ? [["IGST (export under LUT)", 0]] : [["CGST 9%", i.cgst_paise], ["SGST 9%", i.sgst_paise]];
+  const pay = i.status !== "open" ? "" : [
+    upi && i.currency === "INR" ? `<div class="paybox"><div class="eyebrow" style="color:#875CFF">Pay by UPI</div><div class="mono big">${esc(upi.vpa)}</div><div class="muted">${esc(upi.payee)} · add <b>${esc(i.number)}</b> as the note</div></div>` : "",
+    i.seller.bankDetails ? `<div class="paybox"><div class="eyebrow" style="color:#315CF5">Pay by bank transfer</div><pre class="mono">${esc(i.seller.bankDetails)}</pre><div class="muted">Quote <b>${esc(i.number)}</b> as the reference</div></div>` : "",
+  ].filter(Boolean).join("");
+  const stamp = i.status === "paid" ? `<div class="stamp" style="color:#00a585;border-color:#00a585">PAID</div>` : i.status === "void" ? `<div class="stamp" style="color:#e0445f;border-color:#e0445f">CANCELLED</div>` : "";
+  const logo = `<svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".95"/><stop offset="1" stop-color="#ffffff" stop-opacity=".7"/></linearGradient></defs><rect width="40" height="40" rx="11" fill="rgba(255,255,255,.16)" stroke="rgba(255,255,255,.45)"/><rect x="9" y="12" width="22" height="16" rx="3.5" fill="none" stroke="url(#lg)" stroke-width="2.2"/><path d="M10 14l10 7 10-7" fill="none" stroke="url(#lg)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(i.number)}</title><style>
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+body{font:13.5px/1.55 "Segoe UI",Inter,Roboto,Arial,Helvetica,sans-serif;color:#10182C;margin:0;background:#eef1f8}
+.page{max-width:880px;margin:24px auto;background:#fff;border-radius:18px;overflow:hidden;box-shadow:0 10px 40px rgba(16,24,44,.12);position:relative}
+.head{background:linear-gradient(120deg,#10182C 0%,#315CF5 48%,#875CFF 78%,#00CFE8 120%);color:#fff;padding:28px 34px 26px;display:flex;gap:18px;align-items:flex-start}
+.brand{display:flex;gap:12px;align-items:center;flex:1}.brand b{font-size:22px;letter-spacing:-.3px}.brand small{display:block;opacity:.8;font-size:12px}
+.title{text-align:right}.title h1{margin:0;font-size:28px;letter-spacing:-.5px;font-weight:800}.title .no{opacity:.9;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px}
+.badge{display:inline-block;margin-top:8px;padding:4px 12px;border-radius:999px;font-weight:700;font-size:12px}
+.ribbon{height:6px;background:linear-gradient(90deg,#00CFE8,#00CFA6,#E7C58B,#FF7185,#875CFF)}
+.body{padding:26px 34px 30px}
+.meta{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:18px}
+.meta div{background:#f5f7fc;border-radius:12px;padding:10px 12px}.meta span{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#64708a}.meta b{font-size:15px}
+.meta .due{background:linear-gradient(135deg,#315CF5,#875CFF);color:#fff}.meta .due span{color:rgba(255,255,255,.8)}.meta .due b{font-size:19px}
+.parties{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.card{border:1px solid #e3e8f3;border-radius:14px;padding:14px 16px;background:#fff}
+.eyebrow{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;margin-bottom:4px}
+.pname{font-weight:700;font-size:15.5px}.muted{color:#5b6782}.kv{display:grid;gap:1px;margin-top:6px;font-size:12.5px;color:#3c4763}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 12px}.chip{background:#eef2ff;color:#2848c4;border-radius:999px;padding:3px 11px;font-size:12px;font-weight:600}.chip.c2{background:#e6fbf7;color:#007f68}.chip.c3{background:#f3edff;color:#6a3fe0}
+table{border-collapse:separate;border-spacing:0;width:100%}
+.lines th{background:#10182C;color:#fff;text-align:left;padding:10px 12px;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.lines th:first-child{border-radius:10px 0 0 10px}.lines th:last-child{border-radius:0 10px 10px 0}
+.lines td{padding:11px 12px;border-bottom:1px solid #edf0f7;vertical-align:top}.lines tr:nth-child(even) td{background:#f8faff}
+.r{text-align:right;white-space:nowrap}
+.bottom{display:grid;grid-template-columns:1fr 320px;gap:18px;margin-top:18px;align-items:start}
+.words{background:#fffaf0;border:1px solid #f1e2bf;border-radius:12px;padding:12px 14px;font-size:12.5px}.words b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:#9a7a2c;margin-bottom:2px}
+.totals{border:1px solid #e3e8f3;border-radius:14px;overflow:hidden}.totals td{padding:9px 14px}.totals tr+tr td{border-top:1px solid #edf0f7}
+.totals .grand td{color:#fff;font-size:17px;font-weight:800;border-top:0}.totals .grand td:first-child{background:linear-gradient(90deg,#315CF5,#5d5cf8)}.totals .grand td:last-child{background:linear-gradient(90deg,#5d5cf8,#875CFF)}
+.lut{margin-top:14px;padding:10px 14px;border-left:4px solid #00CFE8;background:#ecfcff;border-radius:8px;font-size:12.5px}
+.pay{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px}
+.paybox{border:1.5px dashed #c9d3ee;border-radius:14px;padding:12px 16px}.paybox pre{margin:4px 0;font-size:12.5px;white-space:pre-wrap}.big{font-size:16px;font-weight:700;margin:2px 0}
+.foot{display:flex;gap:16px;align-items:center;justify-content:space-between;border-top:1px solid #edf0f7;padding:16px 34px;font-size:11.5px;color:#6b7690;background:#fbfcff}
+.foot .ty{font-weight:700;color:#315CF5;font-size:13px}
+.stamp{display:inline-block;margin:18px 0 0 24px;transform:rotate(-10deg);border:4px solid;border-radius:14px;padding:4px 18px;font-size:30px;font-weight:900;letter-spacing:.12em;opacity:.7}
+.note{color:#b42318;font-weight:600}
+@media print{body{background:#fff}.page{margin:0;box-shadow:none;border-radius:0;max-width:none}@page{margin:10mm}}
+@media (max-width:640px){.meta,.parties,.bottom,.pay{grid-template-columns:1fr}.head{flex-direction:column}.title{text-align:left}}
+</style></head><body><div class="page">
+<div class="head"><div class="brand">${logo}<div><b>SampMail</b><small>${esc(i.seller.legalName)}</small></div></div>
+<div class="title"><h1>Tax invoice</h1><div class="no">${esc(i.number)}</div><span class="badge" style="background:${badgeBg};color:${badgeInk}">${badge}</span></div></div>
+<div class="ribbon"></div>
+<div class="body">
+<div class="meta"><div><span>Invoice number</span><b class="mono">${esc(i.number)}</b></div><div><span>Issued</span><b>${day(i.issued_at)}</b></div><div><span>${i.period_start ? "Service period" : "Payment due"}</span><b>${i.period_start ? `${day(i.period_start)} – ${day(i.period_end!)}` : day(i.due_at)}</b></div><div class="due"><span>${i.status === "paid" ? "Amount paid" : i.status === "void" ? "Amount" : "Amount due"}</span><b>${m(i.total_paise)}</b></div></div>
+<div class="parties">${party("From", "#315CF5", i.seller)}${party("Bill to", "#875CFF", i.buyer)}</div>
+<div class="chips"><span class="chip">Place of supply: ${abroad ? `Outside India (${esc(country(i.buyer.country!))}), export of services` : `${esc(state(i.buyer.stateCode))} (${esc(i.buyer.stateCode)})`}</span><span class="chip c2">Currency: ${i.currency === "USD" ? "US dollars" : "Indian rupees"}</span><span class="chip c3">Due ${day(i.due_at)}</span>${i.status === "paid" && i.payment_ref ? `<span class="chip c2">Payment ref ${esc(i.payment_ref)}</span>` : ""}</div>
+${i.status === "void" ? `<p class="note">Cancelled: ${esc(i.void_reason ?? "")}</p>` : ""}
+<table class="lines"><tr><th>Description</th><th>SAC</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
+${i.lines.map((l) => `<tr><td>${esc(l.description)}</td><td class="mono">${esc(l.sac)}</td><td class="r">${l.quantity}</td><td class="r">${m(l.unit_paise)}</td><td class="r"><b>${m(l.amount_paise)}</b></td></tr>`).join("")}</table>
+<div class="bottom"><div><div class="words"><b>Amount in words</b>${esc(inWords(i.total_paise, i.currency))}</div>
+${abroad && i.seller.exportLut ? `<div class="lut">Supply meant for export under Letter of Undertaking without payment of integrated tax (IGST). LUT ARN: <b class="mono">${esc(i.seller.exportLut)}</b></div>` : ""}${stamp}</div>
+<table class="totals"><tr><td>Taxable value</td><td class="r">${m(i.subtotal_paise)}</td></tr>${taxRows.map(([l, v]) => `<tr><td>${l}</td><td class="r">${m(v as number)}</td></tr>`).join("")}<tr class="grand"><td>Total</td><td class="r">${m(i.total_paise)}</td></tr></table></div>
+${pay ? `<div class="pay">${pay}</div>` : ""}
+</div>
+<div class="foot"><span class="ty">Thank you for choosing SampMail.</span><span>Computer-generated invoice; no signature needed. Tax payable on reverse charge: No. Questions: ${esc(i.seller.email)}</span></div>
+</div></body></html>`;
 }
 
 function InvoiceView({ inv, upi, onBack, onPaid }: { inv: Invoice; upi: Overview["payment"]["upi"]; onBack: () => void; onPaid: () => void }) {
