@@ -179,7 +179,14 @@ Block-built email designs (`/v1/orgs/:org/designs`), kept with their version his
 - Totals by outcome, handed over (the relay accepted it; bounces and spam reports arrive afterwards), bounce rate ((bounced + failed) / attempted) and spam-report rate (complaints / handed over).
 - Per day in the reader's time zone, top 15 receiving domains, bounce/failure reasons grouped by enhanced status code with a recent example, where emails came from (apps, campaigns, automation) and the suppression list by reason.
 - Warnings once at least 100 emails were handed over: spam reports at 0.1% (warn) and 0.3% (danger, the line where Gmail and Yahoo start rejecting bulk mail), bounces at 2% and 5%, and a large waiting backlog.
-- Not measured: inbox vs spam placement, opens and clicks.
+- Not measured: inbox vs spam placement. Opens and clicks are counted per campaign and automation when tracking is on.
+
+## Delivery intelligence
+Built only from SampMail's own history, no outside service.
+- `GET /v1/orgs/:org/campaigns/:id/prediction`: before sending, a forecast of expected bounces and spam-report risk per receiving domain, from the last 90 days of results, sender DNS checks (SPF/DKIM/DMARC), role addresses in the list, warm-up room and active throttles, with how long the send will take.
+- Self-healing guard (runs every minute in the API): holds a campaign when bounces pass 8% (after 100 handed over) or spam reports pass 0.3% (after 200), pauses an automation over 10% bounces (after 50), and throttles a receiving domain for 60 minutes when 25% of the last 20+ attempts fail. Every action is logged. `POST campaigns/:id/resume` lets a held campaign carry on; `DELETE modules/:id/throttles/:domain` ends a throttle.
+- Warm-up: `POST modules/:id/warmup {enabled}` caps a sender at a rising daily schedule (50, 100, 200 … 50,000 per 24 hours) that moves up a step each day it sends. Campaigns and automation wait when the day's room is used up.
+- `GET /v1/orgs/:org/reports/health`: senders with warm-up progress, held campaigns, paused automations, throttles and the action log (Delivery screen).
 
 ## Webmail
 People read and send their mailbox's email in the web app ("My Email"). Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` (with ports and TLS mode, see `.env.example`) to switch it on; `GET /v1/meta` reports `webmail: true`.

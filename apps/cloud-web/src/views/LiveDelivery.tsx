@@ -6,6 +6,7 @@ import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import { api, ApiError, type MailModule } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
+import { SenderHealth } from "./DeliveryHealth";
 
 /** Live delivery report, built only from SampMail's own records of what it handed over and what came back. */
 
@@ -129,7 +130,9 @@ export function LiveDelivery() {
         <h1 className="text-[32px] font-extrabold">Delivery Intelligence</h1><InfoButton id="delivery" />
         <span className="chip tone-ok"><span className="dot" /> Live</span>
       </div>
-      <p className="muted mt-1 max-w-[780px]">What happened to your emails, from SampMail's own records. “Handed over” means SampMail's mail relay accepted the email for delivery. Bounces and spam reports come back later from receiving servers. Whether an email lands in the inbox or spam is decided by the receiver, and SampMail doesn't track opens.</p>
+      <p className="muted mt-1 max-w-[780px]">What happened to your emails, from SampMail's own records. “Handed over” means SampMail's mail relay accepted the email for delivery. Bounces and spam reports come back later from receiving servers. Whether an email lands in the inbox or spam is decided by the receiver. Below: each sender's health and warm-up, and what SampMail's self-healing checks did.</p>
+
+      <SenderHealth />
 
       <div className="flex gap-2 flex-wrap items-end mt-5">
         <div className="field grid gap-1"><label htmlFor="rep-days">Period</label>
