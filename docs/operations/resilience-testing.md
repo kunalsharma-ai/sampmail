@@ -54,6 +54,9 @@ DRILL_EMAIL=<an account without two-step sign-in> DRILL_PASSWORD=… \
 node tools/dr/drill.mjs
 ```
 
+Use `pg_dump`/`pg_restore` of the same major version as the server: set `PG_BIN=/usr/lib/postgresql/16/bin` when a
+newer client is installed (the drill stops with that advice otherwise).
+
 1. Backs up the source with `pg_dump -Fc` (or set `BACKUP_FILE` to test one of your real nightly backups instead).
 2. Drops and recreates the restore database, then restores into it. The name must contain `drill`, `restore` or
    `scratch`, so it can't be pointed at production by mistake.
