@@ -36,7 +36,7 @@
 - name: Self-signed certificate (tests only; mail providers won't trust it)
   ansible.builtin.command:
     cmd: >-
-      openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN={{ sampmail_hostname }}"
+      openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN={{ sampmail_hostname[:64] }}"
       -addext "subjectAltName=DNS:{{ sampmail_hostname }}" -keyout {{ tls_dir }}/key.pem -out {{ tls_dir }}/cert.pem
     creates: "{{ tls_dir }}/cert.pem"
   when: tls_mode == 'selfsigned'
