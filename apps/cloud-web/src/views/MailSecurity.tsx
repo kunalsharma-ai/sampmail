@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Archive, Download, RotateCcw, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
+import { Archive, Download, Lock, RotateCcw, ShieldAlert, ShieldCheck, ShieldX, Unlock } from "lucide-react";
 import type { ApiError } from "@/lib/api";
 import { wm } from "@/lib/webmail";
 import { fmt } from "@/views/MailLater";
@@ -107,5 +107,50 @@ export function BackupList({ onError, onRestored }: { onError: (e: ApiError) => 
           </li>))}
       </ul>
     </div>
+  );
+}
+
+interface ConfRow { id: string; subject: string; createdAt: string; expiresAt: string; state: "active" | "expired" | "revoked" | "erased"; verify: string; files: number; replies: number; recipients: { address: string; opens: number; firstOpenedAt: string | null; revoked: boolean; locked: boolean }[] }
+interface ConfDetail { id: string; subject: string; expiresAt: string; state: ConfRow["state"]; text: string | null; attachments: { index: number; filename: string; size: number }[]; recipients: { id: string; address: string; opens: number; firstOpenedAt: string | null; revoked: boolean; locked: boolean }[]; events: { action: string; address: string | null; ip: string | null; at: string }[]; replies: { id: string; from: string; at: string; text: string | null }[] }
+const STATE: Record<ConfRow["state"], [string, string]> = { active: ["Can be opened", "tone-success"], expired: ["Expired", ""], revoked: ["Withdrawn", "tone-danger"], erased: ["Erased", ""] };
+const ACTION: Record<string, string> = { sent: "Sent", opened: "Opened", code_sent: "Asked for a code", wrong_code: "Wrong code", locked: "Locked after wrong codes", unlocked: "Unlocked", replied: "Replied", revoked: "Withdrawn", erased: "Erased after expiry" };
+
+/** Messages sent confidentially: who opened them, replies, withdraw, unlock, longer expiry. */
+export function ConfidentialList({ onError }: { onError: (e: ApiError) => void }) {
+  const [rows, setRows] = useState<ConfRow[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [d, setD] = useState<ConfDetail | null>(null);
+  const load = () => wm<ConfRow[]>("GET", "/confidential").then(setRows).catch(onError);
+  const loadOne = (id: string) => wm<ConfDetail>("GET", `/confidential/${id}`).then(setD).catch(onError);
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setD(null); if (open) void loadOne(open); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = async (fn: () => Promise<unknown>) => { try { await fn(); await load(); if (open) await loadOne(open); } catch (e) { onError(e as ApiError); } };
+  if (!rows) return <span className="muted p-3" role="status">Loading…</span>;
+  if (!rows.length) return <span className="muted p-3">Nothing sent confidentially yet. Tick &ldquo;Send confidentially&rdquo; when you write a message.</span>;
+  return (
+    <ul className="list-none m-0 p-0 grid gap-1" aria-label="Confidential">
+      {rows.map((r) => (
+        <li key={r.id} className="px-3 py-2 rounded-[12px] grid gap-1 border-b border-[var(--border)]">
+          <span className="flex items-center gap-2"><Lock size={13} aria-hidden="true" /><span className="flex-1 truncate font-bold">{r.subject || "(no subject)"}</span><span className={`chip ${STATE[r.state][1]}`}>{STATE[r.state][0]}</span></span>
+          <span className="text-[13px] muted">{r.recipients.map((x) => `${x.address} ${x.revoked ? "(withdrawn)" : x.locked ? "(locked)" : x.opens ? `(opened ${x.opens}×)` : "(not opened)"}`).join(", ")}</span>
+          <span className="text-[12px] muted">Sent {fmt(r.createdAt)} · {r.state === "active" ? `until ${fmt(r.expiresAt)}` : ""}{r.replies ? ` · ${r.replies} ${r.replies === 1 ? "reply" : "replies"}` : ""}</span>
+          <button className="text-left text-[13px] underline cursor-pointer bg-transparent border-0 p-0" style={{ color: "var(--accent)" }} onClick={() => setOpen(open === r.id ? null : r.id)} aria-expanded={open === r.id}>{open === r.id ? "Hide details" : "Details and activity"}</button>
+          {open === r.id && (!d ? <span className="muted text-[13px]" role="status">Loading…</span> : <div className="grid gap-2 text-[13px]">
+            {d.text != null && <div className="p-2 rounded-[8px] whitespace-pre-wrap max-h-[160px] overflow-auto" style={{ background: "var(--surface)" }}>{d.text}</div>}
+            <ul className="list-none m-0 p-0 grid gap-1" aria-label="Recipients">{d.recipients.map((x) => (
+              <li key={x.id} className="flex items-center gap-2 flex-wrap"><span className="flex-1">{x.address} · {x.revoked ? "withdrawn" : x.locked ? "locked after wrong codes" : x.opens ? `opened ${x.opens}× (first ${fmt(x.firstOpenedAt!)})` : "not opened yet"}</span>
+                {x.locked && !x.revoked && d.state === "active" && <button className="btn btn-sm" onClick={() => void act(() => wm("POST", `/confidential/${d.id}/recipients/${x.id}/unlock`))}><Unlock size={12} /> Unlock</button>}
+                {!x.revoked && d.state === "active" && <button className="btn btn-sm" onClick={() => void act(() => wm("POST", `/confidential/${d.id}/recipients/${x.id}/revoke`))}><ShieldX size={12} /> Withdraw for them</button>}
+              </li>))}</ul>
+            {d.replies.length > 0 && <div className="grid gap-1"><b>Replies</b>{d.replies.map((x) => <div key={x.id} className="p-2 rounded-[8px] whitespace-pre-wrap" style={{ background: "var(--surface)" }}><span className="muted block">{x.from} · {fmt(x.at)}</span>{x.text ?? "(erased)"}</div>)}</div>}
+            <details><summary className="cursor-pointer">Activity ({d.events.length})</summary>
+              <ul className="m-0 pl-5">{d.events.map((e, i) => <li key={i}>{fmt(e.at)} · {ACTION[e.action] ?? (e.action.startsWith("downloaded:") ? `Downloaded ${e.action.slice(11)}` : e.action)}{e.address ? ` · ${e.address}` : ""}{e.ip ? ` · ${e.ip}` : ""}</li>)}</ul></details>
+            {d.state === "active" && <span className="flex gap-2 flex-wrap">
+              <button className="btn btn-sm" onClick={() => void act(() => wm("POST", `/confidential/${d.id}/expiry`, { days: 30 }))}>Keep 30 days from sending</button>
+              <button className="btn btn-sm" style={{ color: "#FF7185" }} onClick={() => void act(() => wm("POST", `/confidential/${d.id}/revoke`))}><ShieldX size={12} /> Withdraw for everyone</button>
+            </span>}
+          </div>)}
+        </li>))}
+    </ul>
   );
 }

@@ -33,6 +33,7 @@ import { MagicSetup, Playground } from "@/views/LiveSetup";
 import { LIVE } from "@/lib/api";
 import { clearAccountLink, InvitePage, readAccountLink, ResetPassword, type AccountLink } from "@/views/AccountLinks";
 import { LanguageGate, t } from "@/lib/i18n";
+import { readSecureLink, SecurePortal } from "@/views/SecurePortal";
 
 function View() {
   const { route } = useStore();
@@ -70,13 +71,16 @@ function Root() {
   const { route } = useStore();
   const session = useSession();
   const [link, setLink] = useState<AccountLink | null>(null);
+  const [secure, setSecure] = useState<string | null>(null);
   useEffect(() => {
-    const read = () => setLink(readAccountLink());
+    const read = () => { setLink(readAccountLink()); setSecure(readSecureLink()); };
     read();
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);
   const done = () => { clearAccountLink(); setLink(null); };
+  // A confidential message's page: for people outside SampMail, so before any sign-in.
+  if (session.live && secure) return <SecurePortal token={secure} />;
   if (session.live && link?.kind === "reset") return <ResetPassword token={link.token} onDone={() => { done(); if (session.stage !== "signed-out") void session.logout(); }} />;
   if (session.live && link?.kind === "invite") return <InvitePage token={link.token} onDone={done} />;
   // The public website and sign-up are outside the signed-in app shell.
