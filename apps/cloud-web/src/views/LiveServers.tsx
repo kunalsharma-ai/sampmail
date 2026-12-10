@@ -7,6 +7,7 @@ import { useSession } from "@/lib/session";
 import { api, ApiError, can } from "@/lib/api";
 import { Toggle } from "./LiveAdmin";
 import { OrgPools, PlatformPools } from "./LivePools";
+import { PlatformInfra } from "./LiveInfra";
 
 type Status = "draft" | "validating" | "validated" | "invalid" | "deploying" | "deployed" | "failed" | "degraded";
 interface RunCheck { id: string; title: string; status: "pass" | "warn" | "fail"; message: string; fix?: string }
@@ -89,6 +90,7 @@ export function LiveServers() {
         </section>
       )}
       {scope === "platform" && list && <PlatformPools servers={list.filter((v) => v.purpose !== "mailboxes")} />}
+      {scope === "platform" && list && <PlatformInfra />}
       {scope === "org" && orgOk && <OrgPools />}
       {wizard && <Wizard base={base} onClose={() => setWizard(false)} onCreated={(s) => { setWizard(false); void load(); setOpen(s.id); }} />}
       {open && <Detail base={base} id={open} onClose={() => { setOpen(null); void load(); }} />}
