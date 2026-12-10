@@ -95,7 +95,7 @@ export class SmtpSubmission implements OnModuleDestroy {
     for (const r of session.envelope.rcptTo) {
       const key = "smtp-" + createHash("sha256").update(`${msgId}\n${r.address.toLowerCase()}`).digest("hex").slice(0, 48);
       try {
-        const res = await this.sender.send(ctx, { to: r.address.toLowerCase(), content: { subject, html, text }, vars: {}, idempotencyKey: key });
+        const res = await this.sender.send(ctx, { to: r.address.toLowerCase(), content: { subject, html, text }, vars: {}, idempotencyKey: key }, { source: "smtp", ip: session.remoteAddress ?? null });
         ids.push(res.id);
       } catch (e) {
         // Recipients already queued stay queued; the client's retry is deduplicated by the key above.
