@@ -69,6 +69,7 @@ import { LaterController, LaterService, LaterWorker } from "./webmail/later.js";
 import { DavStore } from "./dav/store.js";
 import { DavServer } from "./dav/server.js";
 import { Metrics, MetricsController } from "./common/metrics.js";
+import { OpenApiController } from "./common/openapi.js";
 import { WorkspaceController, WorkspaceService } from "./dav/workspace.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
@@ -108,7 +109,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [SmimeController, ComplianceController, ImportController, NotesController, WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController, MtaStsPolicyController, MtaStsController, PlatformPoolsController, OrgPoolsController, MetricsController],
+      controllers: [SmimeController, ComplianceController, ImportController, NotesController, WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController, MtaStsPolicyController, MtaStsController, PlatformPoolsController, OrgPoolsController, MetricsController, OpenApiController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },

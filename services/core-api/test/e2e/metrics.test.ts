@@ -59,3 +59,12 @@ test("a scrape shows routes as patterns, the queue, relays, pools, servers, the 
   assert.match(text, /sampmail_process_resident_memory_bytes \d/);
   assert.match(text, /sampmail_http_request_duration_seconds_bucket\{le="0.1",method="GET",route="\/health"\} 1/);
 });
+
+test("the API describes itself at /v1/openapi.json", async () => {
+  const r = await fetch(on + "/v1/openapi.json");
+  assert.equal(r.status, 200);
+  const doc = await r.json();
+  assert.equal(doc.openapi, "3.1.0");
+  assert.ok(doc.paths["/v1/send"].post.requestBody);
+  assert.ok(doc.paths["/metrics"].get);
+});
