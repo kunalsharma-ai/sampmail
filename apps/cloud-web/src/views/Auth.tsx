@@ -6,6 +6,8 @@ import { Building2, Fingerprint, KeyRound, Mail, ShieldCheck } from "lucide-reac
 import { passkeyMfa, passkeySignIn, passkeysSupported } from "@/lib/passkeys";
 import { ApiError, api, serverMeta } from "@/lib/api";
 import { ssoProblem, useSession } from "@/lib/session";
+import { LanguagePicker } from "@/components/LanguagePicker";
+import { t, msg, tx } from "@/lib/i18n";
 
 export function Card({ title, sub, children }: { title: string; sub: string; children: ReactNode }) {
   const brand = useBrand();
@@ -19,6 +21,7 @@ export function Card({ title, sub, children }: { title: string; sub: string; chi
         </div>
         <div><h1 className="text-[26px] font-extrabold">{title}</h1><p className="muted text-[14px] mt-1">{sub}</p></div>
         {children}
+        <LanguagePicker compact />
       </main>
     </div>
   );
@@ -30,7 +33,7 @@ export function useForm() {
   const run = (fn: () => Promise<void>) => async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true); setErr(null);
-    try { await fn(); } catch (x) { setErr(x instanceof ApiError ? x : new ApiError(0, "error", "Something went wrong. Try again.")); } finally { setBusy(false); }
+    try { await fn(); } catch (x) { setErr(x instanceof ApiError ? x : new ApiError(0, "error", t("Something went wrong. Try again."))); } finally { setBusy(false); }
   };
   return { busy, err, run };
 }
@@ -49,13 +52,13 @@ export const Problem = ({ err }: { err: ApiError | null }) =>
   err && !err.fields.length ? <div role="alert" className="p-3 rounded-[12px] text-[14px] tone-danger" style={{ background: "var(--surface)" }}>{err.message}</div> : null;
 
 const SSO_PROBLEMS: Record<string, string> = {
-  expired: "That sign-in took too long or was already used. Try again.",
-  denied: "Your organisation's sign-in page didn't let you in. If that's unexpected, ask your IT team.",
-  provider: "Your organisation's sign-in page answered in a way SampMail couldn't accept. Try again, or ask your IT team.",
-  domain: "Your organisation's sign-in page returned an email address on a domain it hasn't verified in SampMail.",
-  not_invited: "You don't have a SampMail account in this organisation yet. Ask an admin to invite you.",
-  disabled: "This account has been turned off. Contact your administrator.",
-  unverified_email: "Your organisation's sign-in page said your email address isn't verified.",
+  expired: msg("That sign-in took too long or was already used. Try again."),
+  denied: msg("Your organisation's sign-in page didn't let you in. If that's unexpected, ask your IT team."),
+  provider: msg("Your organisation's sign-in page answered in a way SampMail couldn't accept. Try again, or ask your IT team."),
+  domain: msg("Your organisation's sign-in page returned an email address on a domain it hasn't verified in SampMail."),
+  not_invited: msg("You don't have a SampMail account in this organisation yet. Ask an admin to invite you."),
+  disabled: msg("This account has been turned off. Contact your administrator."),
+  unverified_email: msg("Your organisation's sign-in page said your email address isn't verified."),
 };
 
 /** Takes the reason single sign-on stopped from the address (#sso_error=…), once. */
@@ -65,7 +68,7 @@ function takeSsoProblem() {
   ssoProblem.value = null;
   if (!code) return null;
   if (window.location.hash.includes("sso_error")) history.replaceState(null, "", window.location.pathname + window.location.search);
-  return SSO_PROBLEMS[code] ?? SSO_PROBLEMS.provider;
+  return t(SSO_PROBLEMS[code] ?? SSO_PROBLEMS.provider);
 }
 
 export function SignIn({ initialEmail = "", initialMode = "in", note }: { initialEmail?: string; initialMode?: "in" | "up"; note?: ReactNode } = {}) {
@@ -95,61 +98,61 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
   };
   const startSso = async () => {
     const r = await api<{ sso: boolean; url?: string; organisation?: string }>("POST", "/auth/sso/start", { email: f.email });
-    if (!r.sso) throw new ApiError(400, "no_sso", "Single sign-on isn't set up for this email's domain. Sign in with your password instead.");
+    if (!r.sso) throw new ApiError(400, "no_sso", t("Single sign-on isn't set up for this email's domain. Sign in with your password instead."));
     window.location.assign(r.url!);
   };
 
   if (mode === "sso") {
     return (
-      <Card title="Sign in with SSO" sub="Use your organisation's own sign-in page (Microsoft, Google Workspace, Okta…).">
+      <Card title={t("Sign in with SSO")} sub={t("Use your organisation's own sign-in page (Microsoft, Google Workspace, Okta…).")}>
         {ssoNote && <div role="status" className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{ssoNote}</div>}
         <form className="grid gap-3" onSubmit={run(startSso)} noValidate>
-          <Field id="sso-email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} autoFocus />
+          <Field id="sso-email" label={t("Work email")} type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} autoFocus />
           <Problem err={err} />
-          <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}><ShieldCheck size={16} /> {busy ? "Opening your sign-in page…" : "Continue"}</button>
+          <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}><ShieldCheck size={16} /> {busy ? t("Opening your sign-in page…") : t("Continue")}</button>
         </form>
-        <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSsoNote(null); }}>Sign in with a password</button>
+        <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSsoNote(null); }}>{t("Sign in with a password")}</button>
       </Card>
     );
   }
 
   if (mode === "forgot") {
     return (
-      <Card title="Reset your password" sub="Enter your email and we'll send you a link to choose a new password.">
+      <Card title={t("Reset your password")} sub={t("Enter your email and we'll send you a link to choose a new password.")}>
         {sent ? <div role="status" className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{sent}</div> : (
           <form className="grid gap-3" onSubmit={run(async () => { const r = await api<{ message: string }>("POST", "/auth/password-reset", { email: f.email }); setSent(r.message); })} noValidate>
-            <Field id="email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} autoFocus />
+            <Field id="email" label={t("Work email")} type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} autoFocus />
             <Problem err={err} />
-            <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}>{busy ? "Sending…" : "Send reset link"}</button>
+            <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}>{busy ? t("Sending…") : t("Send reset link")}</button>
           </form>
         )}
-        <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSent(null); }}>Back to sign in</button>
+        <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSent(null); }}>{t("Back to sign in")}</button>
       </Card>
     );
   }
 
   return (
-    <Card title={mode === "in" ? "Sign in" : "Create your account"} sub={mode === "in" ? (note ? "Sign in to accept the invitation." : "Welcome back.") : note ? "Takes a minute. Then you can accept the invitation." : "Takes a minute. You can add your organisation next."}>
+    <Card title={mode === "in" ? t("Sign in") : t("Create your account")} sub={mode === "in" ? (note ? t("Sign in to accept the invitation.") : t("Welcome back.")) : note ? t("Takes a minute. Then you can accept the invitation.") : t("Takes a minute. You can add your organisation next.")}>
       {note}
       <form className="grid gap-3" onSubmit={run(() => (mode === "in" ? signIn() : register(f.name, f.email, f.password)))} noValidate>
-        {mode === "up" && <Field id="name" label="Your name" autoComplete="name" value={f.name} onChange={set("name")} err={err?.field("name")} />}
-        <Field id="email" label="Work email" type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} />
-        <Field id="password" label="Password" type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={f.password} onChange={set("password")} err={err?.field("password")} />
-        {mode === "up" && !err?.field("password") && <span className="text-[13px] faint -mt-2">At least 10 characters. A short sentence works well.</span>}
+        {mode === "up" && <Field id="name" label={t("Your name")} autoComplete="name" value={f.name} onChange={set("name")} err={err?.field("name")} />}
+        <Field id="email" label={t("Work email")} type="email" autoComplete="email" value={f.email} onChange={set("email")} err={err?.field("email")} />
+        <Field id="password" label={t("Password")} type="password" autoComplete={mode === "in" ? "current-password" : "new-password"} value={f.password} onChange={set("password")} err={err?.field("password")} />
+        {mode === "up" && !err?.field("password") && <span className="text-[13px] faint -mt-2">{t("At least 10 characters. A short sentence works well.")}</span>}
         <Problem err={err} />
-        <button className="btn btn-primary justify-center" type="submit" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
+        <button className="btn btn-primary justify-center" type="submit" disabled={busy}>{busy ? t("Please wait…") : mode === "in" ? t("Sign in") : t("Create account")}</button>
       </form>
       {mode === "in" && canPasskey && (
         <form onSubmit={run(async () => adopt(await passkeySignIn()))}>
-          <button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> Sign in with a passkey</button>
+          <button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> {t("Sign in with a passkey")}</button>
         </form>
       )}
-      {mode === "in" && canSso && <button className="btn justify-center" onClick={() => setMode("sso")}><ShieldCheck size={16} /> Sign in with SSO</button>}
-      {mode === "in" && canReset && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>Forgot your password?</button>}
+      {mode === "in" && canSso && <button className="btn justify-center" onClick={() => setMode("sso")}><ShieldCheck size={16} /> {t("Sign in with SSO")}</button>}
+      {mode === "in" && canReset && <button className="btn btn-ghost justify-center" onClick={() => setMode("forgot")}>{t("Forgot your password?")}</button>}
       {brand && initialMode === "in"
         // On a reseller's own address, accounts come from the reseller's invitations rather than self sign-up.
-        ? <p className="text-[13px] muted text-center m-0">New here? Ask <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a> for an invitation.</p>
-        : <button className="btn btn-ghost justify-center" onClick={() => setMode(mode === "in" ? "up" : "in")}>{mode === "in" ? `New to ${brand?.name ?? "SampMail"}? Create an account` : "Already have an account? Sign in"}</button>}
+        ? <p className="text-[13px] muted text-center m-0">{tx("New here? Ask {email} for an invitation.", { email: <a href={`mailto:${brand.supportEmail}`}>{brand.supportEmail}</a> })}</p>
+        : <button className="btn btn-ghost justify-center" onClick={() => setMode(mode === "in" ? "up" : "in")}>{mode === "in" ? `New to ${brand?.name ?? "SampMail"}? Create an account` : t("Already have an account? Sign in")}</button>}
     </Card>
   );
 }
@@ -161,14 +164,14 @@ export function MfaStep() {
   const [canPasskey, setCanPasskey] = useState(false);
   useEffect(() => setCanPasskey(passkeysSupported()), []);
   return (
-    <Card title="Enter your code" sub="Open your authenticator app and type the 6-digit code for SampMail.">
+    <Card title={t("Enter your code")} sub={t("Open your authenticator app and type the 6-digit code for SampMail.")}>
       <form className="grid gap-3" onSubmit={run(() => verifyMfa(code.replace(/\s/g, "")))}>
-        <Field id="code" label="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} err={err?.field("code")} autoFocus />
+        <Field id="code" label={t("6-digit code")} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} err={err?.field("code")} autoFocus />
         <Problem err={err} />
-        <button className="btn btn-primary justify-center" type="submit" disabled={busy}><KeyRound size={16} /> {busy ? "Checking…" : "Continue"}</button>
+        <button className="btn btn-primary justify-center" type="submit" disabled={busy}><KeyRound size={16} /> {busy ? t("Checking…") : t("Continue")}</button>
       </form>
-      {canPasskey && <form onSubmit={run(async () => { await passkeyMfa(); await refresh(); })}><button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> Use a passkey instead</button></form>}
-      <button className="btn btn-ghost justify-center" onClick={logout}>Use a different account</button>
+      {canPasskey && <form onSubmit={run(async () => { await passkeyMfa(); await refresh(); })}><button className="btn justify-center w-full" type="submit" disabled={busy}><Fingerprint size={16} /> {t("Use a passkey instead")}</button></form>}
+      <button className="btn btn-ghost justify-center" onClick={logout}>{t("Use a different account")}</button>
     </Card>
   );
 }
@@ -178,13 +181,13 @@ export function CreateOrg() {
   const [name, setName] = useState("");
   const { busy, err, run } = useForm();
   return (
-    <Card title="Set up your organisation" sub={`Signed in as ${me?.email}. Your organisation holds your domains, mailboxes and team.`}>
+    <Card title={t("Set up your organisation")} sub={t("Signed in as {email}. Your organisation holds your domains, mailboxes and team.", { email: me?.email ?? "" })}>
       <form className="grid gap-3" onSubmit={run(async () => { const o = await api("POST", "/orgs", { name }); selectOrg(o.id); await refresh(); })}>
-        <Field id="org" label="Organisation name" placeholder="Frequent Research" value={name} onChange={(e) => setName(e.target.value)} err={err?.field("name")} />
+        <Field id="org" label={t("Organisation name")} placeholder={"Frequent Research"} value={name} onChange={(e) => setName(e.target.value)} err={err?.field("name")} />
         <Problem err={err} />
-        <button className="btn btn-primary justify-center" type="submit" disabled={busy}><Building2 size={16} /> {busy ? "Creating…" : "Create organisation"}</button>
+        <button className="btn btn-primary justify-center" type="submit" disabled={busy}><Building2 size={16} /> {busy ? t("Creating…") : t("Create organisation")}</button>
       </form>
-      <button className="btn btn-ghost justify-center" onClick={logout}>Sign out</button>
+      <button className="btn btn-ghost justify-center" onClick={logout}>{t("Sign out")}</button>
     </Card>
   );
 }
