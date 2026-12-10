@@ -91,11 +91,10 @@ export function CreateMenu() {
             <p className="text-[14px] muted mb-3">{g.blurb}</p>
             <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(260px,1fr))]">
               {items.map((it) => (
-                <div key={it.id} data-tour={`create-${it.id}`} role="button" tabIndex={0} className="glass lum-border card-lift p-4 flex gap-3 cursor-pointer"
-                  onClick={() => pick(it)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(it); } }}>
+                <div key={it.id} data-tour={`create-${it.id}`} className="glass lum-border card-lift card-link p-4 flex gap-3 cursor-pointer relative">
                   <div className="dim-icon" style={{ width: 42, height: 42 }}><it.icon size={19} /></div>
                   <div className="flex-1">
-                    <div className="flex items-start gap-2"><span className="font-bold flex-1">{it.label}</span>{it.guide && <InfoButton id={it.guide} />}</div>
+                    <div className="flex items-start gap-2"><button type="button" className="card-link-target font-bold flex-1 text-left" onClick={() => pick(it)}>{it.label}</button>{it.guide && <span className="relative z-10"><InfoButton id={it.guide} /></span>}</div>
                     <div className="text-[13px] muted">{it.desc}</div>
                     <div className="flex gap-2 mt-2 flex-wrap">
                       <span className={`chip ${tone[it.creates]}`}><span className="dot" />{it.creates}</span>

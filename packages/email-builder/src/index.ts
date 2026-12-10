@@ -49,12 +49,12 @@ function blockHtml(b: Block, d: Record<string, string>): string {
       const src = b.src ? safeUrl(fill(b.src, d)) : "#";
       const pic = src !== "#"
         ? `<img src="${esc(src)}" alt="${f(b.alt)}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:8px;">`
-        : `<div role="img" aria-label="${f(b.alt)}" style="background:#e9edf7;border-radius:8px;height:160px;line-height:160px;text-align:center;color:#6b7690;font-size:14px;">${f(b.alt) || "Image"}</div>`;
+        : `<div role="img" aria-label="${f(b.alt) || "Image placeholder"}" style="background:#e9edf7;border-radius:8px;height:160px;line-height:160px;text-align:center;color:#4f5a73;font-size:14px;">${f(b.alt) || "Image"}</div>`;
       const href = b.href ? safeUrl(fill(b.href, d)) : "#";
       return cell(`${href !== "#" ? `<a href="${esc(href)}">${pic}</a>` : pic}${b.caption ? `<div style="font-size:13px;color:#777777;padding-top:6px;">${f(b.caption)}</div>` : ""}`);
     }
     case "divider": return cell(`<hr style="border:0;border-top:1px solid #e3e6ee;margin:8px 0;">`);
-    case "footer": return `<tr><td style="padding:24px 32px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#888888;">${f(b.text)}${b.unsubscribe ? `<br><a href="{{unsubscribe_url}}" style="color:#888888;">Unsubscribe</a>` : ""}</td></tr>`;
+    case "footer": return `<tr><td style="padding:24px 32px 28px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:1.5;color:#6b6b6b;">${f(b.text)}${b.unsubscribe ? `<br><a href="{{unsubscribe_url}}" style="color:#6b6b6b;">Unsubscribe</a>` : ""}</td></tr>`;
   }
 }
 

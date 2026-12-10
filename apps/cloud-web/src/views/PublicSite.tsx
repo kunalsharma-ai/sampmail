@@ -125,12 +125,12 @@ export function PublicSite() {
         <div className="flex items-end gap-4 flex-wrap">
           <div className="flex-1"><h2 className="text-[34px] font-extrabold">Simple pricing</h2><p className="muted mt-1 mb-0">Per user, per month. {cur === "INR" ? "Prices in rupees for India, plus 18% GST." : "One price in US dollars worldwide" + (local ? `, with the amount in ${local.currency} for guidance.` : ".")}</p>
             <div className="tabs mt-3" role="radiogroup" aria-label="Currency">
-              <button role="radio" aria-checked={cur === "USD"} aria-selected={cur === "USD"} className="tab" onClick={() => setCur("USD")}>US$</button>
-              <button role="radio" aria-checked={cur === "INR"} aria-selected={cur === "INR"} className="tab" onClick={() => setCur("INR")}>₹ India</button>
+              <button role="radio" aria-checked={cur === "USD"} className="tab" onClick={() => setCur("USD")}>US$</button>
+              <button role="radio" aria-checked={cur === "INR"} className="tab" onClick={() => setCur("INR")}>₹ India</button>
             </div></div>
           <div className="tabs" role="radiogroup" aria-label="Billing period">
-            <button role="radio" aria-checked={!annual} aria-selected={!annual} className="tab" onClick={() => setAnnual(false)}>Monthly</button>
-            <button role="radio" aria-checked={annual} aria-selected={annual} className="tab" onClick={() => setAnnual(true)}>Yearly (save about 17%)</button>
+            <button role="radio" aria-checked={!annual} className="tab" onClick={() => setAnnual(false)}>Monthly</button>
+            <button role="radio" aria-checked={annual} className="tab" onClick={() => setAnnual(true)}>Yearly (save about 17%)</button>
           </div>
         </div>
         <div className="grid gap-4 mt-7 md:grid-cols-2 xl:grid-cols-4">

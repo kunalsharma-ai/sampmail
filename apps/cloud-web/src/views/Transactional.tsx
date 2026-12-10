@@ -178,7 +178,7 @@ From:      ${sender}`,
               <div className="field"><label htmlFor="ag-wh">Delivery webhook URL (optional)</label><input id="ag-wh" className="input" placeholder="https://yourapp.com/hooks/sampmail" value={f.webhook} onChange={(e) => set({ webhook: e.target.value })} /><div className="hint">SampMail tells your app when each email is delivered, bounced or expired. Every call is signed.</div><E k="webhook" /></div>
               {expert && <div className="field"><label htmlFor="ag-ip">IP allowlist (Expert)</label><input id="ag-ip" className="input mono" placeholder="203.0.113.10/32, 198.51.100.0/24" value={f.ipAllow} onChange={(e) => set({ ipAllow: e.target.value })} /><div className="hint">Only these server addresses may use the credentials.</div></div>}
               <fieldset className="border-0 p-0 m-0"><legend className="text-[13px] font-semibold muted mb-2">Mode</legend>
-                <div className="tabs" role="radiogroup">{(["test", "production"] as const).map((m) => <button key={m} role="radio" aria-checked={f.mode === m} aria-selected={f.mode === m} className="tab" onClick={() => set({ mode: m })}>{m === "test" ? "Test (sandbox, nothing delivered)" : "Production"}</button>)}</div>
+                <div className="tabs" role="radiogroup">{(["test", "production"] as const).map((m) => <button key={m} role="radio" aria-checked={f.mode === m} className="tab" onClick={() => set({ mode: m })}>{m === "test" ? "Test (sandbox, nothing delivered)" : "Production"}</button>)}</div>
               </fieldset>
             </>
           )}

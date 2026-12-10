@@ -62,13 +62,13 @@ export function Settings() {
         <div>
           <h2 className="text-[17px] font-bold">Text size</h2>
           <div className="tabs mt-2" role="radiogroup" aria-label="Text size">
-            {(["normal", "large"] as const).map((s) => <button key={s} role="radio" aria-checked={prefs.fontSize === s} aria-selected={prefs.fontSize === s} className="tab" onClick={() => setPrefs({ fontSize: s })}>{s === "normal" ? "Normal" : "Large"}</button>)}
+            {(["normal", "large"] as const).map((s) => <button key={s} role="radio" aria-checked={prefs.fontSize === s} className="tab" onClick={() => setPrefs({ fontSize: s })}>{s === "normal" ? "Normal" : "Large"}</button>)}
           </div>
         </div>
         <div>
           <h2 className="text-[17px] font-bold">Motion</h2>
           <div className="tabs mt-2" role="radiogroup" aria-label="Motion">
-            {(["auto", "off"] as const).map((s) => <button key={s} role="radio" aria-checked={prefs.motion === s} aria-selected={prefs.motion === s} className="tab" onClick={() => setPrefs({ motion: s })}>{s === "auto" ? "Follow my system" : "Reduce motion"}</button>)}
+            {(["auto", "off"] as const).map((s) => <button key={s} role="radio" aria-checked={prefs.motion === s} className="tab" onClick={() => setPrefs({ motion: s })}>{s === "auto" ? "Follow my system" : "Reduce motion"}</button>)}
           </div>
           <p className="text-[13px] faint mt-2">Performance Mode and High Contrast themes switch off blur and animation entirely.</p>
         </div>
