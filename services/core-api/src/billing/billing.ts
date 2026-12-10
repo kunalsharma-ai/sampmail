@@ -39,7 +39,7 @@ export class BillingService {
 
   async listPlans() {
     this.requireCloud();
-    return (await this.db.query("SELECT id, name, price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve FROM plans ORDER BY sort")).rows;
+    return (await this.db.query("SELECT id, name, description, price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve FROM plans WHERE active ORDER BY sort, id")).rows;
   }
 
   async overview(user: AuthUser, orgId: string) {
@@ -130,8 +130,9 @@ export class BillingService {
     const result = await this.db.tx(async (c) => {
       const s = await this.plans.subscription(c, orgId, true);
       if (s.reseller_org_id) throw managed(s);
-      const p = (await c.query("SELECT id, name, price_paise, self_serve FROM plans WHERE id = $1", [b.planId])).rows[0];
+      const p = (await c.query("SELECT id, name, price_paise, self_serve, active FROM plans WHERE id = $1", [b.planId])).rows[0];
       if (!p) throw new NotFoundException({ error: "not_found", message: "No such plan." });
+      if (!p.active && p.id !== s.plan_id) throw new BadRequestException({ error: "plan_retired", message: `${p.name} isn't offered any more. Choose another plan.` });
       if (!p.self_serve || p.price_paise === null) throw new BadRequestException({ error: "contact_sales", message: `${p.name} is set up with our team. Write to us and we'll prepare it.` });
       const boxes = (await c.query("SELECT count(*)::int AS n FROM mailboxes WHERE org_id = $1", [orgId])).rows[0].n;
       if (b.seats < boxes) throw new BadRequestException({ error: "too_few_seats", message: `You have ${boxes} mailboxes, so you need at least ${boxes} seats. Remove mailboxes first to go lower.`, fields: [{ field: "seats", problem: `At least ${boxes}.` }] });

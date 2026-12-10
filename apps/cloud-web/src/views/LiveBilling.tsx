@@ -12,7 +12,7 @@ import { PayInvoice } from "./PayInvoice";
 
 /** Live billing (SampMail Cloud): plan and usage, GST invoices, billing details. */
 
-type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes";
+type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes" | "templates" | "deliveryReports" | "ai" | "sso";
 interface Plan { id: string; name: string; price_paise: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; self_serve: boolean }
 interface Overview {
   subscription: { plan: string; planName: string; status: "trialing" | "active" | "past_due" | "suspended" | "expired" | "cancelled"; seats: number; trialEndsAt: string | null; periodStart: string; periodEnd: string; cancelAtPeriodEnd: boolean; pendingPlan: string | null; pendingSeats: number | null; blocked: string | null };
@@ -28,7 +28,7 @@ interface InvoiceRow { id: string; number: string; status: "open" | "paid" | "vo
 interface Party { legalName: string; gstin: string | null; address: string; stateCode: string; email: string; bankDetails?: string | null }
 interface Invoice extends InvoiceRow { seller: Party; buyer: Party; lines: { description: string; sac: string; quantity: number; unit_paise: number; amount_paise: number }[]; subtotal_paise: number; cgst_paise: number; sgst_paise: number; igst_paise: number; payment_ref: string | null; void_reason: string | null }
 
-const FEATURES: [Feature, string][] = [["transactional", "Sending from your apps (API and SMTP)"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"]];
+const FEATURES: [Feature, string][] = [["transactional", "Sending from your apps (API and SMTP)"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"], ["templates", "Template Studio"], ["deliveryReports", "Delivery reports"], ["ai", "AI assistant"], ["sso", "Single sign-on"]];
 export const STATES: [string, string][] = [["01", "Jammu and Kashmir"], ["02", "Himachal Pradesh"], ["03", "Punjab"], ["04", "Chandigarh"], ["05", "Uttarakhand"], ["06", "Haryana"], ["07", "Delhi"], ["08", "Rajasthan"], ["09", "Uttar Pradesh"], ["10", "Bihar"], ["11", "Sikkim"], ["12", "Arunachal Pradesh"], ["13", "Nagaland"], ["14", "Manipur"], ["15", "Mizoram"], ["16", "Tripura"], ["17", "Meghalaya"], ["18", "Assam"], ["19", "West Bengal"], ["20", "Jharkhand"], ["21", "Odisha"], ["22", "Chhattisgarh"], ["23", "Madhya Pradesh"], ["24", "Gujarat"], ["26", "Dadra and Nagar Haveli and Daman and Diu"], ["27", "Maharashtra"], ["29", "Karnataka"], ["30", "Goa"], ["31", "Lakshadweep"], ["32", "Kerala"], ["33", "Tamil Nadu"], ["34", "Puducherry"], ["35", "Andaman and Nicobar Islands"], ["36", "Telangana"], ["37", "Andhra Pradesh"], ["38", "Ladakh"], ["97", "Other Territory"], ["96", "Outside India"]];
 const STATUS: Record<Overview["subscription"]["status"], [string, string]> = { trialing: ["Free trial", "tone-info"], active: ["Active", "tone-ok"], past_due: ["Payment overdue", "tone-warn"], suspended: ["Suspended", "tone-danger"], expired: ["Trial ended", "tone-danger"], cancelled: ["Cancelled", "tone-danger"] };
 export { inr };

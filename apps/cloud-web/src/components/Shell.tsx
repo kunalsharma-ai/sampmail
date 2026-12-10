@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useBrand } from "@/lib/brand";
 import { themes, type ThemeId } from "@sampmail/fluent-4d";
 import { ChevronsLeft, ChevronsRight, LifeBuoy, Menu, Palette, Plus, Search, Star } from "lucide-react";
@@ -8,10 +8,14 @@ import { atLeast, useStore, type Mode } from "@/lib/store";
 import { nav } from "@/lib/nav";
 import { demoOrg } from "@/lib/demo-data";
 import { useSession } from "@/lib/session";
+import { serverMeta } from "@/lib/api";
 import { InfoButton } from "./InfoButton";
 import { GuidePanel } from "./GuidePanel";
 import { CommandPalette } from "./CommandPalette";
 import { Tour } from "./Tour";
+
+/** Screens that belong wholly to features the platform team can switch off: hidden when all of them are off. */
+const ROUTE_FEATURE: Record<string, string[]> = { inbox: ["webmail", "sharedInboxes"], transactional: ["transactional"], campaigns: ["campaigns"], templates: ["templates"], automation: ["automation"], ai: ["ai"], delivery: ["deliveryReports"] };
 
 const MODES: [Mode, string][] = [["simple", "Simple"], ["professional", "Professional"], ["expert", "Expert"]];
 
@@ -38,8 +42,15 @@ export function Shell({ children }: { children: ReactNode }) {
   const session = useSession();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Features the platform team has switched off for everyone leave the menu (live mode only).
+  const [off, setOff] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!session.live) return;
+    serverMeta().then((m) => setOff(new Set(Object.entries(m.features ?? {}).filter(([, on]) => !on).map(([k]) => k)))).catch(() => {});
+  }, [session.live]);
   // In live mode Super Admin is only for the platform team.
-  const items = nav.filter((n) => atLeast(prefs.mode, n.mode) && (n.route !== "admin" || !session.live || !!session.me?.platformAdmin));
+  const items = nav.filter((n) => atLeast(prefs.mode, n.mode) && (n.route !== "admin" || !session.live || !!session.me?.platformAdmin)
+    && !(session.live && ROUTE_FEATURE[n.route]?.every((k) => off.has(k))));
 
   const sidebar = (
     <nav aria-label="Main" className="flex flex-col h-full gap-1 p-3">

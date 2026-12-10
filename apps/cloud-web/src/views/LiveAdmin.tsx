@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeft, CircleAlert, RefreshCw, Search } from "lucide-react";
+import { ArrowLeft, BarChart3, Building2, CircleAlert, Fingerprint, Handshake, KeyRound, LayoutTemplate, Mail, Megaphone, Plus, RefreshCw, Search, Send, Sparkles, Trash2, Users, Workflow, type LucideIcon } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, ApiError } from "@/lib/api";
@@ -10,7 +10,7 @@ import { InfoButton } from "@/components/InfoButton";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
 
-type Tab = "overview" | "orgs" | "people" | "prices" | "payments" | "invoices" | "resellers";
+type Tab = "overview" | "orgs" | "people" | "features" | "prices" | "payments" | "invoices" | "resellers";
 interface Overview {
   product: "cloud" | "core";
   counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
@@ -31,8 +31,8 @@ interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
   subscription: { plan: string; planName: string; status: string; seats: number; trialEndsAt: string | null; periodEnd: string } | null;
 }
 interface Person { id: string; email: string; name: string; mfa: boolean; created_at: string; disabled_at: string | null; organisations: number; last_seen_at: string | null; platformAdmin: boolean }
-type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes";
-interface PlanRow { id: string; name: string; price_paise: number | null; reseller_price_paise: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
+type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes" | "templates" | "deliveryReports" | "ai" | "sso";
+interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
 
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const when = (s: string) => new Date(s).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -50,7 +50,7 @@ export function LiveAdmin() {
 
   if (!me?.platformAdmin) return <Panel title="Super Admin"><p className="muted m-0">Only SampMail's platform team can open this. The server's PLATFORM_ADMIN_EMAILS setting lists who that is.</p></Panel>;
   const cloud = o?.product === "cloud";
-  const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"]];
+  const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"], ["features", "Features"]];
   if (cloud) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
   return (
     <div className="max-w-[1280px] mx-auto">
@@ -66,6 +66,7 @@ export function LiveAdmin() {
         {tab === "overview" && <OverviewTab o={o} />}
         {tab === "orgs" && <Orgs cloud={cloud} />}
         {tab === "people" && <People />}
+        {tab === "features" && <Features />}
         {tab === "prices" && <Prices />}
         {tab === "payments" && <Payments />}
         {tab === "invoices" && <Invoices />}
@@ -283,50 +284,160 @@ function People() {
   );
 }
 
-const FEATURES: [Feature, string][] = [["transactional", "App sending"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"]];
+const FEATURES: [Feature, string][] = [["transactional", "App sending"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"], ["templates", "Template Studio"], ["deliveryReports", "Delivery reports"], ["ai", "AI assistant"], ["sso", "Single sign-on"]];
+const ALL_ON = Object.fromEntries(FEATURES.map(([k]) => [k, true])) as Record<Feature, boolean>;
 const rupeesIn = (p: number | null) => (p === null ? "" : String(p / 100));
 const paiseOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
 
+/** A colourful on/off switch. */
+export function Toggle({ on, onChange, label, small, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; small?: boolean; disabled?: boolean }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} title={label} disabled={disabled} className={`sm-switch${small ? " sm-switch-sm" : ""}`} onClick={() => onChange(!on)} />;
+}
+
 function Prices() {
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
+  const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api<PlanRow[]>("GET", "/platform/plans").then(setPlans).catch((e) => setErr(errOf(e))); }, []);
+  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
   return (
     <div className="grid gap-4 mt-4">
-      <p className="text-[14px] muted m-0 max-w-[820px]">New prices apply at once to new choices, and to existing customers from their next renewal. Invoices already issued don't change. Untick “Price to be confirmed” once the price is final; customers then stop seeing the placeholder label.</p>
+      <div className="flex flex-wrap items-start gap-3">
+        <p className="text-[14px] muted m-0 max-w-[820px] flex-1">Add plans, change their prices and limits, and switch features on or off in each plan. New prices apply at once to new choices, and to existing customers from their next renewal; invoices already issued don't change. A retired plan stays with the customers on it, but nobody new can choose it.</p>
+        {!adding && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New plan</button>}
+      </div>
       {err && <div role="alert" className="tone-danger">{err}</div>}
-      <div className="grid gap-4 lg:grid-cols-3">{plans?.map((p) => <PlanEditor key={p.id} p={p} onSaved={setPlans} />)}</div>
+      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        {adding && <PlanEditor key="new" p={blank} isNew onSaved={(x) => { setPlans(x); setAdding(false); }} onCancel={() => setAdding(false)} />}
+        {plans?.map((p) => <PlanEditor key={p.id} p={p} onSaved={setPlans} />)}
+      </div>
     </div>
   );
 }
 
-function PlanEditor({ p, onSaved }: { p: PlanRow; onSaved: (x: PlanRow[]) => void }) {
+function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boolean; onSaved: (x: PlanRow[]) => void; onCancel?: () => void }) {
   const { notify } = useStore();
-  const [f, setF] = useState({ price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: p.features });
+  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
   const [err, setErr] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const on = Object.values(f.features).filter(Boolean).length;
   const save = async (e: FormEvent) => {
-    e.preventDefault();
+    e.preventDefault(); setBusy(true);
+    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
     try {
-      onSaved(await api<PlanRow[]>("PUT", `/platform/plans/${p.id}`, { pricePaise: paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceConfirmed: f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features }));
-      setErr(null); notify(`${p.name} saved.`);
-    } catch (e2) { setErr(e2 as ApiError); }
+      onSaved(isNew ? await api<PlanRow[]>("POST", "/platform/plans", { ...body, id: f.id }) : await api<PlanRow[]>("PUT", `/platform/plans/${p.id}`, body));
+      setErr(null); notify(`${f.name} ${isNew ? "created" : "saved"}.`);
+    } catch (e2) { setErr(e2 as ApiError); } finally { setBusy(false); }
   };
-  const agreement = p.id === "enterprise";
+  const remove = async () => {
+    setBusy(true);
+    try { onSaved(await api<PlanRow[]>("DELETE", `/platform/plans/${p.id}`)); notify(`${p.name} deleted.`); } catch (e2) { setErr(e2 as ApiError); setConfirmDelete(false); } finally { setBusy(false); }
+  };
+  const fieldErr = (k: string) => err?.field(k) && <span className="text-[12px] tone-danger">{err.field(k)}</span>;
+  const k = isNew ? "new" : p.id;
   return (
-    <form className="glass p-5 grid gap-3 content-start" onSubmit={save} aria-label={`${p.name} plan`}>
-      <div className="flex items-center gap-2"><b className="text-[18px] flex-1">{p.name}</b><span className="chip">{p.subscribers} using it</span></div>
-      {!agreement && <div className="field"><label htmlFor={`pp-${p.id}`}>List price (₹ per user a month)</label><input id={`pp-${p.id}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required /></div>}
-      {agreement && <p className="text-[13px] muted m-0">Priced per agreement; set it on an organisation from Organisations.</p>}
-      <div className="field"><label htmlFor={`pr-${p.id}`}>Reseller price (₹ per user a month)</label><input id={`pr-${p.id}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{err?.field("resellerPricePaise") && <span className="text-[12px] tone-danger">{err.field("resellerPricePaise")}</span>}</div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="field"><label htmlFor={`pq-${p.id}`}>Mailbox size (GB)</label><input id={`pq-${p.id}`} type="number" min={0.25} step="0.25" className="input" value={f.quotaGb} onChange={(e) => setF({ ...f, quotaGb: e.target.value })} /></div>
-        <div className="field"><label htmlFor={`ps-${p.id}`}>App/campaign emails a month</label><input id={`ps-${p.id}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+    <form className="glass p-5 grid gap-3 content-start" onSubmit={save} aria-label={isNew ? "New plan" : `${p.name} plan`} style={f.active ? undefined : { opacity: 0.85 }}>
+      <div className="flex items-center gap-2 flex-wrap">
+        <b className="text-[18px] flex-1">{isNew ? "New plan" : p.name}</b>
+        {!isNew && <span className="chip">{p.subscribers} using it</span>}
+        {p.trial_plan && <span className="chip tone-info">Trial plan</span>}
+        <span className={`chip ${f.active ? "tone-ok" : "tone-danger"}`}><span className="dot" />{f.active ? "Offered" : "Retired"}</span>
+        <Toggle on={f.active} label={f.active ? "Retire this plan" : "Offer this plan again"} disabled={p.trial_plan} onChange={(v) => setF({ ...f, active: v })} />
       </div>
-      <fieldset className="grid gap-1 border-0 p-0 m-0"><legend className="text-[13px] muted mb-1">Includes</legend>{FEATURES.map(([k, l]) => <label key={k} className="flex gap-2 text-[14px]"><input type="checkbox" checked={f.features[k]} onChange={(e) => setF({ ...f, features: { ...f.features, [k]: e.target.checked } })} />{l}</label>)}</fieldset>
-      {!agreement && <label className="flex gap-2 text-[14px]"><input type="checkbox" checked={!f.confirmed} onChange={(e) => setF({ ...f, confirmed: !e.target.checked })} />Price to be confirmed (shown as a placeholder)</label>}
+      <div className="grid grid-cols-2 gap-3">
+        {isNew && <div className="field"><label htmlFor={`pi-${k}`}>Plan ID</label><input id={`pi-${k}`} className="input" value={f.id} onChange={(e) => setF({ ...f, id: e.target.value.toLowerCase() })} placeholder="growth" required pattern="[a-z][a-z0-9\-]{1,39}" />{fieldErr("id")}</div>}
+        <div className={`field ${isNew ? "" : "col-span-2"}`}><label htmlFor={`pn-${k}`}>Name</label><input id={`pn-${k}`} className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} required maxLength={60} /></div>
+      </div>
+      <div className="field"><label htmlFor={`pd-${k}`}>Short description</label><input id={`pd-${k}`} className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={300} placeholder="Who it's for" /></div>
+      <label className="flex items-center gap-3 text-[14px]"><Toggle small on={f.agreement} label="Priced per agreement" onChange={(v) => setF({ ...f, agreement: v })} />Priced per agreement (no list price; set on an organisation)</label>
+      <div className="grid grid-cols-2 gap-3">
+        {!f.agreement && <div className="field"><label htmlFor={`pp-${k}`}>List price (₹ per user a month)</label><input id={`pp-${k}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required />{fieldErr("pricePaise")}</div>}
+        <div className="field"><label htmlFor={`pr-${k}`}>Reseller price (₹ per user a month)</label><input id={`pr-${k}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPricePaise")}</div>
+        <div className="field"><label htmlFor={`pq-${k}`}>Mailbox size (GB)</label><input id={`pq-${k}`} type="number" min={0.25} step="0.25" className="input" value={f.quotaGb} onChange={(e) => setF({ ...f, quotaGb: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`ps-${k}`}>App/campaign emails a month</label><input id={`ps-${k}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
+      </div>
+      <fieldset className="grid gap-2 border-0 p-0 m-0">
+        <legend className="text-[13px] muted mb-2">Features in this plan ({on} of {FEATURES.length})</legend>
+        <div className="grid sm:grid-cols-2 gap-2">
+          {FEATURES.map(([fk, l]) => (
+            <label key={fk} className="flex items-center gap-3 text-[14px] rounded-xl px-3 py-2" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+              <Toggle small on={f.features[fk]} label={`${l} in ${f.name || "this plan"}`} onChange={(v) => setF({ ...f, features: { ...f.features, [fk]: v } })} />{l}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      {!f.agreement && <label className="flex items-center gap-3 text-[14px]"><Toggle small on={!f.confirmed} label="Price to be confirmed" onChange={(v) => setF({ ...f, confirmed: !v })} />Price to be confirmed (shown as a placeholder)</label>}
       {err && !err.fields.length && <div role="alert" className="tone-danger text-[14px]">{err.message}</div>}
-      <div><button className="btn btn-primary">Save {p.name}</button></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button className="btn btn-primary" disabled={busy}>{isNew ? "Create plan" : `Save ${p.name}`}</button>
+        {isNew && <button type="button" className="btn btn-ghost" onClick={onCancel}>Cancel</button>}
+        {!isNew && !p.trial_plan && p.subscribers === 0 && !confirmDelete && <button type="button" className="btn btn-ghost tone-danger ml-auto" onClick={() => setConfirmDelete(true)}><Trash2 size={15} /> Delete</button>}
+        {confirmDelete && <span className="ml-auto flex items-center gap-2 text-[14px]">Delete {p.name}?<button type="button" className="btn tone-danger" disabled={busy} onClick={() => void remove()}>Delete</button><button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>Keep</button></span>}
+      </div>
     </form>
+  );
+}
+
+interface FeatureSwitch { key: string; name: string; description: string; group: string; planFeature: boolean; enabled: boolean; updatedAt: string | null; updatedBy: string | null }
+const FEATURE_LOOK: Record<string, [LucideIcon, string, string]> = {
+  transactional: [Send, "#315CF5", "#00CFE8"], campaigns: [Megaphone, "#FF7185", "#875CFF"], automation: [Workflow, "#875CFF", "#315CF5"],
+  templates: [LayoutTemplate, "#00CFE8", "#00CFA6"], deliveryReports: [BarChart3, "#E7C58B", "#FF7185"], sharedInboxes: [Users, "#00CFA6", "#315CF5"],
+  ai: [Sparkles, "#875CFF", "#FF7185"], webmail: [Mail, "#315CF5", "#875CFF"], sso: [KeyRound, "#00CFE8", "#315CF5"],
+  passkeys: [Fingerprint, "#00CFA6", "#00CFE8"], newOrganisations: [Building2, "#E7C58B", "#00CFA6"], resellers: [Handshake, "#FF7185", "#E7C58B"],
+};
+const GROUPS = ["Sending", "Workspace", "Sign-in", "Business"];
+
+/** Platform-wide switches: off stops a feature for every organisation at once. */
+function Features() {
+  const { notify } = useStore();
+  const [list, setList] = useState<FeatureSwitch[] | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { api<FeatureSwitch[]>("GET", "/platform/features").then(setList).catch((e) => setErr(errOf(e))); }, []);
+  const set = async (f: FeatureSwitch, enabled: boolean) => {
+    setBusy(f.key); setPending(null);
+    try { setList(await api<FeatureSwitch[]>("PUT", `/platform/features/${f.key}`, { enabled })); setErr(null); notify(`${f.name} switched ${enabled ? "on" : "off"} for everyone.`); }
+    catch (e) { setErr(errOf(e)); } finally { setBusy(null); }
+  };
+  if (!list) return err ? <div role="alert" className="tone-danger mt-4">{err}</div> : <p className="muted mt-4">Loading…</p>;
+  const onCount = list.filter((f) => f.enabled).length;
+  return (
+    <div className="grid gap-4 mt-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-[14px] muted m-0 max-w-[760px] flex-1">Switch a feature off to stop it for every organisation at once, for example during an incident or maintenance. Switching it on brings everything back as it was. Plans decide who gets each feature; these switches sit above every plan.</p>
+        <span className={`chip ${onCount === list.length ? "tone-ok" : "tone-warn"}`}><span className="dot" />{onCount} of {list.length} on</span>
+      </div>
+      {err && <div role="alert" className="tone-danger">{err}</div>}
+      {GROUPS.map((g) => (
+        <Panel key={g} title={g}>
+          <div className="grid gap-2 lg:grid-cols-2">
+            {list.filter((f) => f.group === g).map((f) => {
+              const [Icon, c1, c2] = FEATURE_LOOK[f.key] ?? [Sparkles, "#315CF5", "#00CFE8"];
+              return (
+                <div key={f.key} className="feature-row" data-on={f.enabled}>
+                  <span className="dim-icon" style={{ "--c1": c1, "--c2": c2, width: 42, height: 42 } as React.CSSProperties}><Icon size={20} /></span>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap"><b className="text-[15px]">{f.name}</b><span className={`chip ${f.enabled ? "tone-ok" : "tone-danger"}`}><span className="dot" />{f.enabled ? "On for everyone" : "Off for everyone"}</span></div>
+                    <div className="text-[13px] muted mt-0.5">{f.description}</div>
+                    {f.updatedAt && <div className="text-[12px] faint mt-0.5">Last changed {when(f.updatedAt)}{f.updatedBy ? ` by ${f.updatedBy}` : ""}</div>}
+                    {pending === f.key && (
+                      <div className="flex items-center gap-2 mt-2 text-[13px]" role="alert">
+                        <span className="tone-danger">Turn {f.name} off for every organisation?</span>
+                        <button className="btn tone-danger" onClick={() => void set(f, false)}>Turn off</button>
+                        <button className="btn btn-ghost" onClick={() => setPending(null)}>Cancel</button>
+                      </div>
+                    )}
+                  </div>
+                  <Toggle on={f.enabled} disabled={busy === f.key} label={`${f.name}: ${f.enabled ? "on" : "off"}`} onChange={(v) => (v ? void set(f, true) : setPending(f.key))} />
+                </div>
+              );
+            })}
+          </div>
+        </Panel>
+      ))}
+    </div>
   );
 }
 

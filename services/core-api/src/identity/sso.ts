@@ -127,7 +127,8 @@ export class SsoService {
     return (await this.db.one<Conn & { org_name: string }>(
       `SELECT s.*, s.domains::text[] AS domains, o.name AS org_name FROM sso_connections s JOIN organisations o ON o.id = s.org_id
         WHERE s.enabled AND $1 = ANY(s.domains)
-          AND EXISTS (SELECT 1 FROM domains d WHERE d.org_id = s.org_id AND d.name = $1 AND d.verified_at IS NOT NULL)`, [domain])) ?? null;
+          AND EXISTS (SELECT 1 FROM domains d WHERE d.org_id = s.org_id AND d.name = $1 AND d.verified_at IS NOT NULL)
+          AND NOT EXISTS (SELECT 1 FROM subscriptions su JOIN plans p ON p.id = su.plan_id WHERE su.org_id = s.org_id AND p.features->>'sso' = 'false')`, [domain])) ?? null;
   }
 
   private webOrigin(req: Request) {

@@ -1,7 +1,8 @@
 /**
  * Browser test of the live Super Admin against a Cloud API with PLATFORM_ADMIN_EMAILS=ops@sampmail.example and
  * e2e/smtp-sink.mjs: a customer sends real emails; the platform admin sees them in the overview, finds the customer,
- * suspends it (its sending is refused) and restores it, confirms a price, records a bank payment, approves a reseller,
+ * suspends it (its sending is refused) and restores it, confirms a price, adds, retires and deletes a plan, switches
+ * a feature off for everyone and on again, records a bank payment, approves a reseller,
  * and disables then re-enables a person. Turning on MFA for the admin is done in the database here (the MFA set-up
  * flow has its own test, live-flow.mjs).
  *   WEB_URL=http://127.0.0.1:8766/ API_URL=http://127.0.0.1:4100 DATABASE_URL=postgres://… node e2e/live-admin.mjs
@@ -74,15 +75,44 @@ await p.fill("#pa-days", "7"); await p.click("button:has-text('Extend trial')");
 await p.click("role=tab[name='Plans and prices']");
 const biz = "form[aria-label='Business plan']";
 await p.fill(`${biz} >> #pr-business`, "260"); await p.click(`${biz} >> text=Save Business`); await p.waitForSelector("text=The reseller price can't be above the list price.");
-await p.fill(`${biz} >> #pr-business`, "189"); await p.uncheck(`${biz} >> text=Price to be confirmed`);
+await p.fill(`${biz} >> #pr-business`, "189"); await p.click(`${biz} >> button[aria-label='Price to be confirmed']`);
 await p.click(`${biz} >> text=Save Business`); await p.waitForSelector("text=Business saved.");
 const pub = (await call("GET", "/plans")).body.find((x) => x.id === "business");
 if (!pub.price_confirmed || pub.reseller_price_paise !== undefined && pub.reseller_price_paise !== 18900) fail("price not saved " + JSON.stringify(pub));
 await shot("03-prices");
 await db.query("UPDATE plans SET price_confirmed = false, reseller_price_paise = 19900 WHERE id = 'business'");
 
+// Add a plan with some features left out, see customers offered it, then delete it.
+await db.query("DELETE FROM plans WHERE id = 'growth-e2e'");
+await p.click("text=New plan");
+const np = "form[aria-label='New plan']";
+await p.fill(`${np} >> #pi-new`, "growth-e2e"); await p.fill(`${np} >> #pn-new`, "Growth"); await p.fill(`${np} >> #pd-new`, "For growing teams");
+await p.fill(`${np} >> #pp-new`, "149"); await p.fill(`${np} >> #pr-new`, "99"); await p.fill(`${np} >> #pq-new`, "30"); await p.fill(`${np} >> #ps-new`, "20000");
+await p.click(`${np} >> button[aria-label='AI assistant in Growth']`); await p.click(`${np} >> button[aria-label='Single sign-on in Growth']`);
+await p.waitForSelector(`${np} >> text=Features in this plan (6 of 8)`);
+await shot("03b-new-plan");
+await p.click(`${np} >> text=Create plan`); await p.waitForSelector("text=Growth created.");
+const growth = (await call("GET", "/plans")).body.find((x) => x.id === "growth-e2e");
+if (!growth || growth.price_paise !== 14900 || growth.features.ai !== false || growth.features.sso !== false || growth.features.campaigns !== true) fail("new plan not offered as set: " + JSON.stringify(growth));
+const gf = "form[aria-label='Growth plan']";
+await p.click(`${gf} >> button[aria-label='Retire this plan']`); await p.click(`${gf} >> text=Save Growth`); await p.waitForSelector("text=Growth saved.");
+if ((await call("GET", "/plans")).body.some((x) => x.id === "growth-e2e")) fail("retired plan still offered");
+await p.click(`${gf} >> text=Delete`); await p.click(`${gf} >> button.tone-danger:has-text('Delete')`); await p.waitForSelector("text=Growth deleted.");
+
+// Switch Campaigns off for everyone (with a confirmation), see it stop, and switch it back on.
+await p.click("role=tab[name='Features']");
+await p.waitForSelector("text=12 of 12 on");
+await p.click("button[aria-label='Campaigns: on']"); await p.click("text=Turn off");
+await p.waitForSelector("text=Campaigns switched off for everyone.");
+await p.waitForSelector("text=11 of 12 on");
+if ((await call("GET", "/meta")).body.features.campaigns !== false) fail("campaigns switch not saved");
+await new Promise((r) => setTimeout(r, 5_500));
+if ((await call("GET", `/orgs/${org}/campaigns`, undefined, cust)).status !== 503) fail("campaigns still work while switched off");
+await shot("03c-features");
+await p.click("button[aria-label='Campaigns: off']"); await p.waitForSelector("text=Campaigns switched on for everyone.");
+
 // Record a bank payment for one open invoice, if any are waiting.
-await p.click("role=tab[name='Invoices to record']");
+await p.click("role=tab[name='Unpaid invoices']");
 await p.waitForSelector("section[aria-label='Unpaid invoices']");
 const first = await p.$("section[aria-label='Unpaid invoices'] tbody tr");
 if (first) {

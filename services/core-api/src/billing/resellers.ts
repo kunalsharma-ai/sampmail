@@ -37,7 +37,7 @@ export class ResellerService {
     await this.access.require(user, orgId, CAN.manageSettings);
     const org = await this.db.one("SELECT reseller_org_id FROM organisations WHERE id = $1", [orgId]);
     const reseller = await this.row(orgId);
-    const prices = (await this.db.query("SELECT id, name, price_paise, reseller_price_paise, price_confirmed FROM plans WHERE reseller_price_paise IS NOT NULL ORDER BY sort")).rows;
+    const prices = (await this.db.query("SELECT id, name, price_paise, reseller_price_paise, price_confirmed FROM plans WHERE reseller_price_paise IS NOT NULL AND active ORDER BY sort, id")).rows;
     const own = await this.plans.subscription(this.db.pool, orgId);
     return { reseller: reseller ?? null, isClient: !!org?.reseller_org_id, prices, ownPlan: { status: own.status, plan: own.plan_name, periodEnd: own.current_period_end }, clients: reseller ? await this.clientRows(orgId) : [] };
   }
@@ -132,7 +132,7 @@ export class ResellerService {
         await this.audit.record({ orgId: clientId, actorId: user.id, action: b.status === "active" ? "reseller.client_resumed" : "reseller.client_paused", ip }, c);
       }
       if (!b.planId && !b.seats) return { change: b.status ? b.status : "none", invoice: null };
-      const p = await this.plan(c, b.planId ?? cs.plan_id);
+      const p = await this.plan(c, b.planId ?? cs.plan_id, cs.plan_id);
       const seats = b.seats ?? cs.seats;
       const boxes = (await c.query("SELECT count(*)::int AS n FROM mailboxes WHERE org_id = $1", [clientId])).rows[0].n;
       if (seats < boxes) throw new BadRequestException({ error: "too_few_seats", message: `${cs.name} has ${boxes} mailboxes, so it needs at least ${boxes} seats.`, fields: [{ field: "seats", problem: `At least ${boxes}.` }] });
@@ -154,9 +154,11 @@ export class ResellerService {
     return { ...change, clients: await this.clientRows(orgId) };
   }
 
-  private async plan(c: { query: Db["query"] }, id: string) {
-    const p = (await c.query("SELECT id, name, reseller_price_paise FROM plans WHERE id = $1", [id])).rows[0];
+  /** A plan the reseller may put a client on; a retired plan only if the client already has it (`current`). */
+  private async plan(c: { query: Db["query"] }, id: string, current?: string) {
+    const p = (await c.query("SELECT id, name, reseller_price_paise, active FROM plans WHERE id = $1", [id])).rows[0];
     if (!p) throw new NotFoundException({ error: "not_found", message: "No such plan." });
+    if (!p.active && p.id !== current) throw new BadRequestException({ error: "plan_retired", message: `${p.name} isn't offered any more. Choose another plan.` });
     if (p.reseller_price_paise === null) throw new BadRequestException({ error: "not_resold", message: `${p.name} isn't sold through resellers. Ask SampMail to set it up for your client.` });
     return p as { id: string; name: string; reseller_price_paise: number };
   }

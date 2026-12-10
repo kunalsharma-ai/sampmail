@@ -1,5 +1,5 @@
 import { Controller, Get, Inject, Module, type DynamicModule } from "@nestjs/common";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { Resolver } from "node:dns/promises";
 import { CONFIG, type Config } from "./config.js";
 import { DbModule } from "./db/db.module.js";
@@ -30,6 +30,7 @@ import { DesignsController, DesignsService } from "./designs/designs.js";
 import { BillingController, BillingService, BillingWorker } from "./billing/billing.js";
 import { ResellerController, ResellerService } from "./billing/resellers.js";
 import { PlatformController, PlatformService } from "./platform/platform.js";
+import { FeatureGate, FeatureSwitches } from "./platform/features.js";
 import { AiController, AiService } from "./ai/ai.js";
 import { PasskeyController, PasskeyService } from "./identity/passkeys.js";
 import { SsoController, SsoService } from "./identity/sso.js";
@@ -56,11 +57,11 @@ class HealthController {
 /** What a signed-out client may know about this server: which product it is and how to reach SMTP submission. */
 @Controller("meta")
 class MetaController {
-  constructor(@Inject(CONFIG) private config: Config) {}
+  constructor(@Inject(CONFIG) private config: Config, private switches: FeatureSwitches) {}
   @Public() @Get()
-  meta() {
+  async meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud", ai: !!this.config.ai, sso: !!this.config.publicApiUrl };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud", ai: !!this.config.ai, sso: !!this.config.publicApiUrl, features: await this.switches.all() };
   }
 }
 
@@ -84,6 +85,8 @@ export class AppModule {
         { provide: PAYMENT_GATEWAY, useValue: gatewayFor(config) },
         { provide: Throttle, useFactory: () => (config.redisUrl ? new RedisThrottle(config.redisUrl) : new MemoryThrottle()) },
         { provide: APP_GUARD, useClass: SessionGuard },
+        { provide: APP_INTERCEPTOR, useClass: FeatureGate },
+        FeatureSwitches,
         AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, ListsService, CampaignsService, CampaignWorker, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, ResellerService, PlatformService, AiService, PasskeyService, SsoService, PaymentsService,
       ],
       exports: [CONFIG],
