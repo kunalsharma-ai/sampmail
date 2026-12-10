@@ -6,6 +6,7 @@ import { ApiError } from "@/lib/api";
 import { wm } from "@/lib/webmail";
 import { useStore } from "@/lib/store";
 import { Toggle } from "@/views/LiveAdmin";
+import { Download, KeyRound, UserPlus } from "lucide-react";
 import { keep, offline } from "@/lib/offline";
 import { usePwa } from "@/lib/pwa";
 import { t, msg } from "@/lib/i18n";
@@ -31,8 +32,8 @@ const newRule = (): Rule => ({ name: "", enabled: true, match: "all", conditions
 import { MailBackup } from "@/views/MailBackup";
 
 export function MailSettings({ address, name, prefs, folders, onChange, onClose, onExpired }: { address: string; name: string; prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
-  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "smime" | "import" | "backup" | "device">("signature");
-  const tabs = [["signature", msg("Signature")], ["vacation", msg("Automatic reply")], ["rules", msg("Rules")], ["smime", msg("Security (S/MIME)")], ["import", msg("Import mail")], ["backup", msg("Backup")], ["device", msg("This device")]] as const;
+  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "smime" | "pgp" | "import" | "backup" | "device">("signature");
+  const tabs = [["signature", msg("Signature")], ["vacation", msg("Automatic reply")], ["rules", msg("Rules")], ["smime", msg("Security (S/MIME)")], ["pgp", msg("PGP")], ["import", msg("Import mail")], ["backup", msg("Backup")], ["device", msg("This device")]] as const;
   return (
     <div className="glass p-4 mt-4 grid gap-4 max-w-[980px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -44,6 +45,7 @@ export function MailSettings({ address, name, prefs, folders, onChange, onClose,
       </div>
       {tab === "signature" && <SignatureTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
       {tab === "smime" && <SmimeTab onExpired={onExpired} />}
+      {tab === "pgp" && <PgpTab onExpired={onExpired} />}
       {tab === "import" && <ImportTab onExpired={onExpired} />}
       {tab === "device" && <DeviceTab address={address} name={name} />}
       {tab === "backup" && <MailBackup folders={folders} onExpired={onExpired} />}
@@ -61,7 +63,7 @@ function useSave(onExpired: () => void) {
   const [err, setErr] = useState<ApiError | null>(null);
   const run = async <T,>(p: () => Promise<T>, done: string): Promise<T | undefined> => {
     setBusy(true); setErr(null);
-    try { const r = await p(); notify(done); return r; }
+    try { const r = await p(); notify(t(done)); return r; }
     catch (e) { const x = e as ApiError; if (x.status === 401) onExpired(); else setErr(x); return undefined; }
     finally { setBusy(false); }
   };
@@ -79,7 +81,7 @@ function Row({ label, children, hint }: { label: string; children: ReactNode; hi
 function SignatureTab({ prefs, onChange, onExpired }: { prefs: MailPrefs; onChange: (p: MailPrefs) => void; onExpired: () => void }) {
   const [s, setS] = useState(prefs.signature);
   const { busy, run, Errors } = useSave(onExpired);
-  const save = async () => { const r = await run(() => wm<MailPrefs["signature"]>("PUT", "/settings/signature", s), "Signature saved."); if (r) onChange({ ...prefs, signature: r }); };
+  const save = async () => { const r = await run(() => wm<MailPrefs["signature"]>("PUT", "/settings/signature", s), msg("Signature saved.")); if (r) onChange({ ...prefs, signature: r }); };
   return (
     <div className="grid gap-3">
       <p className="muted m-0 text-[14px]">{t("Added below what you write, after a “-- ” line, so mail apps recognise it as a signature.")}</p>
@@ -121,7 +123,7 @@ function RulesTab({ prefs, folders, onChange, onExpired }: { prefs: MailPrefs; f
   const save = async () => {
     const clean = rules.map((r) => ({ ...r, conditions: r.conditions.map((c) => (c.field === "header" ? c : { field: c.field, op: c.field === "size" ? (c.op === "under" ? "under" : "over") : c.op, value: c.value })),
       actions: r.actions.map((a) => (a.type === "move" || a.type === "copy" ? { type: a.type, folder: a.folder ?? "" } : a.type === "forward" ? { type: a.type, to: a.to ?? "", keepCopy: a.keepCopy ?? true } : { type: a.type })) }));
-    const r = await run(() => wm<MailPrefs>("PUT", "/settings/rules", { rules: clean }), "Rules saved on the mail server.");
+    const r = await run(() => wm<MailPrefs>("PUT", "/settings/rules", { rules: clean }), msg("Rules saved on the mail server."));
     if (r) onChange(r);
   };
   const set = (i: number, r: Rule) => setRules(rules.map((x, j) => (j === i ? r : x)));
@@ -204,10 +206,10 @@ function ImportTab({ onExpired }: { onExpired: () => void }) {
   const pick = (k: string) => { const p = PROVIDERS.find((x) => x.k === k)!; setProv(p.k); setF({ ...f, host: p.host, port: String(p.port), tls: p.tls }); };
   const start = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r = await run(() => wm<ImportJob>("POST", "/imports", { ...f, port: Number(f.port) }), "Import started. It carries on even if you close SampMail.");
+    const r = await run(() => wm<ImportJob>("POST", "/imports", { ...f, port: Number(f.port) }), msg("Import started. It carries on even if you close SampMail."));
     if (r) { setLeftOut(r.leftOut ?? []); setF({ ...f, password: "" }); void load(); }
   };
-  const stop = (j: ImportJob) => run(() => wm("POST", `/imports/${j.id}/cancel`), "Import stopped.").then(() => load());
+  const stop = (j: ImportJob) => run(() => wm("POST", `/imports/${j.id}/cancel`), msg("Import stopped.")).then(() => load());
   if (!data) return <span className="muted" role="status">{t("Loading…")}</span>;
   if (!data.available) return <p className="muted m-0">{t("Importing isn't switched on for this server yet. The hosting team turns it on by setting up background mailbox access (a Dovecot master user).")}</p>;
   const hint = t(PROVIDERS.find((p) => p.k === prov)!.hint);
@@ -298,11 +300,11 @@ function SmimeTab({ onExpired }: { onExpired: () => void }) {
   };
   const install = async (e: React.FormEvent) => {
     e.preventDefault(); if (!file) return;
-    const r = await run(() => wm<SmimeStatus>("POST", "/smime", { file: file.b64, passphrase: pass }), "Certificate added. Your mail will be signed.");
+    const r = await run(() => wm<SmimeStatus>("POST", "/smime", { file: file.b64, passphrase: pass }), msg("Certificate added. Your mail will be signed."));
     if (r) { setSt(r); setFile(null); setPass(""); }
   };
-  const prefs = async (p: { signByDefault: boolean; encryptByDefault: boolean }) => { const r = await run(() => wm<SmimeStatus>("PUT", "/smime/prefs", p), "Saved."); if (r) setSt(r); };
-  const remove = async () => { if (!window.confirm(t("Remove your certificate? Encrypted mail you received can't be opened here without it."))) return; const r = await run(() => wm<SmimeStatus>("DELETE", "/smime"), "Certificate removed."); if (r) setSt(r); };
+  const prefs = async (p: { signByDefault: boolean; encryptByDefault: boolean }) => { const r = await run(() => wm<SmimeStatus>("PUT", "/smime/prefs", p), msg("Saved.")); if (r) setSt(r); };
+  const remove = async () => { if (!window.confirm(t("Remove your certificate? Encrypted mail you received can't be opened here without it."))) return; const r = await run(() => wm<SmimeStatus>("DELETE", "/smime"), msg("Certificate removed.")); if (r) setSt(r); };
   if (!st) return <span className="muted" role="status">{t("Loading…")}</span>;
   const c = st.certificate;
   return (
@@ -326,6 +328,90 @@ function SmimeTab({ onExpired }: { onExpired: () => void }) {
         <Errors />
         <button className="btn btn-primary justify-self-start" type="submit" disabled={busy || !file}>{busy ? t("Checking…") : t("Add certificate")}</button>
       </form>
+    </div>
+  );
+}
+
+interface PgpStatus {
+  key: { fingerprint: string; userIds: string[]; created: string; expires: string | null; algorithm: string } | null;
+  signByDefault: boolean; encryptByDefault: boolean; autocrypt: boolean;
+  people: { address: string; fingerprint: string; source: "autocrypt" | "manual"; seenAt: string }[];
+}
+const groups = (fp: string) => fp.replace(/(.{4})/g, "$1 ").trim();
+
+/** PGP: the person's own key (made here or brought), how it's used by default, and other people's public keys. */
+function PgpTab({ onExpired }: { onExpired: () => void }) {
+  const { busy, run, field, Errors } = useSave(onExpired);
+  const [st, setSt] = useState<PgpStatus | null>(null);
+  const [own, setOwn] = useState({ key: "", passphrase: "" });
+  const [bring, setBring] = useState(false);
+  const [peer, setPeer] = useState("");
+  useEffect(() => { wm<PgpStatus>("GET", "/pgp").then(setSt).catch((e) => { if ((e as ApiError).status === 401) onExpired(); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const done = (r: PgpStatus | undefined) => { if (r) setSt(r); return r; };
+  const prefs = (p: Partial<Pick<PgpStatus, "signByDefault" | "encryptByDefault" | "autocrypt">>) => st && run(() => wm<PgpStatus>("PUT", "/pgp/prefs", { signByDefault: st.signByDefault, encryptByDefault: st.encryptByDefault, autocrypt: st.autocrypt, ...p }), msg("Saved.")).then(done);
+  const download = async () => {
+    const r = await run(() => wm<Blob>("GET", "/pgp/public-key", undefined, true), msg("Public key downloaded."));
+    if (!r) return;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(r); a.download = "public-key.asc"; a.click(); URL.revokeObjectURL(a.href);
+  };
+  if (!st) return <span className="muted" role="status">{t("Loading…")}</span>;
+  const k = st.key;
+  return (
+    <div className="grid gap-4 max-w-[760px]">
+      <p className="m-0 muted">{t("PGP signs and encrypts mail with a key instead of a certificate. It works with Thunderbird, GnuPG, Proton Mail, Mailvelope and other PGP apps. Your private key is stored locked with your mailbox password: if that password changes, add the key again.")}</p>
+      {k ? (
+        <div className="rounded-[12px] p-3 grid gap-2" style={{ background: "rgba(135,92,255,0.08)", border: "1px solid rgba(135,92,255,0.4)" }}>
+          <div className="flex items-center gap-2 flex-wrap"><KeyRound size={16} style={{ color: "#875CFF" }} /><strong className="flex-1">{t("Your PGP key")}</strong><span className="chip">{k.algorithm}</span></div>
+          <div className="text-[13px] grid gap-0.5">
+            <span><span className="muted">{t("Fingerprint")} </span><code className="break-all">{groups(k.fingerprint)}</code></span>
+            <span><span className="muted">{t("For")} </span>{k.userIds.join(", ")}</span>
+            <span><span className="muted">{t("Made")} </span>{new Date(k.created).toLocaleDateString([], { dateStyle: "medium" })}{k.expires ? ` · ${t("Expires")} ${new Date(k.expires).toLocaleDateString([], { dateStyle: "medium" })}` : ""}</span>
+          </div>
+          <Row label={t("Sign every message by default")}><Toggle on={st.signByDefault} label={t("Sign every message by default")} onChange={(v) => void prefs({ signByDefault: v })} /></Row>
+          <Row label={t("Encrypt by default")} hint={t("Only for people whose public key SampMail has; you can switch it off per message.")}><Toggle on={st.encryptByDefault} label={t("Encrypt by default")} onChange={(v) => void prefs({ encryptByDefault: v })} /></Row>
+          <Row label={t("Share my public key in mail I send (Autocrypt)")} hint={t("Lets people who use PGP mail apps encrypt their replies to you without swapping keys first.")}><Toggle on={st.autocrypt} label={t("Share my public key in mail I send (Autocrypt)")} onChange={(v) => void prefs({ autocrypt: v })} /></Row>
+          <div className="flex gap-2 flex-wrap">
+            <button className="btn btn-sm" onClick={() => void download()} disabled={busy}><Download size={14} /> {t("Download public key")}</button>
+            <button className="btn btn-sm" onClick={() => { if (window.confirm(t("Remove your PGP key? Mail encrypted to it can't be opened here without it."))) void run(() => wm<PgpStatus>("DELETE", "/pgp"), msg("PGP key removed.")).then(done); }} disabled={busy}><Trash2 size={14} /> {t("Remove key")}</button>
+          </div>
+        </div>
+      ) : (
+        <div className="grid gap-2">
+          <p className="m-0">{t("No PGP key yet.")}</p>
+          <div className="flex gap-2 flex-wrap">
+            <button className="btn btn-primary" onClick={() => void run(() => wm<PgpStatus>("POST", "/pgp/generate"), msg("PGP key made.")).then(done)} disabled={busy}><KeyRound size={14} /> {busy ? t("Making your key…") : t("Make a key for me")}</button>
+            <button className="btn" onClick={() => setBring(!bring)} aria-expanded={bring}>{t("Bring my own key")}</button>
+          </div>
+        </div>
+      )}
+      {(bring || k) && (
+        <form className="grid gap-3" aria-label={t("Bring my own key")} noValidate onSubmit={(e) => { e.preventDefault(); void run(() => wm<PgpStatus>("POST", "/pgp/import", own), msg("PGP key added.")).then((r) => { if (done(r)) { setOwn({ key: "", passphrase: "" }); setBring(false); } }); }}>
+          <div className="field"><label htmlFor="pgp-own">{k ? t("Replace with another private key") : t("Your private key (armored)")}</label>
+            <textarea id="pgp-own" className="input min-h-[110px] font-mono text-[12px]" placeholder="-----BEGIN PGP PRIVATE KEY BLOCK-----" value={own.key} onChange={(e) => setOwn({ ...own, key: e.target.value })} />
+            {field("key") && <span className="text-[12px] tone-danger">{field("key")}</span>}</div>
+          <div className="field"><label htmlFor="pgp-pass">{t("The key’s passphrase (if it has one)")}</label><input id="pgp-pass" type="password" className="input" autoComplete="off" value={own.passphrase} onChange={(e) => setOwn({ ...own, passphrase: e.target.value })} />{field("passphrase") && <span className="text-[12px] tone-danger">{field("passphrase")}</span>}</div>
+          <button className="btn justify-self-start" type="submit" disabled={busy || own.key.trim().length < 50}><Save size={14} /> {t("Add key")}</button>
+        </form>
+      )}
+      <Errors />
+      <section className="grid gap-2" aria-label={t("Other people's keys")}>
+        <h3 className="text-[17px] font-bold m-0">{t("Other people's keys")}</h3>
+        <p className="m-0 text-[13px] muted">{t("Keys arrive by themselves when someone writes to you from a mail app that uses Autocrypt. You can also paste a key someone sent you.")}</p>
+        {st.people.length === 0 ? <p className="m-0 text-[14px]">{t("No keys yet.")}</p> : (
+          <ul className="list-none m-0 p-0 grid gap-1">
+            {st.people.map((p) => (
+              <li key={p.address} className="flex items-center gap-2 flex-wrap text-[14px] glass px-3 py-2">
+                <span className="flex-1 min-w-[180px]"><b>{p.address}</b><span className="block text-[11px] muted font-mono">{groups(p.fingerprint)}</span></span>
+                <span className="chip">{p.source === "autocrypt" ? t("From their mail") : t("Added by you")}</span>
+                <button className="icon-btn" aria-label={t("Remove key for {address}", { address: p.address })} onClick={() => void run(() => wm<PgpStatus>("DELETE", `/pgp/people/${encodeURIComponent(p.address)}`), msg("Key removed.")).then(done)}><X size={14} /></button>
+              </li>))}
+          </ul>)}
+        <form className="grid gap-2" noValidate onSubmit={(e) => { e.preventDefault(); void run(() => wm<PgpStatus>("POST", "/pgp/people", { key: peer }), msg("Key added.")).then((r) => { if (done(r)) setPeer(""); }); }}>
+          <label htmlFor="pgp-peer" className="text-[14px]">{t("Paste someone's public key")}</label>
+          <textarea id="pgp-peer" className="input min-h-[90px] font-mono text-[12px]" placeholder="-----BEGIN PGP PUBLIC KEY BLOCK-----" value={peer} onChange={(e) => setPeer(e.target.value)} />
+          <button className="btn btn-sm justify-self-start" type="submit" disabled={busy || peer.trim().length < 50}><UserPlus size={14} /> {t("Add their key")}</button>
+        </form>
+      </section>
     </div>
   );
 }
