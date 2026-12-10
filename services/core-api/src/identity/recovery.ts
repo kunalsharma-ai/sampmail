@@ -84,7 +84,7 @@ const RequestBody = z.object({ email });
 const ConfirmBody = z.object({
   token: z.string().min(10).max(200),
   password: z.string("Choose a password.").superRefine((pw, ctx) => { const p = passwordProblem(pw); if (p) ctx.addIssue({ code: "custom", message: p }); }),
-  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code.").optional(),
+  code: z.string().trim().regex(/^(\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$/, "Enter the 6-digit code, or a recovery code.").optional(),
 });
 
 @Controller("auth/password-reset")

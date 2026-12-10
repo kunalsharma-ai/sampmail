@@ -24,7 +24,7 @@ Every screen also has an **i** button that opens a short guide (what it is, why,
 ## 1. Signing in
 
 - **Email and password.** Your admin sends an invitation. Open the link, choose a password (at least 10 characters, not only numbers) and sign in.
-- **Two-step sign-in.** If your organisation asks for it, or you turn it on in Settings, you add an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and similar) by scanning a QR code. There are no recovery codes yet, so also add a passkey (below) as a second way in. If you lose both, SampMail support has to restore your access.
+- **Two-step sign-in.** If your organisation asks for it, or you turn it on in Settings, you add an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password and similar) by scanning a QR code. SampMail then shows ten **recovery codes**: copy or download them and keep them somewhere safe, away from your phone. If you lose your phone, type a recovery code instead of the 6-digit code; each one works once. Settings → Security shows how many are left and makes a new set (the old set stops working). If you have lost both, ask your organisation's admin (or SampMail support) to reset your two-step sign-in.
 - **Passkeys.** In Settings → Security you can add a passkey (Face ID, Windows Hello, a fingerprint or a security key) and then sign in without typing a password.
 - **Single sign-on.** If your company uses Microsoft Entra ID, Google Workspace, Okta or another identity provider, choose **Sign in with SSO** and type your work email.
 - **Forgot your password?** Use **Forgot your password?** on the sign-in page. The reset link works once and for 30 minutes.

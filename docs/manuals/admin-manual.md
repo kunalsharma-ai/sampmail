@@ -72,6 +72,7 @@ The cards on **Home** lead through the same steps. The setup progress shows what
 - **Custom roles**: Settings → Team → Roles → new role, then tick the permissions it needs.
 - **Limited to particular things**: when inviting or editing someone, you can limit them to chosen modules, domains, mailboxes, campaigns, workflows or servers. A Mailbox Admin limited to one domain only sees that domain's mailboxes.
 - **Remove someone** from Team the day they leave. Their sessions end at once.
+- **Reset two-step sign-in** (the **Reset** button next to MFA "On") for someone who lost their phone and their recovery codes. Check it's really them first, for example by phone. They are signed out everywhere and emailed, sign in with their password and set up two-step sign-in again. You need two-step sign-in yourself, only owners can reset an owner, and you can't reset someone who also belongs to another organisation: SampMail support does that.
 - Every change is in the **audit log** (Security).
 
 ## 3. Domains
@@ -204,7 +205,7 @@ Accounts listed in `PLATFORM_ADMIN_EMAILS` are super admins. **Super Admin → P
 
 - **Overview**: mail in the last 24 hours, emails per day, busiest senders, unpaid invoices, recent activity.
 - **Organisations**: search, open, see members and usage, **suspend** an organisation (stops sign-in and sending) or restore it.
-- **People**: find any account and see its organisations and MFA status.
+- **People**: find any account and see its organisations and MFA status. **Reset** turns off someone's two-step sign-in (Security Administrator or super admin); every organisation they belong to sees the reset in its audit log.
 - **Features**: switch features on and off for the platform and per plan with the coloured toggles.
 - **Plans and prices** (Cloud): set prices for each plan and add-on (US$ and ₹). Changes apply to new invoices.
 - **Payments to confirm**: confirm bank transfers and UPI payments. **Unpaid invoices** lists what is owed.

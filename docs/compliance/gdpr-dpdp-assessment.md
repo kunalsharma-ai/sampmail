@@ -80,7 +80,7 @@ Every export, erasure and account deletion is written to the organisation's audi
 
 - Encryption in transit: TLS on the web app and API, STARTTLS and MTA-STS for mail, TLS-RPT reporting.
 - Encryption of secrets at rest: AES-256-GCM sealing for TOTP secrets, DKIM private keys, AI model keys, SSH keys and import passwords. S/MIME keys sealed by the mailbox password.
-- Passwords hashed with scrypt. Two-step sign-in (TOTP), passkeys and SAML single sign-on. MFA required for compliance and platform admin actions.
+- Passwords hashed with scrypt. Two-step sign-in (TOTP) with one-time recovery codes stored as hashes, passkeys and SAML single sign-on. Resetting someone's two-step sign-in is limited, audited and emailed to them. MFA required for compliance and platform admin actions.
 - Least privilege: permission-based roles and scopes (docs/roles.md). Platform staff roles are separate from customer roles.
 - Tamper-evident, hash-chained audit log per organisation, verified in the disaster recovery drill.
 - Monitoring and alerting with Prometheus and Alertmanager (docs/operations/monitoring.md), including worker health, queue lag and backup age.

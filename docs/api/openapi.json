@@ -427,7 +427,7 @@
                 "properties": {
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
                   }
                 },
                 "required": [
@@ -564,6 +564,53 @@
         }
       }
     },
+    "/v1/auth/mfa/recovery-codes": {
+      "post": {
+        "operationId": "Identity_recoveryCodes",
+        "summary": "Recovery codes · auth › mfa › recovery-codes",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/auth/mfa/setup": {
       "post": {
         "operationId": "Identity_setup",
@@ -605,7 +652,7 @@
                 "properties": {
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
                   }
                 },
                 "required": [
@@ -958,7 +1005,7 @@
                   },
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
                   }
                 },
                 "required": [
@@ -11064,6 +11111,49 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/members/{userId}/mfa-reset": {
+      "post": {
+        "operationId": "OrgMfaReset_reset",
+        "summary": "Reset · members › mfa-reset",
+        "tags": [
+          "members"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/orgs/{orgId}/members/{userId}/scopes": {
       "get": {
         "operationId": "Roles_scopes",
@@ -19404,6 +19494,41 @@
           },
           "400": {
             "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/users/{id}/mfa-reset": {
+      "post": {
+        "operationId": "PlatformMfaReset_reset",
+        "summary": "Reset · platform › users › mfa-reset",
+        "tags": [
+          "platform users"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"

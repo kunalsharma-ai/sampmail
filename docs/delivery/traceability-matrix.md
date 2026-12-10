@@ -37,7 +37,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | Requirement | Status | Evidence |
 | --- | --- | --- |
 | Separate Cloud and Core deployments | Done | `SAMPMAIL_PRODUCT=cloud|core`; docs/infrastructure/deploy.md; PR 28 |
-| Authentication (password, TOTP MFA, passkeys, OIDC, SAML, SCIM) | Done | src/identity/*; PRs 5, 11, 25, 26, 31; tests identity, passkeys, sso, saml, scim |
+| Authentication (password, TOTP MFA with recovery codes and audited admin reset, passkeys, OIDC, SAML, SCIM) | Done | src/identity/*; PRs 5, 11, 25, 26, 31, 61; tests api, passkeys, sso, saml, scim, mfa-recovery |
 | Tenant isolation | Done | Every query scoped by org; test/e2e/permissions.test.ts, isolation cases in each e2e file; PR 50 |
 | Database schemas and migrations | Done | services/core-api/migrations (SQL, applied in order) |
 | Secrets management | Done | AES-256-GCM sealing (src/crypto/secretbox.ts) with `SAMPMAIL_SECRET_KEY`; customer-held keys in Open PR 56 |

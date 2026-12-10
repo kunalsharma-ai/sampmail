@@ -13,7 +13,7 @@ const RegisterBody = z.object({
   password: z.string("Choose a password.").superRefine((pw, ctx) => { const p = passwordProblem(pw); if (p) ctx.addIssue({ code: "custom", message: p }); }),
 });
 const LoginBody = z.object({ email, password: z.string("Enter your password.").min(1, "Enter your password.").max(200) });
-const CodeBody = z.object({ code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code.") });
+const CodeBody = z.object({ code: z.string().trim().regex(/^(\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$/, "Enter the 6-digit code, or a recovery code like ABCDE-23456.") });
 
 const ctxOf = (req: Request) => ({ ip: clientIp(req), userAgent: req.headers["user-agent"] ?? null });
 
@@ -44,6 +44,11 @@ export class IdentityController {
   @Post("auth/mfa/enable") @HttpCode(200)
   enable(@CurrentUser() user: AuthUser, @Body(new Zod(CodeBody)) body: z.infer<typeof CodeBody>, @Req() req: Request) {
     return this.ids.enableMfa(user, body.code, ctxOf(req));
+  }
+
+  @Post("auth/mfa/recovery-codes") @HttpCode(200)
+  recoveryCodes(@CurrentUser() user: AuthUser, @Body(new Zod(CodeBody)) body: z.infer<typeof CodeBody>, @Req() req: Request) {
+    return this.ids.regenerateRecoveryCodes(user, body.code, ctxOf(req));
   }
 
   @AllowMfaPending() @Post("auth/logout") @HttpCode(200)

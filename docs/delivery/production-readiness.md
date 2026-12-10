@@ -39,7 +39,7 @@ Last updated: 10 December 2026. Use this before the first real launch of SampMai
 - [ ] Translations (Hindi, Spanish, French) reviewed by native speakers.
 - [ ] User acceptance test: the ten tasks of spec section 35 completed by non-technical people without help; problems fixed.
 - [ ] AI model server running with a chosen open-weight model; built-in evaluations passed in Super Admin → AI models.
-- [ ] Support process: who answers, how to reach SampMail, how to restore an account that lost its two-step sign-in device.
+- [ ] Support process: who answers, how to reach SampMail, and how support checks someone's identity before resetting their two-step sign-in.
 
 ### Sampledge (Core)
 
@@ -58,7 +58,6 @@ Last updated: 10 December 2026. Use this before the first real launch of SampMai
 
 ### Not built yet
 
-- Two-step sign-in recovery codes, and an admin reset of a person's two-step sign-in. Today, a person who loses their authenticator and has no passkey needs SampMail support with database access.
 - Double opt-in sign-up forms for campaign lists.
 - Nominee for a person's account (DPDP section 14).
 - Explicit log retention for Postfix/Dovecot logs in the Ansible roles (the operating system default applies).

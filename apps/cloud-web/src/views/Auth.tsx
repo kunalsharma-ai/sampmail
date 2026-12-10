@@ -164,9 +164,9 @@ export function MfaStep() {
   const [canPasskey, setCanPasskey] = useState(false);
   useEffect(() => setCanPasskey(passkeysSupported()), []);
   return (
-    <Card title={t("Enter your code")} sub={t("Open your authenticator app and type the 6-digit code for SampMail.")}>
+    <Card title={t("Enter your code")} sub={t("Open your authenticator app and type the 6-digit code for SampMail. Lost your phone? Type one of your recovery codes instead.")}>
       <form className="grid gap-3" onSubmit={run(() => verifyMfa(code.replace(/\s/g, "")))}>
-        <Field id="code" label={t("6-digit code")} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} err={err?.field("code")} autoFocus />
+        <Field id="code" label={t("6-digit code or recovery code")} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={12} value={code} onChange={(e) => setCode(e.target.value)} err={err?.field("code")} autoFocus />
         <Problem err={err} />
         <button className="btn btn-primary justify-center" type="submit" disabled={busy}><KeyRound size={16} /> {busy ? t("Checking…") : t("Continue")}</button>
       </form>

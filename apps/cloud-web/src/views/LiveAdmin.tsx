@@ -267,6 +267,10 @@ function People() {
     if (disable && !window.confirm(`Disable ${p.email}? They're signed out everywhere and can't sign in until you enable them again.`)) return;
     try { await api("POST", `/platform/users/${p.id}/disabled`, { disable }); notify(disable ? `${p.email} is disabled.` : `${p.email} can sign in again.`); setErr(null); await load(); } catch (e) { setErr(errOf(e)); }
   };
+  const resetMfa = async (p: Person) => {
+    if (!window.confirm(`Turn off two-step sign-in for ${p.email}? Check it's really them first. They're signed out everywhere, every organisation they belong to sees it in its audit log, and they're emailed.`)) return;
+    try { await api("POST", `/platform/users/${p.id}/mfa-reset`); notify(`Two-step sign-in turned off for ${p.email}.`); setErr(null); await load(); } catch (e) { setErr(errOf(e)); }
+  };
   return (
     <div className="grid gap-3 mt-4">
       <SearchBox placeholder="Name or email" onSearch={(x) => { setQ(x); setPage(1); }} />
@@ -278,7 +282,7 @@ function People() {
             <tr key={p.id} className="border-t border-[var(--border)]">
               <td className="p-3"><b>{p.name}</b>{p.platformAdmin && <span className="chip ml-2">Platform team</span>}<div className="text-[12px] muted">{p.email}</div></td>
               <td className="p-3 text-right">{p.organisations}</td>
-              <td className="p-3">{p.mfa ? <span className="tone-ok">On</span> : <span className="tone-warn">Off</span>}</td>
+              <td className="p-3 whitespace-nowrap">{p.mfa ? <><span className="tone-ok">On</span> <button className="btn btn-sm btn-ghost ml-1" onClick={() => void resetMfa(p)} aria-label={`Reset two-step sign-in for ${p.email}`}>Reset</button></> : <span className="tone-warn">Off</span>}</td>
               <td className="p-3">{p.last_seen_at ? when(p.last_seen_at) : "—"}</td>
               <td className="p-3">{day(p.created_at)}</td>
               <td className="p-3 text-right">{p.disabled_at ? <><span className="chip tone-danger mr-2">Disabled</span><button className="btn btn-sm" onClick={() => void toggle(p)}>Enable</button></> : <button className="btn btn-sm" onClick={() => void toggle(p)}>Disable</button>}</td>

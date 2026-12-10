@@ -84,6 +84,11 @@ export function LiveTeam() {
     try { await api("PATCH", `/orgs/${orgId}/members/${m.id}`, parseKey(key)); notify(`${m.name} is now ${choices.find((c) => c.key === key)?.label ?? key}.`); void load(); if (m.id === me?.id) void refresh(); }
     catch (e) { notify((e as ApiError).message); void load(); }
   };
+  const resetMfa = async (m: Member) => {
+    if (!window.confirm(`Turn off two-step sign-in for ${m.name}? Do this only after checking it's really them (for example by phone). They're signed out everywhere, sign in with their password, and should set it up again.`)) return;
+    try { await api("POST", `/orgs/${orgId}/members/${m.id}/mfa-reset`); notify(`Two-step sign-in turned off for ${m.name}. They've been emailed.`); void load(); }
+    catch (e) { notify((e as ApiError).message); }
+  };
   const remove = async (m: Member) => {
     try { await api("DELETE", `/orgs/${orgId}/members/${m.id}`); notify(`${m.name} removed from ${org?.name}.`); if (m.id === me?.id) await refresh(); else void load(); }
     catch (e) { notify((e as ApiError).message); }
@@ -143,7 +148,8 @@ export function LiveTeam() {
                     ) : m.role_label}
                     {m.scopes > 0 && <span className="chip tone-info ml-2" title="Limited to particular things"><Filter size={11} /> Limited</span>}
                   </td>
-                  <td className="pr-3">{m.mfa_enabled ? <span className="chip tone-ok"><ShieldCheck size={12} /> On</span> : <span className="chip tone-warn">Off</span>}</td>
+                  <td className="pr-3 whitespace-nowrap">{m.mfa_enabled ? <span className="chip tone-ok"><ShieldCheck size={12} /> On</span> : <span className="chip tone-warn">Off</span>}
+                    {m.mfa_enabled && m.id !== me?.id && changeable(m) && <button className="btn btn-sm btn-ghost ml-1" onClick={() => void resetMfa(m)} aria-label={`Reset two-step sign-in for ${m.name}`} title="For someone who lost their phone and recovery codes">Reset</button>}</td>
                   <td className="whitespace-nowrap">
                     {changeable(m) && m.role !== "owner" && m.role !== "admin" && <button className="btn btn-sm mr-1" onClick={() => setLimiting(m)} aria-label={`Limit what ${m.name} can manage`}><Filter size={14} /> Limit</button>}
                     {changeable(m) || m.id === me?.id ? (
