@@ -182,6 +182,14 @@ People read and send their mailbox's email in the web app ("My Email"). Set `WEB
 - The web app shows HTML mail in a sandboxed frame with no scripts, and removes internet pictures, backgrounds and styles until the reader chooses "Show pictures".
 - Not yet: rich-text writing, automatic draft saving.
 
+### Signature, rules and automatic reply
+`GET /v1/webmail/settings`, `PUT /v1/webmail/settings/signature {text, onNew, onReplies}`, `PUT …/rules {rules}`, `PUT …/vacation {enabled, subject, text, start, end, days}` (webmail session).
+- The signature is added by the web app under a `-- ` line, to new messages and/or replies and forwards.
+- Rules (up to 100, run in order): conditions on From, To/Cc, Subject, any header, or size, matching all or any; actions move or copy to a folder (made if missing), mark read, flag, forward (keeping a copy or not), delete, stop. The automatic reply has optional first and last days, answers each sender once every 1 to 30 days, answers mail to the mailbox and to every alias that delivers to it, and never answers mailing lists, bulk or automatic mail.
+- Both are kept as data and written to the mail server as one Sieve script (`sampmail`) over ManageSieve with the mailbox's own password, so Dovecot applies them on delivery whatever app people read mail in. Set `WEBMAIL_SIEVE_HOST` (port 4190, STARTTLS by default). Nothing is saved unless the mail server accepted the script; a script the server rejects is shown with its error. Without ManageSieve the API answers `rules_unavailable` and `GET /v1/meta` reports `webmailRules: false`.
+- Everything people type is escaped into Sieve strings (tested), header names are letters, digits and dashes only.
+- Tested against a real Dovecot 2.3 with Pigeonhole: mail delivered over LMTP is filed, flagged, forwarded and answered (`test/e2e/mail-settings.test.ts`, browser test `apps/cloud-web/e2e/live-mail-settings.mjs`).
+
 ## SMTP submission
 For applications that can only send by SMTP. Set `SMTP_SUBMISSION_PORT` (usually 587), `SMTP_SUBMISSION_PUBLIC_HOST` and a certificate (`SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`); the server refuses to start without one, and clients must use STARTTLS before signing in.
 - Sign in with any username and a module API key as the password (keys limited to IP ranges stay limited).
