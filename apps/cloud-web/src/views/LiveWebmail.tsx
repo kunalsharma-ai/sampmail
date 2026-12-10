@@ -16,8 +16,10 @@ import { t, msg } from "@/lib/i18n";
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
 interface Row { uid: number; subject: string; date: string | null; from: Addr[]; to: Addr[]; seen: boolean; flagged: boolean; answered: boolean; size: number; attachments: boolean }
-interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[]; smime?: Smime | null }
+interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[]; smime?: Smime | null; pgp?: Pgp | null }
 interface Smime { signed: boolean; encrypted: boolean; valid?: boolean; trusted?: boolean; signer?: string | null; problem?: string }
+interface Pgp { signed: boolean; encrypted: boolean; valid?: boolean; signer?: string | null; fingerprint?: string | null; problem?: string }
+interface Sec { has: boolean; sign: boolean; encrypt: boolean; missing: string[] }
 interface NewFile { id: string; filename: string; contentType: string; size: number; content: string }
 /** Attachments kept from a stored message (forwarding, or a saved draft), by their index in that message. */
 interface Kept { from: { folder: string; uid: number }; items: { index: number; filename: string; size: number }[] }
@@ -301,6 +303,7 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
           {m.bcc.length > 0 && <span><span className="muted">{t("Bcc")}{" "}</span>{full(m.bcc)}</span>}
           <span className="muted">{when(m.date, true)}</span>
           {m.smime && <SmimeBadge s={m.smime} />}
+          {m.pgp && <PgpBadge s={m.pgp} />}
         </div></div>
       {m.attachments.length > 0 && (
         <div className="flex gap-2 flex-wrap">{m.attachments.map((a) => (
@@ -336,18 +339,31 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
   const kept = d.kept?.items ?? [];
   const total = files.reduce((n, f) => n + f.size, 0) + kept.reduce((n, f) => n + f.size, 0);
   const split = (s: string) => s.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
-  const [sm, setSm] = useState<{ has: boolean; sign: boolean; encrypt: boolean; missing: string[] }>({ has: false, sign: false, encrypt: false, missing: [] });
-  useEffect(() => { wm<{ certificate: unknown; signByDefault: boolean; encryptByDefault: boolean }>("GET", "/smime").then((r) => setSm((x) => ({ ...x, has: !!r.certificate, sign: !!r.certificate && r.signByDefault, encrypt: !!r.certificate && r.encryptByDefault }))).catch(() => null); }, []);
+  // Signing and encrypting: with S/MIME (a certificate) or PGP (a key), whichever the person has; both → they choose.
+  const [secs, setSecs] = useState<Record<"smime" | "pgp", Sec>>({ smime: { has: false, sign: false, encrypt: false, missing: [] }, pgp: { has: false, sign: false, encrypt: false, missing: [] } });
+  const [kind, setKind] = useState<"smime" | "pgp">("smime");
+  useEffect(() => {
+    void Promise.all([
+      wm<{ certificate: unknown; signByDefault: boolean; encryptByDefault: boolean }>("GET", "/smime").then((r) => ({ has: !!r.certificate, sign: !!r.certificate && r.signByDefault, encrypt: !!r.certificate && r.encryptByDefault, missing: [] })).catch(() => null),
+      wm<{ key: unknown; signByDefault: boolean; encryptByDefault: boolean }>("GET", "/pgp").then((r) => ({ has: !!r.key, sign: !!r.key && r.signByDefault, encrypt: !!r.key && r.encryptByDefault, missing: [] })).catch(() => null),
+    ]).then(([s, g]) => {
+      setSecs((x) => ({ smime: s ?? x.smime, pgp: g ?? x.pgp }));
+      if (g?.has && (!s?.has || ((g.sign || g.encrypt) && !(s.sign || s.encrypt)))) setKind("pgp");
+    });
+  }, []);
+  const sm = secs[kind];
+  const setSm = (v: Sec) => setSecs((x) => ({ ...x, [kind]: v }));
   const rcpts = [d.to, d.cc, d.bcc].join(",");
   useEffect(() => {
     if (!sm.has || !sm.encrypt) return;
     const all = rcpts.split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter((x) => x.includes("@"));
-    if (!all.length) { setSm((x) => ({ ...x, missing: [] })); return; }
-    const h = setTimeout(() => { wm<{ missing: string[] }>("GET", `/smime/peers?addresses=${encodeURIComponent(all.join(","))}`).then((r) => setSm((x) => ({ ...x, missing: r.missing }))).catch(() => null); }, 300);
+    const put = (missing: string[]) => setSecs((x) => ({ ...x, [kind]: { ...x[kind], missing } }));
+    if (!all.length) { put([]); return; }
+    const h = setTimeout(() => { wm<{ missing: string[] }>("GET", `/${kind}/peers?addresses=${encodeURIComponent(all.join(","))}`).then((r) => put(r.missing)).catch(() => null); }, 300);
     return () => clearTimeout(h);
-  }, [rcpts, sm.has, sm.encrypt]);
+  }, [rcpts, sm.has, sm.encrypt, kind]);
   const payload = () => ({
-    smime: sm.has && (sm.sign || sm.encrypt) ? { sign: sm.sign, encrypt: sm.encrypt } : undefined,
+    [kind]: sm.has && (sm.sign || sm.encrypt) ? { sign: sm.sign, encrypt: sm.encrypt } : undefined,
     to: split(d.to), cc: split(d.cc), bcc: split(d.bcc), subject: d.subject, text: d.text, inReplyTo: d.inReplyTo, references: d.references,
     attachments: files.map((f) => ({ filename: f.filename, contentType: f.contentType, content: f.content })),
     include: d.kept && kept.length ? { folder: d.kept.from.folder, uid: d.kept.from.uid, indexes: kept.map((k) => k.index) } : undefined,
@@ -412,10 +428,15 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
             </ul>)}
           {fileErr && <span role="alert" className="text-[13px] tone-danger">{fileErr}</span>}
         </div>
-        {sm.has && <div className="flex gap-4 flex-wrap items-center text-[14px]" role="group" aria-label={t("S/MIME")}>
+        {(secs.smime.has || secs.pgp.has) && <div className="flex gap-4 flex-wrap items-center text-[14px]" role="group" aria-label={t("Signing and encryption")}>
+          {secs.smime.has && secs.pgp.has
+            ? <select className="input w-auto h-9 py-0" aria-label={t("Protect with")} value={kind} onChange={(e) => setKind(e.target.value as "smime" | "pgp")}><option value="smime">S/MIME</option><option value="pgp">PGP</option></select>
+            : <span className="chip">{kind === "pgp" ? "PGP" : "S/MIME"}</span>}
           <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={sm.sign} onChange={(e) => setSm({ ...sm, sign: e.target.checked })} /> <ShieldCheck size={14} style={{ color: "#00CFA6" }} /> {t("Sign")}</label>
           <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={sm.encrypt} onChange={(e) => setSm({ ...sm, encrypt: e.target.checked })} /> <Lock size={14} style={{ color: "#875CFF" }} /> {t("Encrypt")}</label>
-          {sm.encrypt && sm.missing.length > 0 && <span className="text-[13px] tone-warn">{t("No certificate yet for {people}: they need to send you a signed message first.", { people: sm.missing.join(", ") })}</span>}
+          {sm.encrypt && sm.missing.length > 0 && <span className="text-[13px] tone-warn">{kind === "pgp"
+            ? t("No public key yet for {people}: add their key in Mail settings → PGP, or ask them to write to you from a mail app that uses Autocrypt.", { people: sm.missing.join(", ") })
+            : t("No certificate yet for {people}: they need to send you a signed message first.", { people: sm.missing.join(", ") })}</span>}
         </div>}
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
         <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy || (sm.encrypt && sm.missing.length > 0)}><Send size={14} /> {busy === "send" ? t("Sending…") : t("Send")}</button>
@@ -438,6 +459,22 @@ function SmimeBadge({ s }: { s: Smime }) {
       {s.signed && (s.valid
         ? <span className="inline-flex items-center gap-1" style={{ color }}><ShieldCheck size={13} /> {t("Signed by")}{" "}{s.signer ?? t("the sender")}{s.trusted ? "" : t(" (certificate from an authority SampMail doesn't know)")}</span>
         : <span className="inline-flex items-center gap-1" style={{ color }}><ShieldAlert size={13} /> {t("Signature doesn’t check out")}</span>)}
+      {s.problem && <span className="muted">{s.problem}</span>}
+    </span>
+  );
+}
+
+/** What PGP says about a message, in plain words. */
+function PgpBadge({ s }: { s: Pgp }) {
+  const bad = (s.signed && s.valid === false) || (s.encrypted && !!s.problem && !s.signed);
+  const color = bad ? "#FF7185" : s.signed && s.valid ? "#00CFA6" : "#E7C58B";
+  return (
+    <span role="status" aria-label="PGP" className="mt-1 inline-flex flex-wrap items-center gap-2 text-[13px] px-2 py-1 rounded-[10px] justify-self-start" style={{ background: `${color}1c`, border: `1px solid ${color}66` }}>
+      <span className="chip">PGP</span>
+      {s.encrypted && <span className="inline-flex items-center gap-1" style={{ color: "#875CFF" }}><Lock size={13} /> {t("Encrypted")}</span>}
+      {s.signed && s.valid === true && <span className="inline-flex items-center gap-1" style={{ color }}><ShieldCheck size={13} /> {t("Signed by {who}", { who: s.signer ?? t("the sender") })}</span>}
+      {s.signed && s.valid === false && <span className="inline-flex items-center gap-1" style={{ color }}><ShieldAlert size={13} /> {t("Signature doesn’t check out")}</span>}
+      {s.fingerprint && <span className="muted font-mono text-[11px]" title={t("Key fingerprint")}>{s.fingerprint.replace(/(.{4})/g, "$1 ").trim()}</span>}
       {s.problem && <span className="muted">{s.problem}</span>}
     </span>
   );
