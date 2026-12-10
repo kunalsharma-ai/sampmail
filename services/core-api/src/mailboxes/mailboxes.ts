@@ -94,6 +94,8 @@ export class MailboxesService {
   async remove(user: AuthUser, orgId: string, id: string, ip: string | null) {
     await this.access.requireOn(user, orgId, CAN.manageMail, { type: "mailbox", id });
     const cur = await this.get(orgId, id);
+    if (await this.db.one("SELECT 1 FROM mailbox_holds WHERE mailbox_id = $1 AND released_at IS NULL", [id]))
+      throw new ConflictException({ error: "on_hold", message: `${cur.address} is on legal hold, so it can't be deleted. Suspend it instead, or ask a compliance officer to release the hold.` });
     await this.db.query("DELETE FROM mailboxes WHERE id = $1", [id]);
     await this.audit.record({ orgId, actorId: user.id, action: "mailbox.deleted", target: cur.address, ip });
     return { ok: true, notice: "The address stops receiving mail now. Stored mail stays on the mail server until the hosting team removes it." };

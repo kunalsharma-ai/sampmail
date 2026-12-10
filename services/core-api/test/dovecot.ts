@@ -9,7 +9,7 @@ export const hasDovecot = (() => { try { execFileSync("dovecot", ["--version"], 
  * Starts a real Dovecot (IMAP, no TLS, localhost only) that signs mailboxes in through the API's mail_users view,
  * configured the way docs/infrastructure/mail-servers.md describes. For tests on machines where Dovecot is installed.
  */
-export async function startDovecot(databaseUrl: string, opts: { submissionPort?: number; master?: { user: string; password: string } } = {}): Promise<{ port: number; sievePort: number; lmtpPort: number; dir: string; stop: () => void }> {
+export async function startDovecot(databaseUrl: string, opts: { submissionPort?: number; master?: { user: string; password: string }; holds?: boolean } = {}): Promise<{ port: number; sievePort: number; lmtpPort: number; dir: string; stop: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), "sm-dovecot-"));
   const u = new URL(databaseUrl);
   const port = 20000 + Math.floor(Math.random() * 20000), sievePort = port + 1, lmtpPort = port + 2;
@@ -18,11 +18,12 @@ export async function startDovecot(databaseUrl: string, opts: { submissionPort?:
     `connect = host=${u.hostname} port=${u.port || 5432} dbname=${u.pathname.slice(1)} user=${decodeURIComponent(u.username)}${u.password ? ` password=${decodeURIComponent(u.password)}` : ""}`,
     "default_pass_scheme = SHA512-CRYPT",
     "password_query = SELECT username AS user, password FROM mail_users WHERE username = '%u'",
-    `user_query = SELECT 'maildir:${dir}/mail/' || maildir AS mail, '${dir}/home/' || maildir AS home, quota_rule FROM mail_users WHERE username = '%u'`,
+    `user_query = SELECT 'maildir:${dir}/mail/' || maildir AS mail, '${dir}/home/' || maildir AS home, quota_rule${opts.holds ? ", lazy_expunge" : ""} FROM mail_users WHERE username = '%u'`,
   ].join("\n"));
   writeFileSync(join(dir, "dovecot.conf"), [
     `base_dir = ${dir}/run`, `log_path = ${dir}/log`, "protocols = imap sieve lmtp", "listen = 127.0.0.1", "postmaster_address = postmaster@sampmail.test", "hostname = mx.sampmail.test",
     ...(opts.submissionPort ? [`submission_host = 127.0.0.1:${opts.submissionPort}`] : []),
+    ...(opts.holds ? ["mail_plugins = $mail_plugins acl lazy_expunge", `plugin {\n  acl = vfile:${dir}/global-acl\n  acl_user = %u\n  lazy_expunge_only_last_instance = yes\n}`] : []),
     "protocol lmtp {\n  mail_plugins = $mail_plugins sieve\n}",
     "plugin {\n  sieve = file:~/sieve;active=~/.dovecot.sieve\n  sieve_vacation_dont_check_recipient = no\n}",
     `service managesieve-login {\n  inet_listener sieve {\n    port = ${sievePort}\n  }\n}`,
@@ -34,6 +35,8 @@ export async function startDovecot(databaseUrl: string, opts: { submissionPort?:
     `service imap-login {\n  inet_listener imap {\n    port = ${port}\n  }\n  inet_listener imaps {\n    port = 0\n  }\n}`,
     "service pop3-login {\n  inet_listener pop3 {\n    port = 0\n  }\n}",
   ].join("\n"));
+  // Deleted mail kept for a legal hold can be read but not changed or deleted, by the owner or anyone signing in as them.
+  if (opts.holds) writeFileSync(join(dir, "global-acl"), "\"Legal Hold\" owner lr\n");
   if (opts.master) writeFileSync(join(dir, "master-users"), `${opts.master.user}:{PLAIN}${opts.master.password}\n`);
   execFileSync("chmod", ["-R", "a+rwx", dir]);
   const proc: ChildProcess = spawn("dovecot", ["-F", "-c", join(dir, "dovecot.conf")], { stdio: "ignore" });

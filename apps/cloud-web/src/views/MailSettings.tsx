@@ -26,8 +26,8 @@ const newRule = (): Rule => ({ name: "", enabled: true, match: "all", conditions
 
 /** Signature, automatic reply and mail rules for the open mailbox. */
 export function MailSettings({ prefs, folders, onChange, onClose, onExpired }: { prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
-  const [tab, setTab] = useState<"signature" | "vacation" | "rules">("signature");
-  const tabs = [["signature", "Signature"], ["vacation", "Automatic reply"], ["rules", "Rules"]] as const;
+  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "import">("signature");
+  const tabs = [["signature", "Signature"], ["vacation", "Automatic reply"], ["rules", "Rules"], ["import", "Import mail"]] as const;
   return (
     <div className="glass p-4 mt-4 grid gap-4 max-w-[980px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -38,7 +38,8 @@ export function MailSettings({ prefs, folders, onChange, onClose, onExpired }: {
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn btn-sm ${tab === k ? "btn-primary" : ""}`} onClick={() => setTab(k)}>{l}{k === "vacation" && prefs.vacation.enabled ? " · on" : ""}{k === "rules" && prefs.rules.length ? ` · ${prefs.rules.length}` : ""}</button>)}
       </div>
       {tab === "signature" && <SignatureTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
-      {tab !== "signature" && !prefs.rulesAvailable && (
+      {tab === "import" && <ImportTab onExpired={onExpired} />}
+      {(tab === "vacation" || tab === "rules") && !prefs.rulesAvailable && (
         <p className="muted m-0">Automatic replies and rules aren't switched on for this server yet. The hosting team turns them on by connecting the mail server's rules service (ManageSieve).</p>)}
       {tab === "vacation" && prefs.rulesAvailable && <VacationTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
       {tab === "rules" && prefs.rulesAvailable && <RulesTab prefs={prefs} folders={folders} onChange={onChange} onExpired={onExpired} />}
@@ -168,6 +169,75 @@ function RulesTab({ prefs, folders, onChange, onExpired }: { prefs: MailPrefs; f
         <button className="btn btn-primary" disabled={busy} onClick={() => void save()}><Save size={14} /> {busy ? "Saving…" : "Save rules"}</button>
       </div>
       {prefs.savedToServerAt && <span className="text-[12px] faint">Last saved to the mail server {new Date(prefs.savedToServerAt).toLocaleString()}.</span>}
+    </div>
+  );
+}
+
+interface ImportJob { id: string; host: string; username: string; status: "queued" | "running" | "done" | "failed" | "cancelled"; total: number; copied: number; skipped: number; folders: { source: string; target: string; total: number; copied: number }[]; lastError: string | null; createdAt: string; finishedAt: string | null; leftOut?: string[] }
+const PROVIDERS = [
+  { k: "gmail", label: "Gmail / Google Workspace", host: "imap.gmail.com", port: 993, tls: "tls", hint: "Turn on 2-Step Verification, then make an app password at myaccount.google.com/apppasswords and use it below." },
+  { k: "zoho", label: "Zoho Mail", host: "imap.zoho.in", port: 993, tls: "tls", hint: "Turn on IMAP access in Zoho Mail settings. Accounts outside India use imap.zoho.com." },
+  { k: "yahoo", label: "Yahoo Mail", host: "imap.mail.yahoo.com", port: 993, tls: "tls", hint: "Yahoo needs an app password from Account security." },
+  { k: "outlook", label: "Outlook.com / Microsoft 365", host: "outlook.office365.com", port: 993, tls: "tls", hint: "Microsoft only accepts a password here if your admin still allows IMAP with passwords. If it's refused, ask your admin or move the mail with an IMAP-capable app." },
+  { k: "other", label: "Another server (cPanel, GoDaddy, Hostinger…)", host: "", port: 993, tls: "tls", hint: "Use the incoming (IMAP) server your old provider gave you." },
+] as const;
+const STATUS: Record<ImportJob["status"], string> = { queued: "Waiting to start", running: "Copying", done: "Finished", failed: "Stopped with a problem", cancelled: "Stopped" };
+
+function ImportTab({ onExpired }: { onExpired: () => void }) {
+  const { busy, run, field, Errors } = useSave(onExpired);
+  const [data, setData] = useState<{ available: boolean; items: ImportJob[] } | null>(null);
+  const [prov, setProv] = useState<(typeof PROVIDERS)[number]["k"]>("gmail");
+  const [f, setF] = useState({ host: "imap.gmail.com", port: "993", tls: "tls", username: "", password: "" });
+  const [leftOut, setLeftOut] = useState<string[]>([]);
+  const load = async () => { try { setData(await wm("GET", "/imports")); } catch (e) { if ((e as ApiError).status === 401) onExpired(); } };
+  useEffect(() => { void load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const active = data?.items.find((j) => j.status === "queued" || j.status === "running");
+  useEffect(() => { if (!active) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t); }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pick = (k: string) => { const p = PROVIDERS.find((x) => x.k === k)!; setProv(p.k); setF({ ...f, host: p.host, port: String(p.port), tls: p.tls }); };
+  const start = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const r = await run(() => wm<ImportJob>("POST", "/imports", { ...f, port: Number(f.port) }), "Import started. It carries on even if you close SampMail.");
+    if (r) { setLeftOut(r.leftOut ?? []); setF({ ...f, password: "" }); void load(); }
+  };
+  const stop = (j: ImportJob) => run(() => wm("POST", `/imports/${j.id}/cancel`), "Import stopped.").then(() => load());
+  if (!data) return <span className="muted" role="status">Loading…</span>;
+  if (!data.available) return <p className="muted m-0">Importing isn't switched on for this server yet. The hosting team turns it on by setting up background mailbox access (a Dovecot master user).</p>;
+  const hint = PROVIDERS.find((p) => p.k === prov)!.hint;
+  return (
+    <div className="grid gap-4">
+      <p className="m-0 muted">Copy all your mail from your old provider into this mailbox, with its folders, read and starred marks and dates. Your old mailbox isn't changed. Mail that's already here isn't copied twice, so you can run it again later to bring over anything new.</p>
+      {!active && <form className="grid gap-3 max-w-[620px]" onSubmit={start} noValidate aria-label="Import from another server">
+        <div className="field"><label htmlFor="imp-prov">Moving from</label>
+          <select id="imp-prov" className="input" value={prov} onChange={(e) => pick(e.target.value)}>{PROVIDERS.map((p) => <option key={p.k} value={p.k}>{p.label}</option>)}</select>
+          <span className="text-[12px] muted">{hint}</span></div>
+        <div className="grid gap-3 sm:grid-cols-[1fr_110px_160px]">
+          <div className="field"><label htmlFor="imp-host">IMAP server</label><input id="imp-host" className="input" value={f.host} placeholder="mail.example.com" onChange={(e) => setF({ ...f, host: e.target.value })} aria-invalid={!!field("host")} />{field("host") && <span className="text-[12px] tone-danger">{field("host")}</span>}</div>
+          <div className="field"><label htmlFor="imp-port">Port</label><input id="imp-port" className="input" inputMode="numeric" value={f.port} onChange={(e) => setF({ ...f, port: e.target.value })} /></div>
+          <div className="field"><label htmlFor="imp-tls">Security</label><select id="imp-tls" className="input" value={f.tls} onChange={(e) => setF({ ...f, tls: e.target.value })}><option value="tls">SSL/TLS</option><option value="starttls">STARTTLS</option></select></div>
+        </div>
+        <div className="field"><label htmlFor="imp-user">Username on the old server</label><input id="imp-user" className="input" autoComplete="off" value={f.username} placeholder="usually your full old email address" onChange={(e) => setF({ ...f, username: e.target.value })} /></div>
+        <div className="field"><label htmlFor="imp-pass">Password or app password</label><input id="imp-pass" className="input" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} aria-invalid={!!field("password")} />{field("password") && <span className="text-[12px] tone-danger">{field("password")}</span>}
+          <span className="text-[12px] muted">Kept encrypted only while the import runs, then deleted.</span></div>
+        <Errors />
+        <button className="btn btn-primary justify-self-start" type="submit" disabled={busy || !f.host.trim() || !f.username.trim() || !f.password}>{busy ? "Checking the old server…" : "Start import"}</button>
+      </form>}
+      {leftOut.length > 0 && <p className="m-0 text-[13px] muted">Not copied: {leftOut.join(", ")} (trash, junk and Gmail's All Mail / Starred / Important views, which repeat mail from other folders).</p>}
+      {data.items.length > 0 && <ul className="list-none m-0 p-0 grid gap-3" aria-label="Imports">{data.items.map((j) => {
+        const pct = j.total ? Math.min(100, Math.round(((j.copied + j.skipped) / j.total) * 100)) : j.status === "done" ? 100 : 0;
+        const tone = j.status === "done" ? "#00CFA6" : j.status === "failed" ? "#FF7185" : j.status === "cancelled" ? "#8a94b8" : "#00CFE8";
+        return (
+          <li key={j.id} className="rounded-xl p-3 grid gap-2" style={{ border: `1px solid ${tone}55`, background: `${tone}12` }}>
+            <div className="flex items-center gap-2 flex-wrap">
+              <strong className="flex-1 min-w-[200px] truncate">{j.username} · {j.host}</strong>
+              <span className="chip" style={{ color: tone }}>{STATUS[j.status]}</span>
+              {active?.id === j.id && <button className="btn btn-sm" onClick={() => void stop(j)}>Stop</button>}
+            </div>
+            <div className="h-2 rounded-full overflow-hidden" style={{ background: "var(--surface-2)" }} role="progressbar" aria-label={`Import from ${j.host}`} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><div className="h-full" style={{ width: `${pct}%`, background: `linear-gradient(90deg, #315CF5, ${tone})` }} /></div>
+            <span className="text-[13px] muted">{j.copied.toLocaleString()} copied{j.skipped ? `, ${j.skipped.toLocaleString()} already here or too large` : ""} of {j.total.toLocaleString()}{j.finishedAt ? ` · ${new Date(j.finishedAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}</span>
+            {j.lastError && <span className={`text-[13px] ${j.status === "failed" ? "tone-danger" : "muted"}`}>{j.status === "failed" ? j.lastError : `Retrying: ${j.lastError}`}</span>}
+            {j.folders.length > 0 && <details><summary className="cursor-pointer text-[13px]">Folders</summary><ul className="text-[13px] muted m-0 mt-1 pl-4">{j.folders.map((x) => <li key={x.source}>{x.source}{x.target !== x.source ? ` → ${x.target}` : ""}: {x.copied}/{x.total}</li>)}</ul></details>}
+          </li>);
+      })}</ul>}
     </div>
   );
 }
