@@ -143,11 +143,11 @@ test("portability: moving in from another organisation's export, with a preview 
   assert.ok(list.id, "list created");
   await post(`/orgs/${S.org}/lists/${list.id}/import`, S.owner, { fileName: "panel.csv", consent: true, csv: "email,name\npriya@x.example,Priya\nsam@x.example,Sam\n" });
   await db.query("INSERT INTO suppressions (org_id, email, reason) VALUES ($1, 'gone@x.example', 'hard_bounce')", [S.org]);
-  await db.query(`INSERT INTO design_templates (org_id, name, kind, doc) VALUES ($1, 'Welcome', 'marketing', '{"blocks":[]}')`, [S.org]);
+  await db.query(`INSERT INTO design_templates (org_id, name, kind, doc) VALUES ($1, 'Welcome', 'marketing', '{"subject":"Welcome","preheader":"Hello","blocks":[]}')`, [S.org]);
   const doc = await (await fetch(`${base}/orgs/${S.org}/export`, { method: "POST", headers: { authorization: `Bearer ${S.owner}` } })).json() as any;
 
   const other = (await post("/orgs", S.owner, { name: "FR Labs" })).body.id;
-  await db.query(`INSERT INTO design_templates (org_id, name, kind, doc) VALUES ($1, 'Welcome', 'marketing', '{"blocks":[]}')`, [other]);
+  await db.query(`INSERT INTO design_templates (org_id, name, kind, doc) VALUES ($1, 'Welcome', 'marketing', '{"subject":"Welcome","preheader":"Hello","blocks":[]}')`, [other]);
   assert.equal((await post(`/orgs/${other}/import`, S.owner, { hello: 1 })).body.error, "not_an_export");
   assert.equal((await post(`/orgs/${other}/import`, S.member, doc)).status, 404, "not a member there");
 
