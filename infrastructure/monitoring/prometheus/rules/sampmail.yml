@@ -1,0 +1,166 @@
+# Alert rules for SampMail. Each alert says what is wrong and what to do in plain words.
+# Tested by prometheus/tests/sampmail.test.yml (promtool test rules), run in CI.
+groups:
+  - name: sampmail-api
+    rules:
+      - alert: SampMailApiDown
+        expr: up{job="sampmail-api"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "SampMail API {{ $labels.instance }} isn't answering"
+          action: "Check the process and its logs; the other API servers keep serving if there are any. /health shows database and Redis state."
+
+      - alert: SampMailErrorRateHigh
+        expr: |
+          sum by (job) (rate(sampmail_http_requests_total{status=~"5.."}[5m]))
+            / sum by (job) (rate(sampmail_http_requests_total[5m])) > 0.05
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 5% of API requests are failing with server errors"
+          action: "Look at the API logs for the failing route (dashboard: SampMail API, panel Errors by route)."
+
+      - alert: SampMailApiSlow
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(sampmail_http_request_duration_seconds_bucket{route!~"/metrics|/dav"}[10m]))) > 1
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "API answers are slow: 95% take over {{ $value | humanizeDuration }}"
+          action: "Check database load and the waiting-connections panel; raise DB_POOL_MAX or add API servers."
+
+      - alert: SampMailDatabaseConnectionsExhausted
+        expr: max by (instance) (sampmail_db_pool_connections{state="waiting"}) > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Requests on {{ $labels.instance }} are waiting for a database connection"
+          action: "Raise DB_POOL_MAX (keep API processes × DB_POOL_MAX below Postgres max_connections) or add API servers."
+
+      - alert: SampMailEventLoopBlocked
+        expr: sampmail_nodejs_eventloop_lag_p99_seconds > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "API process {{ $labels.instance }} is overloaded (event loop lag {{ $value | humanizeDuration }})"
+          action: "Add API servers, or move background workers to their own process (RUN_DELIVERY_WORKER=false on web servers)."
+
+  - name: sampmail-mail
+    rules:
+      - alert: SampMailQueueBacklog
+        expr: max(sampmail_mail_queue_lag_seconds) > 300
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: "Emails have been waiting over 5 minutes to be sent"
+          action: "Check the delivery worker heartbeat and relays below; OTP emails expire while they wait."
+
+      - alert: SampMailDeliveryWorkerStalled
+        expr: time() - max(sampmail_worker_last_run_timestamp_seconds{worker="delivery"}) > 300
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "No delivery worker has finished a round for 5 minutes"
+          action: "At least one API process must run with RUN_DELIVERY_WORKER unset. Restart it and check its logs."
+
+      - alert: SampMailWorkerStalled
+        expr: time() - max by (worker) (sampmail_worker_last_run_timestamp_seconds{worker!="delivery"}) > 900
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "The {{ $labels.worker }} worker hasn't finished a round for 15 minutes"
+          action: "Restart the API process that runs workers and check its logs."
+
+      - alert: SampMailRelayDown
+        expr: max(sampmail_relays_down) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} relay(s) keep failing; mail is going through the others"
+          action: "Mail servers → the server's health. Fix it before the remaining relays run out of room."
+
+      - alert: SampMailAddressBlocklisted
+        expr: max(sampmail_pool_ips{status="listed"}) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} sending address(es) are on a blocklist and paused"
+          action: "Super Admin → Mail servers → IP pools shows which list; request delisting, then resume."
+
+      - alert: SampMailServerUnhealthy
+        expr: max(sampmail_mail_servers{status=~"failed|degraded"}) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} mail server(s) failed a deploy or a health check"
+          action: "Mail servers → open the server → Health and Deploy log; roll back to the last good version if needed."
+
+      - alert: SampMailBounceRateHigh
+        expr: |
+          max(sampmail_messages_last_hour{status="bounced"})
+            / clamp_min(max(sampmail_messages_last_hour{status=~"accepted|bounced"}), 1) > 0.05
+          and max(sampmail_messages_last_hour{status=~"accepted"}) > 200
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "Over 5% of this hour's emails bounced"
+          action: "Delivery → Sender health shows which module or campaign; the delivery guard holds the worst automatically."
+
+      - alert: SampMailWebhookBacklog
+        expr: max(sampmail_webhooks_pending) > 1000
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} webhook deliveries are waiting"
+          action: "A customer's endpoint is probably down; the deliveries retry on their own. Check which in the database if it keeps growing."
+
+  - name: sampmail-mail-servers
+    rules:
+      - alert: MailServerDown
+        expr: up{job=~"mail-node|mail-postfix"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Mail server {{ $labels.instance }} can't be reached for monitoring"
+          action: "Check the machine. SampMail sends through the pool's other servers meanwhile."
+
+      - alert: PostfixDown
+        expr: postfix_up == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Postfix on {{ $labels.instance }} isn't running"
+          action: "systemctl status postfix on the server; Mail servers → Health shows the same."
+
+      - alert: PostfixDeferredQueueGrowing
+        expr: sum by (instance) (postfix_showq_message_age_seconds_count{queue="deferred"}) > 500
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} emails are deferred on {{ $labels.instance }}"
+          action: "Run postqueue -p there and look at the reasons; often one receiving provider is throttling."
+
+      - alert: MailServerDiskFilling
+        expr: |
+          node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"} / node_filesystem_size_bytes < 0.10
+          or predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay",mountpoint="/"}[6h], 24 * 3600) < 0
+        for: 30m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disk on {{ $labels.instance }} is nearly full or will be within a day"
+          action: "Grow the disk or move mailboxes; old backups in /var/backups/sampmail can go first."
+
+      - alert: MailServerMemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.08
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }} is low on memory"
+          action: "ClamAV is the largest user; give the server more memory (4 GB minimum with ClamAV)."
+
+      - alert: SampMailBackupTooOld
+        expr: time() - sampmail_backup_last_success_timestamp_seconds > 36 * 3600
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $labels.instance }} hasn't made a backup for over 36 hours"
+          action: "Run sampmail-backup on the server and read its error; check its timer with systemctl list-timers."

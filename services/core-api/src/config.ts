@@ -18,6 +18,8 @@ export interface Config {
   sessionHours: number;
   /** Web app origins allowed to call the API from a browser (exact match). Empty means none. */
   corsOrigins: string[];
+  /** Bearer token for GET /metrics (METRICS_TOKEN); metrics are off without it. */
+  metricsToken?: string | null;
   /** Domain for per-message return addresses (bounces+<id>@domain). The relay must route it back to /v1/relay/inbound. */
   bounceDomain: string | null;
   /** Shared secret the relay uses to post bounce and complaint reports. */
@@ -218,6 +220,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       blocklistMinutes: Number(env.POOL_BLOCKLIST_MINUTES ?? 60),
     },
     platformAdmins: (env.PLATFORM_ADMIN_EMAILS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+    metricsToken: env.METRICS_TOKEN ? (env.METRICS_TOKEN.length >= 24 ? env.METRICS_TOKEN : (() => { throw new Error("METRICS_TOKEN must be at least 24 characters."); })()) : null,
     corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   };
 }

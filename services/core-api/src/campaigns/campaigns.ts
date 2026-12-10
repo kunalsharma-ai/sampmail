@@ -17,6 +17,7 @@ import { cleanSubject, fill, htmlToText, variablesIn } from "../mailer/render.js
 import { audience, knownTimezones, segmentSql, SegmentRules } from "./segments.js";
 import { addTracking } from "./tracking.js";
 import { THROTTLED, warmupRoom } from "../reports/intelligence.js";
+import { heartbeat } from "../common/metrics.js";
 
 /** Placeholders a campaign may use. Contact fields are {{field.country}} and the like. */
 export const CAMPAIGN_VARS = ["name", "first_name", "email", "unsubscribe_url"];
@@ -300,7 +301,7 @@ export class CampaignWorker implements OnModuleDestroy {
 
   start(intervalMs = 5000) {
     if (!this.config.publicApiUrl) { this.log.warn("PUBLIC_API_URL is not set: campaigns can't be sent."); return; }
-    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+    this.timer = setInterval(() => void this.tick().then(() => heartbeat("campaigns"), (e) => { heartbeat("campaigns", false); this.log.error(e); }), intervalMs);
   }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 
