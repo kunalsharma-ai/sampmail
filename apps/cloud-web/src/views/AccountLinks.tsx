@@ -5,6 +5,7 @@ import { KeyRound, UserPlus } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { Card, Field, MfaStep, Problem, SignIn, useForm } from "./Auth";
+import { t, msg, tx } from "@/lib/i18n";
 
 /** Links from SampMail's own emails arrive as #reset=<token> or #invite=<token> (a fragment never reaches a server). */
 export type AccountLink = { kind: "reset" | "invite"; token: string };
@@ -39,27 +40,27 @@ export function ResetPassword({ token, onDone }: { token: string; onDone: () => 
 
   if (done) {
     return (
-      <Card title="Password changed" sub="Every device that was signed in has been signed out.">
+      <Card title={t("Password changed")} sub={t("Every device that was signed in has been signed out.")}>
         <div role="status" className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{done}</div>
-        <button className="btn btn-primary justify-center" onClick={onDone}>Go to sign in</button>
+        <button className="btn btn-primary justify-center" onClick={onDone}>{t("Go to sign in")}</button>
       </Card>
     );
   }
   const dead = err?.code === "invalid_token";
   return (
-    <Card title="Choose a new password" sub={needCode ? "Your account uses MFA, so enter a code from your authenticator app as well." : "Pick something you don't use anywhere else."}>
+    <Card title={t("Choose a new password")} sub={needCode ? t("Your account uses MFA, so enter a code from your authenticator app as well.") : t("Pick something you don't use anywhere else.")}>
       {dead ? (
         <>
           <Problem err={err} />
-          <button className="btn btn-primary justify-center" onClick={onDone}>Ask for a new link</button>
+          <button className="btn btn-primary justify-center" onClick={onDone}>{t("Ask for a new link")}</button>
         </>
       ) : (
         <form className="grid gap-3" onSubmit={submit} noValidate>
-          <Field id="new-password" label="New password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} err={err?.field("password")} autoFocus />
-          {!err?.field("password") && <span className="text-[13px] faint -mt-2">At least 10 characters. A short sentence works well.</span>}
-          {needCode && <Field id="reset-code" label="6-digit code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} err={err?.field("code")} />}
+          <Field id="new-password" label={t("New password")} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} err={err?.field("password")} autoFocus />
+          {!err?.field("password") && <span className="text-[13px] faint -mt-2">{t("At least 10 characters. A short sentence works well.")}</span>}
+          {needCode && <Field id="reset-code" label={t("6-digit code")} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} err={err?.field("code")} />}
           <Problem err={err} />
-          <button className="btn btn-primary justify-center" type="submit" disabled={busy || !password}><KeyRound size={16} /> {busy ? "Saving…" : "Save new password"}</button>
+          <button className="btn btn-primary justify-center" type="submit" disabled={busy || !password}><KeyRound size={16} /> {busy ? t("Saving…") : t("Save new password")}</button>
         </form>
       )}
     </Card>
@@ -67,7 +68,7 @@ export function ResetPassword({ token, onDone }: { token: string; onDone: () => 
 }
 
 interface Invite { orgName: string; email: string; role: string; invitedBy: string | null; expiresAt: string; accountExists: boolean }
-const ROLE: Record<string, string> = { owner: "Owner", admin: "Admin", billing: "Billing", developer: "Developer", member: "Member" };
+const ROLE: Record<string, string> = { owner: msg("Owner"), admin: msg("Admin"), billing: msg("Billing"), developer: msg("Developer"), member: msg("Member") };
 
 export function InvitePage({ token, onDone }: { token: string; onDone: () => void }) {
   const session = useSession();
@@ -81,15 +82,15 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => voi
 
   if (loadErr) {
     return (
-      <Card title="Invitation not available" sub="The link can't be used.">
+      <Card title={t("Invitation not available")} sub={t("The link can't be used.")}>
         <Problem err={loadErr} />
-        <button className="btn btn-primary justify-center" onClick={onDone}>Continue to SampMail</button>
+        <button className="btn btn-primary justify-center" onClick={onDone}>{t("Continue to SampMail")}</button>
       </Card>
     );
   }
-  if (!inv || session.stage === "loading") return <div className="min-h-dvh grid place-items-center muted" role="status">Loading invitation…</div>;
+  if (!inv || session.stage === "loading") return <div className="min-h-dvh grid place-items-center muted" role="status">{t("Loading invitation…")}</div>;
 
-  const summary = <div className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{inv.invitedBy ? `${inv.invitedBy} invited ` : "You're invited: "}<b>{inv.email}</b> to join <b>{inv.orgName}</b> as {ROLE[inv.role] ?? inv.role}.</div>;
+  const summary = <div className="p-3 rounded-[12px] text-[14px]" style={{ background: "var(--surface)" }}>{tx(inv.invitedBy ? "{by} invited {email} to join {org} as {role}." : "You're invited: {email} to join {org} as {role}.", { by: inv.invitedBy, email: <b>{inv.email}</b>, org: <b>{inv.orgName}</b>, role: t(ROLE[inv.role] ?? inv.role) })}</div>;
 
   if (session.stage === "signed-out") {
     return <SignIn initialEmail={inv.email} initialMode={inv.accountExists ? "in" : "up"} note={summary} />;
@@ -104,20 +105,20 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => voi
     onDone();
   });
   return (
-    <Card title={`Join ${inv.orgName}`} sub={mine ? "Accept to add this organisation to your account." : `You're signed in as ${session.me?.email}.`}>
+    <Card title={t("Join {org}", { org: inv.orgName })} sub={mine ? t("Accept to add this organisation to your account.") : t("You're signed in as {email}.", { email: session.me?.email ?? "" })}>
       {summary}
       {mine ? (
         <form className="grid gap-3" onSubmit={accept}>
           <Problem err={err} />
-          <button className="btn btn-primary justify-center" type="submit" disabled={busy}><UserPlus size={16} /> {busy ? "Joining…" : "Accept invitation"}</button>
+          <button className="btn btn-primary justify-center" type="submit" disabled={busy}><UserPlus size={16} /> {busy ? t("Joining…") : t("Accept invitation")}</button>
         </form>
       ) : (
         <>
-          <div role="alert" className="p-3 rounded-[12px] text-[14px] tone-warn" style={{ background: "var(--surface)" }}>This invitation is for {inv.email}. Sign out and sign in with that email to accept it.</div>
-          <button className="btn btn-primary justify-center" onClick={() => void session.logout()}>Sign out</button>
+          <div role="alert" className="p-3 rounded-[12px] text-[14px] tone-warn" style={{ background: "var(--surface)" }}>{t("This invitation is for {email}. Sign out and sign in with that email to accept it.", { email: inv.email })}</div>
+          <button className="btn btn-primary justify-center" onClick={() => void session.logout()}>{t("Sign out")}</button>
         </>
       )}
-      <button className="btn btn-ghost justify-center" onClick={onDone}>Not now</button>
+      <button className="btn btn-ghost justify-center" onClick={onDone}>{t("Not now")}</button>
     </Card>
   );
 }

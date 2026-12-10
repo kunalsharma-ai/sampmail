@@ -27,6 +27,7 @@ import { Admin } from "@/views/Admin";
 import { Accounts } from "@/views/Accounts";
 import { Developer } from "@/views/Developer";
 import { clearAccountLink, InvitePage, readAccountLink, ResetPassword, type AccountLink } from "@/views/AccountLinks";
+import { LanguageGate, t } from "@/lib/i18n";
 
 function View() {
   const { route } = useStore();
@@ -71,7 +72,7 @@ function Root() {
   if (route === "site") return <PublicSite />;
   if (route === "signup" && !session.live) return <Signup />;
   if (session.live) {
-    if (session.stage === "loading") return <div className="min-h-dvh grid place-items-center muted" role="status">Loading…</div>;
+    if (session.stage === "loading") return <div className="min-h-dvh grid place-items-center muted" role="status">{t("Loading…")}</div>;
     if (session.stage === "signed-out") return <SignIn />;
     if (session.stage === "mfa") return <MfaStep />;
     if (!session.org) return <CreateOrg />;
@@ -79,11 +80,17 @@ function Root() {
   return <Shell><View /></Shell>;
 }
 
+/** Everything on screen, in the person's language; a change of language redraws it. */
+function Localised() {
+  const { prefs } = useStore();
+  return <LanguageGate lang={prefs.lang}><Root /></LanguageGate>;
+}
+
 export default function Page() {
   return (
     <StoreProvider>
       <SessionProvider>
-        <Root />
+        <Localised />
       </SessionProvider>
     </StoreProvider>
   );
