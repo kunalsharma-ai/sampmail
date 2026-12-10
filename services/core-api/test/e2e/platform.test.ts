@@ -14,6 +14,7 @@ import { BillingService } from "../../src/billing/billing.js";
 import { DeliveryWorker } from "../../src/mailer/delivery.worker.js";
 import type { Config } from "../../src/config.js";
 import { FakeDns } from "../fake-dns.js";
+import { useLegacyPrices } from "../legacy-prices.js";
 import { FeatureSwitches } from "../../src/platform/features.js";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -36,6 +37,7 @@ before(async () => {
   db = new pg.Client({ connectionString: url }); await db.connect();
   await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
   await migrate(url);
+  await useLegacyPrices(db);
   const app = await createApp(config, dns);
   await app.listen(0, "127.0.0.1");
   base = (await app.getUrl()).replace("[::1]", "127.0.0.1") + "/v1";
@@ -167,7 +169,7 @@ test("the price list: confirm prices; customers see them", async () => {
 });
 
 test("plans: add, retire, delete; customers only see plans on offer", async () => {
-  const growth = { id: "growth", name: "Growth", description: "For growing teams", active: true, pricePaise: 14900, resellerPricePaise: 9900, priceConfirmed: true, mailboxQuotaMb: 30720, includedSends: 20000, features: { ...ALL, ai: false } };
+  const growth = { id: "growth", name: "Growth", description: "For growing teams", active: true, pricePaise: 14900, resellerPricePaise: 9900, priceUsdCents: 499, priceConfirmed: true, mailboxQuotaMb: 30720, includedSends: 20000, features: { ...ALL, ai: false } };
   assert.equal((await call("POST", "/platform/plans", S.owner, growth)).status, 403);
   assert.equal((await call("POST", "/platform/plans", S.ops, { ...growth, id: "Bad ID" })).status, 400);
   assert.equal((await call("POST", "/platform/plans", S.ops, { ...growth, features: { transactional: true } })).status, 400, "every feature is set");

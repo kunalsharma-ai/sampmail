@@ -67,6 +67,7 @@ Each feature stays off, and says so in the app, until its settings are present.
 | Single sign-on | `PUBLIC_API_URL` | Providers return to `/v1/auth/sso/callback`. |
 | Billing and invoices (Cloud) | `SELLER_LEGAL_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_EMAIL`, `INVOICE_PREFIX` | Prices are placeholders until decided. |
 | Paying invoices | `SELLER_BANK_DETAILS` (bank transfer), `SELLER_UPI_ID` (UPI QR), `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (online) | Razorpay webhook: `PUBLIC_API_URL/v1/payments/razorpay/webhook`. The web app loads checkout.razorpay.com. |
+| Worldwide prices | `GEOIP_HEADER` (country header from your CDN or proxy, e.g. `cf-ipcountry`) or `GEOIP_DB` (path to a MaxMind/DB-IP country `.mmdb`), `DEFAULT_BILLING_COUNTRY` (default `IN`), `FX_RATES_URL` (default: ECB daily rates; `off` to disable), `SELLER_LUT_ARN` (export Letter of Undertaking) | India is billed in ₹ with GST; every other country in US$. Without `SELLER_LUT_ARN`, export invoices carry 18% IGST: ask your CA. The local-currency amount on the pricing pages is for guidance only. |
 | Super admin | `PLATFORM_ADMIN_EMAILS` | Those accounts must turn on MFA. |
 | AI Centre | `AI_BASE_URL`, `AI_MODEL` (+ `AI_API_KEY`) | Own vLLM only; hosted AI services are refused. |
 | Shared sign-in limits | `REDIS_URL` | Only needed with more than one API server. |

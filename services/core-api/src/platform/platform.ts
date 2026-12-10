@@ -58,19 +58,27 @@ export class PlatformService {
         GROUP BY o.id, o.name ORDER BY sent DESC LIMIT 10`)).rows;
     let billing = null;
     if (this.plans.enabled) {
-      billing = (await this.db.query(
+      // Money is summed per currency: rupees (India) and US dollars (everyone else).
+      const money = async (cur: string) => {
+        const m = (await this.db.query(
+          `SELECT -- Monthly recurring revenue before tax: direct customers at list price, resellers' clients at wholesale.
+                  (SELECT coalesce(sum(s.seats * CASE WHEN o.reseller_org_id IS NULL THEN (CASE WHEN $1 = 'USD' THEN p.price_usd_cents ELSE p.price_paise END)
+                                                     ELSE (CASE WHEN $1 = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END) END), 0)::bigint
+                     FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
+                    WHERE s.status IN ('active', 'past_due') AND s.currency = $1) AS mrr,
+                  (SELECT coalesce(sum(total_paise), 0)::bigint FROM invoices WHERE status = 'open' AND currency = $1) AS open,
+                  (SELECT coalesce(sum(total_paise), 0)::bigint FROM invoices WHERE status = 'open' AND due_at < now() AND currency = $1) AS overdue,
+                  (SELECT coalesce(sum(total_paise), 0)::bigint FROM invoices WHERE status = 'paid' AND paid_at > now() - interval '30 days' AND currency = $1) AS paid30`, [cur])).rows[0];
+        return { mrr: Number(m.mrr), open: Number(m.open), overdue: Number(m.overdue), paid30: Number(m.paid30) };
+      };
+      const counts2 = (await this.db.query(
         `SELECT (SELECT count(*)::int FROM subscriptions WHERE status = 'trialing') AS trialing,
                 (SELECT count(*)::int FROM subscriptions s JOIN organisations o ON o.id = s.org_id WHERE s.status = 'active' AND o.reseller_org_id IS NULL) AS paying,
                 (SELECT count(*)::int FROM subscriptions WHERE status IN ('past_due', 'suspended')) AS overdue,
-                -- Monthly recurring revenue before GST: direct customers at list price, resellers' clients at wholesale.
-                (SELECT coalesce(sum(s.seats * CASE WHEN o.reseller_org_id IS NULL THEN p.price_paise ELSE p.reseller_price_paise END), 0)::bigint
-                   FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
-                  WHERE s.status IN ('active', 'past_due')) AS mrr_paise,
-                (SELECT coalesce(sum(total_paise), 0)::bigint FROM invoices WHERE status = 'open') AS open_paise,
-                (SELECT coalesce(sum(total_paise), 0)::bigint FROM invoices WHERE status = 'open' AND due_at < now()) AS overdue_paise,
-                (SELECT coalesce(sum(total_paise), 0)::bigint FROM invoices WHERE status = 'paid' AND paid_at > now() - interval '30 days') AS paid30_paise,
                 (SELECT count(*)::int FROM resellers WHERE status = 'pending') AS resellers_pending`)).rows[0];
-      for (const k of ["mrr_paise", "open_paise", "overdue_paise", "paid30_paise"]) billing[k] = Number(billing[k]);
+      const inr = await money("INR"), usd = await money("USD");
+      billing = { ...counts2, mrr_paise: inr.mrr, open_paise: inr.open, overdue_paise: inr.overdue, paid30_paise: inr.paid30,
+        usd: { mrr_cents: usd.mrr, open_cents: usd.open, overdue_cents: usd.overdue, paid30_cents: usd.paid30 } };
     }
     return { product: this.config.product, counts, mail, daily, top, billing };
   }
@@ -106,7 +114,7 @@ export class PlatformService {
       this.db.query(`SELECT md.id, md.slug, md.name, md.from_email, md.paused_at, md.hourly_limit, md.daily_limit,
                             (SELECT count(*)::int FROM messages x WHERE x.module_id = md.id AND x.created_at > now() - interval '24 hours') AS sent24h
                        FROM mail_modules md WHERE md.org_id = $1 ORDER BY md.name`, [id]),
-      this.plans.enabled ? this.db.query("SELECT id, number, status, total_paise::int, issued_at, due_at, paid_at FROM invoices WHERE org_id = $1 ORDER BY issued_at DESC LIMIT 12", [id]) : Promise.resolve({ rows: [] }),
+      this.plans.enabled ? this.db.query("SELECT id, number, status, currency, total_paise::int, issued_at, due_at, paid_at FROM invoices WHERE org_id = $1 ORDER BY issued_at DESC LIMIT 12", [id]) : Promise.resolve({ rows: [] }),
       this.db.query("SELECT a.action, a.target, a.at, u.email AS actor FROM audit_events a LEFT JOIN users u ON u.id = a.actor_id WHERE a.org_id = $1 ORDER BY a.id DESC LIMIT 25", [id]),
       this.db.query(`SELECT count(*) FILTER (WHERE created_at > now() - interval '30 days')::int AS sent30d,
                             count(*) FILTER (WHERE created_at > now() - interval '30 days' AND status IN ('bounced', 'failed'))::int AS bounced30d,
@@ -192,7 +200,7 @@ export class PlatformService {
   async listPlans(user: AuthUser) {
     this.check(user); this.cloud();
     return (await this.db.query(
-      `SELECT p.id, p.name, p.description, p.active, p.sort, p.price_paise, p.reseller_price_paise, p.price_confirmed, p.mailbox_quota_mb, p.included_sends, p.features, p.self_serve,
+      `SELECT p.id, p.name, p.description, p.active, p.sort, p.price_paise, p.reseller_price_paise, p.price_usd_cents, p.reseller_price_usd_cents, p.price_confirmed, p.mailbox_quota_mb, p.included_sends, p.features, p.self_serve,
               (SELECT count(*)::int FROM subscriptions s WHERE s.plan_id = p.id AND s.status IN ('active', 'past_due', 'trialing')) AS subscribers,
               (p.id = $1) AS trial_plan
          FROM plans p ORDER BY p.sort, p.id`, [TRIAL_PLAN])).rows;
@@ -203,9 +211,10 @@ export class PlatformService {
     this.check(user); this.cloud();
     const sort = (await this.db.query("SELECT coalesce(max(sort), 0) + 1 AS n FROM plans")).rows[0].n;
     const r = await this.db.query(
-      `INSERT INTO plans (id, name, description, active, price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve, sort)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (id) DO NOTHING RETURNING id`,
-      [b.id, b.name, b.description ?? null, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? sort]);
+      `INSERT INTO plans (id, name, description, active, price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features, self_serve, sort, price_usd_cents, reseller_price_usd_cents)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (id) DO NOTHING RETURNING id`,
+      [b.id, b.name, b.description ?? null, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? sort,
+        b.pricePaise === null ? null : b.priceUsdCents ?? null, b.resellerPriceUsdCents ?? null]);
     if (!r.rows.length) throw new ConflictException({ error: "plan_exists", message: "A plan with that ID already exists. Pick another.", fields: [{ field: "id", problem: "Already used." }] });
     await this.audit.record({ actorId: user.id, action: "platform.plan_created", target: b.id, detail: { after: b }, ip });
     return this.listPlans(user);
@@ -214,7 +223,7 @@ export class PlatformService {
   /** Prices apply from each customer's next renewal (and to new choices at once); invoices already issued don't change. */
   async updatePlan(user: AuthUser, id: string, b: z.infer<typeof PlanBody>, ip: string | null) {
     this.check(user); this.cloud();
-    const before = await this.db.one("SELECT name, description, active, sort, price_paise, reseller_price_paise, price_confirmed, mailbox_quota_mb, included_sends, features FROM plans WHERE id = $1", [id]);
+    const before = await this.db.one("SELECT name, description, active, sort, price_paise, reseller_price_paise, price_usd_cents, reseller_price_usd_cents, price_confirmed, mailbox_quota_mb, included_sends, features FROM plans WHERE id = $1", [id]);
     if (!before) throw new NotFoundException({ error: "not_found", message: "No such plan." });
     const used = (await this.db.query("SELECT count(*)::int AS n FROM subscriptions WHERE plan_id = $1 OR pending_plan_id = $1", [id])).rows[0].n;
     if (used && (before.price_paise === null) !== (b.pricePaise === null)) {
@@ -223,8 +232,10 @@ export class PlatformService {
     if (id === TRIAL_PLAN && !b.active) throw new BadRequestException({ error: "trial_plan", message: `New organisations try ${before.name}, so it can't be retired.` });
     await this.db.query(
       `UPDATE plans SET name = $2, description = $3, active = $4, price_paise = $5, reseller_price_paise = $6, price_confirmed = $7, mailbox_quota_mb = $8,
-              included_sends = $9, features = $10, self_serve = $11, sort = coalesce($12, sort) WHERE id = $1`,
-      [id, b.name ?? before.name, b.description === undefined ? before.description : b.description, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? null]);
+              included_sends = $9, features = $10, self_serve = $11, sort = coalesce($12, sort), price_usd_cents = $13, reseller_price_usd_cents = $14 WHERE id = $1`,
+      [id, b.name ?? before.name, b.description === undefined ? before.description : b.description, b.active, b.pricePaise, b.resellerPricePaise, b.priceConfirmed, b.mailboxQuotaMb, b.includedSends, b.features, b.pricePaise !== null, b.sort ?? null,
+        b.pricePaise === null ? null : b.priceUsdCents === undefined ? before.price_usd_cents : b.priceUsdCents,
+        b.resellerPriceUsdCents === undefined ? before.reseller_price_usd_cents : b.resellerPriceUsdCents]);
     await this.audit.record({ actorId: user.id, action: "platform.plan_updated", target: id, detail: { before, after: b }, ip });
     return this.listPlans(user);
   }
@@ -273,16 +284,23 @@ const planFields = {
   sort: z.number().int().min(0).max(10_000),
   pricePaise: paise.nullable(),
   resellerPricePaise: paise.nullable(),
+  // The same plan in US dollars (cents), for customers outside India. Left out by older clients: kept as it is.
+  priceUsdCents: paise.nullable().optional(),
+  resellerPriceUsdCents: paise.nullable().optional(),
   priceConfirmed: z.boolean(),
   mailboxQuotaMb: z.number().int().min(256).max(1_048_576),
   includedSends: z.number().int().min(0).max(100_000_000).nullable(),
   features: featuresBody,
 };
-const resellerBelowList = (b: { pricePaise: number | null; resellerPricePaise: number | null }) => b.resellerPricePaise === null || b.pricePaise === null || b.resellerPricePaise <= b.pricePaise;
+const resellerBelowList = (b: { pricePaise: number | null; resellerPricePaise: number | null; priceUsdCents?: number | null; resellerPriceUsdCents?: number | null }) =>
+  (b.resellerPricePaise === null || b.pricePaise === null || b.resellerPricePaise <= b.pricePaise)
+  && (b.resellerPriceUsdCents == null || b.priceUsdCents == null || b.resellerPriceUsdCents <= b.priceUsdCents);
 const belowList = { message: "The reseller price can't be above the list price.", path: ["resellerPricePaise"] };
 // Older clients send only prices, limits and features: name, description and sort stay as they are, and the plan stays offered.
 const PlanBody = z.object({ ...planFields, name: planFields.name.optional(), description: planFields.description.optional(), sort: planFields.sort.optional(), active: z.boolean().default(true) }).refine(resellerBelowList, belowList);
-const NewPlanBody = z.object({ ...planFields, id: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, "Lower-case letters, digits and dashes, starting with a letter."), sort: planFields.sort.optional(), description: planFields.description.optional() }).refine(resellerBelowList, belowList);
+const NewPlanBody = z.object({ ...planFields, id: z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, "Lower-case letters, digits and dashes, starting with a letter."), sort: planFields.sort.optional(), description: planFields.description.optional() })
+  .refine(resellerBelowList, belowList)
+  .refine((b) => b.pricePaise === null || b.priceUsdCents != null, { message: "Set the US$ price too: customers outside India pay in US dollars.", path: ["priceUsdCents"] });
 const FeatureBody = z.object({ enabled: z.boolean() });
 
 @Controller("platform")

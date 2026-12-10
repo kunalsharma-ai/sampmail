@@ -31,7 +31,6 @@ await p.fill("#org", `Acme Retail ${RUN}`); await p.click("button[type=submit]")
 
 await p.goto(base + "#billing"); await p.waitForSelector("text=Business (trial)");
 await p.waitForSelector("text=14 days left in your free trial");
-await p.waitForSelector("text=Price to be confirmed");
 await shot("01-billing-trial");
 
 // Choosing a plan needs billing details first.
@@ -49,18 +48,18 @@ await p.click("text=Save billing details"); await p.waitForSelector("text=Billin
 await shot("02-billing-details");
 
 await p.click("role=tab[name='Plan and usage']"); await p.click("text=Choose Business");
-await p.fill("#b-seats", "5"); await p.waitForSelector("text=₹1,245 a month plus 18% GST");
+await p.fill("#b-seats", "5"); await p.waitForSelector("text=₹745 a month plus 18% GST");
 await shot("03-choose-business");
 await p.click("form[aria-label='Choose Business'] button:has-text('Confirm')");
 await p.waitForSelector("[role=tab][aria-selected=true]:has-text('Invoices')");
-await p.waitForSelector("text=₹1,469.10"); await p.waitForSelector("text=/Due /");
+await p.waitForSelector("text=₹879.10"); await p.waitForSelector("text=/Due /");
 await shot("04-invoices");
 
 await p.click("button.mono"); await p.waitForSelector("#invoice-frame");
 const f = p.frameLocator("#invoice-frame");
 await f.locator("text=Tax invoice").waitFor();
 const inv = await f.locator("body").innerText();
-for (const s of ["Acme Retail Pvt Ltd", "27AAPFU0939F1ZV", "07AAACB5343E1Z3", "IGST 18%", "₹224.10", "₹1,469.10", "998315", "Place of supply: Maharashtra"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
+for (const s of ["Acme Retail Pvt Ltd", "27AAPFU0939F1ZV", "07AAACB5343E1Z3", "IGST 18%", "₹134.10", "₹879.10", "998315", "Place of supply: Maharashtra"]) if (!inv.includes(s)) fail(`invoice is missing ${s}`);
 await shot("05-invoice");
 
 // Record the payment the way the platform team would, then the plan shows active and the invoice paid.
@@ -68,7 +67,7 @@ const pg = require("pg"); const db = new pg.Client({ connectionString: process.e
 await db.query("UPDATE invoices SET status = 'paid', paid_at = now(), payment_ref = 'UTR123456' WHERE org_id = (SELECT id FROM organisations WHERE name = $1)", [`Acme Retail ${RUN}`]);
 await db.end();
 await p.click("text=Invoices >> nth=-1"); await p.click("role=tab[name='Plan and usage']");
-await p.click("button[aria-label=Refresh]"); await p.waitForSelector("text=5 seats · ₹1,245 a month plus GST");
+await p.click("button[aria-label=Refresh]"); await p.waitForSelector("text=5 seats · ₹745 a month plus 18% GST");
 await shot("06-plan-active");
 await p.click("role=tab[name='Invoices']"); await p.waitForSelector("text=/Paid /");
 

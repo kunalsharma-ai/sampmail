@@ -37,15 +37,20 @@ export class ResellerService {
     await this.access.require(user, orgId, CAN.manageSettings);
     const org = await this.db.one("SELECT reseller_org_id FROM organisations WHERE id = $1", [orgId]);
     const reseller = await this.row(orgId);
-    const prices = (await this.db.query("SELECT id, name, price_paise, reseller_price_paise, price_confirmed FROM plans WHERE reseller_price_paise IS NOT NULL AND active ORDER BY sort, id")).rows;
     const own = await this.plans.subscription(this.db.pool, orgId);
-    return { reseller: reseller ?? null, isClient: !!org?.reseller_org_id, prices, ownPlan: { status: own.status, plan: own.plan_name, periodEnd: own.current_period_end }, clients: reseller ? await this.clientRows(orgId) : [] };
+    // In the reseller's own billing currency.
+    const prices = (await this.db.query(
+      `SELECT id, name, price_confirmed, $1::text AS currency,
+              CASE WHEN $1 = 'USD' THEN price_usd_cents ELSE price_paise END AS price_paise,
+              CASE WHEN $1 = 'USD' THEN reseller_price_usd_cents ELSE reseller_price_paise END AS reseller_price_paise
+         FROM plans WHERE active AND (CASE WHEN $1 = 'USD' THEN reseller_price_usd_cents ELSE reseller_price_paise END) IS NOT NULL ORDER BY sort, id`, [own.currency])).rows;
+    return { reseller: reseller ?? null, isClient: !!org?.reseller_org_id, currency: own.currency, prices, ownPlan: { status: own.status, plan: own.plan_name, periodEnd: own.current_period_end }, clients: reseller ? await this.clientRows(orgId) : [] };
   }
 
   private async clientRows(orgId: string) {
     return (await this.db.query(
       `SELECT o.id, o.name, o.slug, o.created_at, s.plan_id, p.name AS plan_name, s.seats, s.status, s.pending_plan_id, s.pending_seats, s.client_price_paise,
-              p.reseller_price_paise, s.current_period_end,
+              CASE WHEN s.currency = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END AS reseller_price_paise, s.currency, s.current_period_end,
               (SELECT count(*)::int FROM mailboxes b WHERE b.org_id = o.id) AS mailboxes,
               (SELECT count(*)::int FROM domains d WHERE d.org_id = o.id AND d.verified_at IS NOT NULL) AS domains,
               (SELECT count(*)::int FROM messages m WHERE m.org_id = o.id AND m.module_id IS NOT NULL AND m.created_at >= s.current_period_start AND m.status <> 'suppressed') AS sends,
@@ -98,17 +103,17 @@ export class ResellerService {
     await this.access.require(user, orgId, CAN.manageSettings);
     const out = await this.db.tx(async (c) => {
       const { r, s } = await this.requireActive(c, orgId);
-      const p = await this.plan(c, b.planId);
+      const p = await this.plan(c, b.planId, undefined, s.currency);
       let slug = slugify(b.name);
       if ((await c.query("SELECT 1 FROM organisations WHERE slug = $1", [slug])).rowCount) slug = `${slug}-${Math.random().toString(36).slice(2, 7)}`;
       const org = (await c.query("INSERT INTO organisations (name, slug, reseller_org_id) VALUES ($1, $2, $3) RETURNING id, name, slug", [b.name, slug, orgId])).rows[0];
       await c.query(
-        `INSERT INTO subscriptions (org_id, plan_id, status, seats, current_period_start, current_period_end, client_price_paise)
-         VALUES ($1, $2, 'active', $3, $4, $5, $6)`, [org.id, p.id, b.seats, s.current_period_start, s.current_period_end, b.clientPricePaise ?? null]);
+        `INSERT INTO subscriptions (org_id, plan_id, status, seats, current_period_start, current_period_end, client_price_paise, currency)
+         VALUES ($1, $2, 'active', $3, $4, $5, $6, $7)`, [org.id, p.id, b.seats, s.current_period_start, s.current_period_end, b.clientPricePaise ?? null, s.currency]);
       // Charged now for the rest of the reseller's period; from then on it's on the reseller's monthly invoice.
       const now = new Date();
       const amount = prorate(b.seats * p.reseller_price_paise, s.current_period_start, s.current_period_end, now);
-      const inv = amount > 0 ? await this.billing.issue(c, orgId, [this.billing.clientLine(org.name, { name: p.name, price_paise: p.reseller_price_paise }, b.seats, now, s.current_period_end, amount, " (from today to the end of your period)")], { start: now, end: s.current_period_end }) : null;
+      const inv = amount > 0 ? await this.billing.issue(c, orgId, [this.billing.clientLine(org.name, { name: p.name, price_paise: p.reseller_price_paise, currency: s.currency }, b.seats, now, s.current_period_end, amount, " (from today to the end of your period)")], { start: now, end: s.current_period_end }) : null;
       await this.audit.record({ orgId, actorId: user.id, action: "reseller.client_created", target: org.name, detail: { plan: p.id, seats: b.seats, invoice: inv?.number ?? null }, ip }, c);
       await this.audit.record({ orgId: org.id, actorId: user.id, action: "org.created", target: org.slug, detail: { reseller: r.brand_name }, ip }, c);
       return { org, inv, brand: r.brand_name as string };
@@ -123,8 +128,8 @@ export class ResellerService {
     const change = await this.db.tx(async (c) => {
       const { s } = await this.requireActive(c, orgId);
       const cs = (await c.query(
-        `SELECT cs.*, o.name, p.name AS plan_name, p.reseller_price_paise FROM subscriptions cs JOIN organisations o ON o.id = cs.org_id JOIN plans p ON p.id = cs.plan_id
-          WHERE cs.org_id = $1 AND o.reseller_org_id = $2 FOR UPDATE OF cs`, [clientId, orgId])).rows[0];
+        `SELECT cs.*, o.name, p.name AS plan_name, CASE WHEN $3 = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END AS reseller_price_paise FROM subscriptions cs JOIN organisations o ON o.id = cs.org_id JOIN plans p ON p.id = cs.plan_id
+          WHERE cs.org_id = $1 AND o.reseller_org_id = $2 FOR UPDATE OF cs`, [clientId, orgId, s.currency])).rows[0];
       if (!cs) throw new NotFoundException({ error: "not_found", message: "Client not found." });
       if (b.clientPricePaise !== undefined) await c.query("UPDATE subscriptions SET client_price_paise = $2 WHERE org_id = $1", [clientId, b.clientPricePaise]);
       if (b.status && b.status !== cs.status) {
@@ -132,14 +137,14 @@ export class ResellerService {
         await this.audit.record({ orgId: clientId, actorId: user.id, action: b.status === "active" ? "reseller.client_resumed" : "reseller.client_paused", ip }, c);
       }
       if (!b.planId && !b.seats) return { change: b.status ? b.status : "none", invoice: null };
-      const p = await this.plan(c, b.planId ?? cs.plan_id, cs.plan_id);
+      const p = await this.plan(c, b.planId ?? cs.plan_id, cs.plan_id, s.currency);
       const seats = b.seats ?? cs.seats;
       const boxes = (await c.query("SELECT count(*)::int AS n FROM mailboxes WHERE org_id = $1", [clientId])).rows[0].n;
       if (seats < boxes) throw new BadRequestException({ error: "too_few_seats", message: `${cs.name} has ${boxes} mailboxes, so it needs at least ${boxes} seats.`, fields: [{ field: "seats", problem: `At least ${boxes}.` }] });
       const oldMonthly = cs.seats * cs.reseller_price_paise, newMonthly = seats * p.reseller_price_paise;
       if (newMonthly > oldMonthly) {
         const diff = prorate(newMonthly - oldMonthly, s.current_period_start, s.current_period_end, new Date());
-        const inv = diff > 0 ? await this.billing.issue(c, orgId, [this.billing.clientLine(cs.name, { name: p.name, price_paise: p.reseller_price_paise }, seats, new Date(), s.current_period_end, diff, ` (change from ${cs.plan_name}, ${cs.seats} users, for the rest of the period)`)], { start: new Date(), end: s.current_period_end }) : null;
+        const inv = diff > 0 ? await this.billing.issue(c, orgId, [this.billing.clientLine(cs.name, { name: p.name, price_paise: p.reseller_price_paise, currency: s.currency }, seats, new Date(), s.current_period_end, diff, ` (change from ${cs.plan_name}, ${cs.seats} users, for the rest of the period)`)], { start: new Date(), end: s.current_period_end }) : null;
         await c.query("UPDATE subscriptions SET plan_id = $2, seats = $3, pending_plan_id = NULL, pending_seats = NULL, updated_at = now() WHERE org_id = $1", [clientId, p.id, seats]);
         return { change: "upgraded", invoice: inv };
       }
@@ -155,8 +160,8 @@ export class ResellerService {
   }
 
   /** A plan the reseller may put a client on; a retired plan only if the client already has it (`current`). */
-  private async plan(c: { query: Db["query"] }, id: string, current?: string) {
-    const p = (await c.query("SELECT id, name, reseller_price_paise, active FROM plans WHERE id = $1", [id])).rows[0];
+  private async plan(c: { query: Db["query"] }, id: string, current: string | undefined, currency: string) {
+    const p = (await c.query("SELECT id, name, CASE WHEN $2 = 'USD' THEN reseller_price_usd_cents ELSE reseller_price_paise END AS reseller_price_paise, active FROM plans WHERE id = $1", [id, currency])).rows[0];
     if (!p) throw new NotFoundException({ error: "not_found", message: "No such plan." });
     if (!p.active && p.id !== current) throw new BadRequestException({ error: "plan_retired", message: `${p.name} isn't offered any more. Choose another plan.` });
     if (p.reseller_price_paise === null) throw new BadRequestException({ error: "not_resold", message: `${p.name} isn't sold through resellers. Ask SampMail to set it up for your client.` });

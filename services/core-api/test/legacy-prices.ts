@@ -1,0 +1,13 @@
+import type pg from "pg";
+
+/**
+ * The billing, reseller and platform tests were written against the placeholder price list (Starter ₹99, Business
+ * ₹249, wholesale ₹79/₹199, no Pro plan); their invoice arithmetic uses it. pricing.test.ts covers the approved list.
+ */
+export async function useLegacyPrices(db: pg.Client) {
+  await db.query("DELETE FROM plans WHERE id = 'pro'");
+  await db.query(`UPDATE plans SET price_paise = 9900, reseller_price_paise = 7900, price_confirmed = false, mailbox_quota_mb = 10240, included_sends = 0,
+                  features = '{"transactional": false, "campaigns": false, "automation": false, "sharedInboxes": false, "templates": true, "deliveryReports": true, "ai": true, "sso": true}' WHERE id = 'starter'`);
+  await db.query("UPDATE plans SET price_paise = 24900, reseller_price_paise = 19900, price_confirmed = false, mailbox_quota_mb = 51200, included_sends = 50000 WHERE id = 'business'");
+  await db.query("UPDATE plans SET price_confirmed = false, sort = 3 WHERE id = 'enterprise'");
+}

@@ -14,6 +14,7 @@ import { migrate } from "../../src/db/migrate.js";
 import { BillingService } from "../../src/billing/billing.js";
 import type { Config } from "../../src/config.js";
 import { FakeDns } from "../fake-dns.js";
+import { useLegacyPrices } from "../legacy-prices.js";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway PostgreSQL database to run the e2e tests.");
@@ -34,6 +35,7 @@ before(async () => {
   db = new pg.Client({ connectionString: url }); await db.connect();
   await db.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
   await migrate(url);
+  await useLegacyPrices(db);
   const app = await createApp(config, dns);
   await app.listen(0, "127.0.0.1");
   base = (await app.getUrl()).replace("[::1]", "127.0.0.1") + "/v1";

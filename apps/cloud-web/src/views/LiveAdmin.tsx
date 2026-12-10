@@ -5,7 +5,7 @@ import { ArrowLeft, BarChart3, Building2, CircleAlert, Fingerprint, Handshake, K
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, ApiError } from "@/lib/api";
-import { inr } from "@/lib/money";
+import { inr, money } from "@/lib/money";
 import { InfoButton } from "@/components/InfoButton";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
@@ -17,7 +17,7 @@ interface Overview {
   mail: { last24h: number; accepted24h: number; bounced24h: number; complained24h: number; waiting: number; oldest_waiting_s: number | null };
   daily: { day: string; n: number; bounced: number }[];
   top: { id: string; name: string; sent: number; bounced: number; complained: number }[];
-  billing: { trialing: number; paying: number; overdue: number; mrr_paise: number; open_paise: number; overdue_paise: number; paid30_paise: number; resellers_pending: number } | null;
+  billing: { trialing: number; paying: number; overdue: number; mrr_paise: number; open_paise: number; overdue_paise: number; paid30_paise: number; resellers_pending: number; usd?: { mrr_cents: number; open_cents: number; overdue_cents: number; paid30_cents: number } } | null;
 }
 interface OrgRow { id: string; name: string; slug: string; created_at: string; suspended_at: string | null; suspended_reason: string | null; reseller: string | null; plan_id: string | null; plan_status: string | null; seats: number | null; members: number; mailboxes: number; sent30d: number; owner_email: string | null }
 interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
@@ -25,14 +25,14 @@ interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
   members: { id: string; email: string; name: string; role: string; mfa: boolean; disabled_at: string | null }[];
   domains: { id: string; name: string; verified_at: string | null }[];
   modules: { id: string; slug: string; name: string; from_email: string; paused_at: string | null; sent24h: number }[];
-  invoices: { id: string; number: string; status: string; total_paise: number; issued_at: string; due_at: string }[];
+  invoices: { id: string; number: string; status: string; currency: string; total_paise: number; issued_at: string; due_at: string }[];
   audit: { action: string; target: string | null; at: string; actor: string | null }[];
   usage: { sent30d: number; bounced30d: number; complained30d: number; waiting: number };
   subscription: { plan: string; planName: string; status: string; seats: number; trialEndsAt: string | null; periodEnd: string } | null;
 }
 interface Person { id: string; email: string; name: string; mfa: boolean; created_at: string; disabled_at: string | null; organisations: number; last_seen_at: string | null; platformAdmin: boolean }
 type Feature = "transactional" | "campaigns" | "automation" | "sharedInboxes" | "templates" | "deliveryReports" | "ai" | "sso";
-interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
+interface PlanRow { id: string; name: string; description: string | null; active: boolean; sort: number; self_serve: boolean; trial_plan: boolean; price_paise: number | null; reseller_price_paise: number | null; price_usd_cents: number | null; reseller_price_usd_cents: number | null; price_confirmed: boolean; mailbox_quota_mb: number; included_sends: number | null; features: Record<Feature, boolean>; subscribers: number }
 
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const when = (s: string) => new Date(s).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -103,10 +103,10 @@ function OverviewTab({ o }: { o: Overview }) {
       </section>
       {o.billing && (
         <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-label="Billing">
-          <Tile label="Monthly recurring revenue" value={inr(o.billing.mrr_paise)} sub="Before GST; resellers' clients at wholesale" />
+          <Tile label="Monthly recurring revenue" value={both(o.billing.mrr_paise, o.billing.usd?.mrr_cents)} sub="Before tax; India in ₹, everyone else in US$; resellers' clients at wholesale" />
           <Tile label="Customers" value={`${n(o.billing.paying)} paying`} sub={`${n(o.billing.trialing)} on trial`} />
-          <Tile label="Unpaid invoices" value={inr(o.billing.open_paise)} sub={o.billing.overdue_paise ? `${inr(o.billing.overdue_paise)} overdue · ${o.billing.overdue} organisations` : "Nothing overdue"} tone={o.billing.overdue_paise ? "tone-warn" : ""} />
-          <Tile label="Paid in the last 30 days" value={inr(o.billing.paid30_paise)} />
+          <Tile label="Unpaid invoices" value={both(o.billing.open_paise, o.billing.usd?.open_cents)} sub={o.billing.overdue_paise || o.billing.usd?.overdue_cents ? `${both(o.billing.overdue_paise, o.billing.usd?.overdue_cents)} overdue · ${o.billing.overdue} organisations` : "Nothing overdue"} tone={o.billing.overdue_paise || o.billing.usd?.overdue_cents ? "tone-warn" : ""} />
+          <Tile label="Paid in the last 30 days" value={both(o.billing.paid30_paise, o.billing.usd?.paid30_cents)} />
         </section>
       )}
       <div className="grid gap-4 lg:grid-cols-2">
@@ -241,7 +241,7 @@ function OrgView({ id, cloud, onBack }: { id: string; cloud: boolean; onBack: ()
         </section>
       </div>
       {cloud && d.invoices.length > 0 && (
-        <section className="glass p-5 grid gap-1"><b>Invoices</b>{d.invoices.map((i) => <div key={i.id} className="text-[14px] flex gap-3"><span className="mono">{i.number}</span><span>{day(i.issued_at)}</span><span className="flex-1">{inr(i.total_paise)}</span><span className="chip">{i.status}</span></div>)}</section>
+        <section className="glass p-5 grid gap-1"><b>Invoices</b>{d.invoices.map((i) => <div key={i.id} className="text-[14px] flex gap-3"><span className="mono">{i.number}</span><span>{day(i.issued_at)}</span><span className="flex-1">{money(i.total_paise, i.currency)}</span><span className="chip">{i.status}</span></div>)}</section>
       )}
       <section className="glass p-5 grid gap-1" aria-label="Recent activity"><b>Recent activity</b>{d.audit.map((a, i) => <div key={i} className="text-[13px] flex gap-3"><span className="muted w-[130px] shrink-0">{when(a.at)}</span><span className="mono">{a.action}</span><span className="muted">{a.target}{a.actor ? ` · ${a.actor}` : ""}</span></div>)}</section>
     </div>
@@ -286,6 +286,8 @@ function People() {
 
 const FEATURES: [Feature, string][] = [["transactional", "App sending"], ["campaigns", "Campaigns"], ["automation", "Automation"], ["sharedInboxes", "Shared inboxes"], ["templates", "Template Studio"], ["deliveryReports", "Delivery reports"], ["ai", "AI assistant"], ["sso", "Single sign-on"]];
 const ALL_ON = Object.fromEntries(FEATURES.map(([k]) => [k, true])) as Record<Feature, boolean>;
+/** Rupee and US$ totals side by side: "₹1,245 + US$59.88". */
+const both = (inrPaise: number, usdCents = 0) => (usdCents ? (inrPaise ? `${inr(inrPaise)} + ${money(usdCents, "USD")}` : money(usdCents, "USD")) : inr(inrPaise));
 const rupeesIn = (p: number | null) => (p === null ? "" : String(p / 100));
 const paiseOut = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
 
@@ -299,7 +301,7 @@ function Prices() {
   const [adding, setAdding] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api<PlanRow[]>("GET", "/platform/plans").then(setPlans).catch((e) => setErr(errOf(e))); }, []);
-  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
+  const blank: PlanRow = { id: "", name: "", description: null, active: true, sort: 0, price_paise: 0, reseller_price_paise: null, price_usd_cents: null, reseller_price_usd_cents: null, price_confirmed: true, mailbox_quota_mb: 10240, included_sends: 0, features: { ...ALL_ON }, subscribers: 0, trial_plan: false, self_serve: true };
   return (
     <div className="grid gap-4 mt-4">
       <div className="flex flex-wrap items-start gap-3">
@@ -317,14 +319,14 @@ function Prices() {
 
 function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boolean; onSaved: (x: PlanRow[]) => void; onCancel?: () => void }) {
   const { notify } = useStore();
-  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
+  const [f, setF] = useState({ id: p.id, name: p.name, description: p.description ?? "", active: p.active, agreement: p.price_paise === null, price: rupeesIn(p.price_paise), reseller: rupeesIn(p.reseller_price_paise), usd: rupeesIn(p.price_usd_cents), resellerUsd: rupeesIn(p.reseller_price_usd_cents), confirmed: p.price_confirmed, quotaGb: String(p.mailbox_quota_mb / 1024), sends: p.included_sends === null ? "" : String(p.included_sends), features: { ...ALL_ON, ...p.features } });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const on = Object.values(f.features).filter(Boolean).length;
   const save = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
+    const body = { name: f.name, description: f.description.trim() || null, active: f.active, pricePaise: f.agreement ? null : paiseOut(f.price), resellerPricePaise: paiseOut(f.reseller), priceUsdCents: f.agreement ? null : paiseOut(f.usd), resellerPriceUsdCents: paiseOut(f.resellerUsd), priceConfirmed: f.agreement ? true : f.confirmed, mailboxQuotaMb: Math.round(Number(f.quotaGb) * 1024), includedSends: f.sends.trim() === "" ? null : Number(f.sends), features: f.features };
     try {
       onSaved(isNew ? await api<PlanRow[]>("POST", "/platform/plans", { ...body, id: f.id }) : await api<PlanRow[]>("PUT", `/platform/plans/${p.id}`, body));
       setErr(null); notify(`${f.name} ${isNew ? "created" : "saved"}.`);
@@ -352,8 +354,10 @@ function PlanEditor({ p, isNew, onSaved, onCancel }: { p: PlanRow; isNew?: boole
       <div className="field"><label htmlFor={`pd-${k}`}>Short description</label><input id={`pd-${k}`} className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} maxLength={300} placeholder="Who it's for" /></div>
       <label className="flex items-center gap-3 text-[14px]"><Toggle small on={f.agreement} label="Priced per agreement" onChange={(v) => setF({ ...f, agreement: v })} />Priced per agreement (no list price; set on an organisation)</label>
       <div className="grid grid-cols-2 gap-3">
-        {!f.agreement && <div className="field"><label htmlFor={`pp-${k}`}>List price (₹ per user a month)</label><input id={`pp-${k}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required />{fieldErr("pricePaise")}</div>}
-        <div className="field"><label htmlFor={`pr-${k}`}>Reseller price (₹ per user a month)</label><input id={`pr-${k}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPricePaise")}</div>
+        {!f.agreement && <div className="field"><label htmlFor={`pp-${k}`}>India list price (₹ per user a month)</label><input id={`pp-${k}`} type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} required />{fieldErr("pricePaise")}</div>}
+        <div className="field"><label htmlFor={`pr-${k}`}>India reseller price (₹)</label><input id={`pr-${k}`} type="number" min={0} step="0.01" className="input" value={f.reseller} onChange={(e) => setF({ ...f, reseller: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPricePaise")}</div>
+        {!f.agreement && <div className="field"><label htmlFor={`pu-${k}`}>Worldwide list price (US$ per user a month)</label><input id={`pu-${k}`} type="number" min={0} step="0.01" className="input" value={f.usd} onChange={(e) => setF({ ...f, usd: e.target.value })} required />{fieldErr("priceUsdCents")}</div>}
+        <div className="field"><label htmlFor={`pru-${k}`}>Worldwide reseller price (US$)</label><input id={`pru-${k}`} type="number" min={0} step="0.01" className="input" value={f.resellerUsd} onChange={(e) => setF({ ...f, resellerUsd: e.target.value })} placeholder="Not resold" />{fieldErr("resellerPriceUsdCents")}</div>
         <div className="field"><label htmlFor={`pq-${k}`}>Mailbox size (GB)</label><input id={`pq-${k}`} type="number" min={0.25} step="0.25" className="input" value={f.quotaGb} onChange={(e) => setF({ ...f, quotaGb: e.target.value })} /></div>
         <div className="field"><label htmlFor={`ps-${k}`}>App/campaign emails a month</label><input id={`ps-${k}`} type="number" min={0} className="input" value={f.sends} onChange={(e) => setF({ ...f, sends: e.target.value })} placeholder="No cap" /></div>
       </div>
@@ -441,7 +445,7 @@ function Features() {
   );
 }
 
-interface Claim { id: string; method: "upi" | "bank_transfer"; status: string; amount_paise: number; reference: string; note: string | null; reject_reason: string | null; created_at: string; decided_at: string | null; number: string; invoice_status: string; total_paise: number; org_name: string; claimed_by: string | null }
+interface Claim { id: string; method: "upi" | "bank_transfer"; status: string; currency: string; amount_paise: number; reference: string; note: string | null; reject_reason: string | null; created_at: string; decided_at: string | null; number: string; invoice_status: string; total_paise: number; org_name: string; claimed_by: string | null }
 
 /** UPI and bank transfers customers say they've made: check each against the bank statement, then confirm or reject. */
 function Payments() {
@@ -472,7 +476,7 @@ function Payments() {
                 <td className="p-3 mono">{c.number}</td>
                 <td className="p-3">{c.method === "upi" ? "UPI" : "Bank transfer"}{c.note && <div className="text-[12px] muted">{c.note}</div>}</td>
                 <td className="p-3 mono">{c.reference}</td>
-                <td className="p-3 text-right font-semibold">{inr(c.amount_paise)}</td>
+                <td className="p-3 text-right font-semibold">{money(c.amount_paise, c.currency)}</td>
                 <td className="p-3 whitespace-nowrap text-right">{c.status === "claimed"
                   ? <><button className="btn btn-sm btn-primary" aria-label={`Confirm ${c.reference}`} onClick={() => void decide(c, true)}>Money arrived</button> <button className="btn btn-sm" aria-label={`Reject ${c.reference}`} onClick={() => void decide(c, false)}>Reject</button></>
                   : c.reject_reason ? <span className="text-[13px] muted">{c.reject_reason}</span> : <span className="chip tone-ok">Confirmed</span>}</td>
@@ -487,7 +491,7 @@ function Payments() {
 
 function Invoices() {
   const { notify } = useStore();
-  const [rows, setRows] = useState<{ id: string; number: string; total_paise: number; issued_at: string; due_at: string; org_name: string; buyer: string }[] | null>(null);
+  const [rows, setRows] = useState<{ id: string; number: string; currency: string; total_paise: number; issued_at: string; due_at: string; org_name: string; buyer: string }[] | null>(null);
   const [ref, setRef] = useState<Record<string, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const load = useCallback(async () => { try { setRows(await api("GET", "/platform/invoices")); } catch (e) { setErr(errOf(e)); } }, []);
@@ -513,7 +517,7 @@ function Invoices() {
               return (
                 <tr key={r.id} className="border-t border-[var(--border)]">
                   <td className="p-3 mono">{r.number}</td><td className="p-3">{r.buyer}<div className="text-[12px] muted">{r.org_name}</div></td>
-                  <td className="p-3 text-right font-semibold">{inr(r.total_paise)}</td>
+                  <td className="p-3 text-right font-semibold">{money(r.total_paise, r.currency)}</td>
                   <td className={`p-3 ${late ? "tone-danger" : ""}`}>{day(r.due_at)}{late ? " (overdue)" : ""}</td>
                   <td className="p-3"><input className="input h-8 w-[180px]" aria-label={`Reference for ${r.number}`} value={ref[r.id] ?? ""} onChange={(e) => setRef({ ...ref, [r.id]: e.target.value })} /></td>
                   <td className="p-3 whitespace-nowrap text-right"><button className="btn btn-sm btn-primary" disabled={(ref[r.id] ?? "").trim().length < 3} onClick={() => void paid(r.id, r.number)}>Record payment</button> <button className="btn btn-sm" onClick={() => void cancel(r.id, r.number)}>Cancel invoice</button></td>

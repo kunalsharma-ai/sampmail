@@ -10,10 +10,10 @@ const slugify = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[^a-z0
 export class OrgsService {
   constructor(private db: Db, private audit: AuditService, private access: AccessService) {}
 
-  async create(user: AuthUser, input: { name: string; slug?: string }, ip: string | null) {
+  async create(user: AuthUser, input: { name: string; slug?: string }, ip: string | null, country: string | null = null) {
     const slug = slugify(input.slug ?? input.name);
     return this.db.tx(async (c) => {
-      const org = (await c.query("INSERT INTO organisations (name, slug) VALUES ($1,$2) ON CONFLICT (slug) DO NOTHING RETURNING id, name, slug, require_mfa", [input.name, slug])).rows[0];
+      const org = (await c.query("INSERT INTO organisations (name, slug, signup_country) VALUES ($1,$2,$3) ON CONFLICT (slug) DO NOTHING RETURNING id, name, slug, require_mfa", [input.name, slug, country])).rows[0];
       if (!org) throw new ConflictException({ error: "slug_taken", message: `The short name “${slug}” is taken. Choose another.` });
       await c.query("INSERT INTO memberships (org_id, user_id, role) VALUES ($1,$2,'owner')", [org.id, user.id]);
       await this.audit.record({ orgId: org.id, actorId: user.id, action: "org.created", target: org.slug, ip }, c);

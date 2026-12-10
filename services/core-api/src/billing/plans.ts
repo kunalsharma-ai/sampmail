@@ -38,10 +38,12 @@ export class PlanService {
   /** The organisation's subscription row, starting a trial of Business the first time it's needed. */
   async subscription(q: Q, orgId: string, lock = false) {
     await q.query(
-      `INSERT INTO subscriptions (org_id, plan_id, status, seats, trial_ends_at, current_period_start, current_period_end)
-       SELECT o.id, $4, 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3)
-         FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS, TRIAL_PLAN]);
-    return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, p.price_paise, p.reseller_price_paise,
+      `INSERT INTO subscriptions (org_id, plan_id, status, seats, trial_ends_at, current_period_start, current_period_end, currency)
+       SELECT o.id, $4, 'trialing', $2, o.created_at + make_interval(days => $3), o.created_at, o.created_at + make_interval(days => $3),
+              CASE WHEN coalesce(o.signup_country, $5) = 'IN' THEN 'INR' ELSE 'USD' END
+         FROM organisations o WHERE o.id = $1 ON CONFLICT (org_id) DO NOTHING`, [orgId, TRIAL_SEATS, TRIAL_DAYS, TRIAL_PLAN, this.config.geo?.defaultCountry ?? "IN"]);
+    return (await q.query(`SELECT s.*, p.name AS plan_name, p.features, p.included_sends, p.mailbox_quota_mb, CASE WHEN s.currency = 'USD' THEN p.price_usd_cents ELSE p.price_paise END AS price_paise,
+               CASE WHEN s.currency = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END AS reseller_price_paise,
                o.reseller_org_id, o.suspended_at, o.suspended_reason, r.brand_name, r.support_email, r.status AS reseller_status, rs.status AS reseller_sub_status
         FROM subscriptions s JOIN plans p ON p.id = s.plan_id JOIN organisations o ON o.id = s.org_id
         LEFT JOIN resellers r ON r.org_id = o.reseller_org_id LEFT JOIN subscriptions rs ON rs.org_id = o.reseller_org_id
