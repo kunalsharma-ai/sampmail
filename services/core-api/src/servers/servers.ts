@@ -107,22 +107,26 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     return rows.filter((r) => !limit || limit.includes(r.id)).map((r) => this.view(r));
   }
 
-  async create(user: AuthUser, scope: Scope, a: WizardAnswers, ip: string | null) {
-    await this.guard(user, scope);
+  /**
+   * Adds a server from the wizard's answers. `user` null: SampMail itself (a machine it created in a cloud account),
+   * which brings the key pair the machine was created with.
+   */
+  async create(user: AuthUser | null, scope: Scope, a: WizardAnswers, ip: string | null, opts: { keys?: { publicKey: string; privateKey: string }; cloudMachineId?: string } = {}) {
+    if (user) await this.guard(user, scope);
     await this.checkDomains(scope, a.domains);
     const rec = recommend(a, { spfInclude: this.config.mail.spfInclude });
-    const keys = await this.remote.newKeyPair(`sampmail-${a.hostname}`);
+    const keys = opts.keys ?? await this.remote.newKeyPair(`sampmail-${a.hostname}`);
     const config = { answers: a, recommendation: rec };
     try {
       const s = await this.db.tx(async (c) => {
         const row = (await c.query(
-          `INSERT INTO mail_servers (org_id, name, kind, hosting, region, purpose, hostname, ipv4, ipv6, ssh_port, ssh_user, ssh_public_key, ssh_private_enc, sizing, domains, security, config, created_by)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$14,$15,$16,$17) RETURNING id`,
+          `INSERT INTO mail_servers (org_id, name, kind, hosting, region, purpose, hostname, ipv4, ipv6, ssh_port, ssh_user, ssh_public_key, ssh_private_enc, sizing, domains, security, config, created_by, cloud_machine_id)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$14,$15,$16,$17,$18) RETURNING id`,
           [scope.orgId, a.name, a.kind, a.hosting, a.region, a.purpose, a.hostname, a.ipv4, a.ipv6 ?? null, a.sshPort, a.sshUser, keys.publicKey,
-            { users: a.users, emailsPerDay: a.emailsPerDay, storageGb: a.storageGb }, a.domains, a.security, config, user.id])).rows[0];
+            { users: a.users, emailsPerDay: a.emailsPerDay, storageGb: a.storageGb }, a.domains, a.security, config, user?.id ?? null, opts.cloudMachineId ?? null])).rows[0];
         await c.query("UPDATE mail_servers SET ssh_private_enc = $2 WHERE id = $1", [row.id, seal(this.config.secretKey, keys.privateKey, `server-ssh:${row.id}`)]);
-        await c.query("INSERT INTO server_config_versions (server_id, version, config, note, created_by) VALUES ($1, 1, $2, 'Created with the server wizard', $3)", [row.id, config, user.id]);
-        await this.audit.record({ orgId: scope.orgId, actorId: user.id, action: "server.created", target: a.hostname, detail: { kind: a.kind, purpose: a.purpose, ipv4: a.ipv4 }, ip }, c);
+        await c.query("INSERT INTO server_config_versions (server_id, version, config, note, created_by) VALUES ($1, 1, $2, $3, $4)", [row.id, config, opts.cloudMachineId ? "Created in a cloud account by SampMail" : "Created with the server wizard", user?.id ?? null]);
+        await this.audit.record({ orgId: scope.orgId, actorId: user?.id ?? null, action: "server.created", target: a.hostname, detail: { kind: a.kind, purpose: a.purpose, ipv4: a.ipv4, cloudMachine: opts.cloudMachineId ?? null }, ip }, c);
         return row;
       });
       return this.view(await this.row(scope, s.id));
@@ -203,8 +207,8 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     return run;
   }
 
-  async validate(user: AuthUser, scope: Scope, id: string) {
-    await this.guard(user, scope, id);
+  async validate(user: AuthUser | null, scope: Scope, id: string) {
+    if (user) await this.guard(user, scope, id);
     const s = await this.row(scope, id);
     if (s.status === "deploying" || s.status === "validating") throw new ConflictException({ error: "busy", message: `The server is ${s.status === "deploying" ? "being deployed" : "being checked"} right now.` });
     await this.db.query("UPDATE mail_servers SET status = 'validating' WHERE id = $1", [id]);
@@ -226,8 +230,8 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
-  async deploy(user: AuthUser, scope: Scope, id: string, rollbackTo?: number) {
-    await this.guard(user, scope, id);
+  async deploy(user: AuthUser | null, scope: Scope, id: string, rollbackTo?: number) {
+    if (user) await this.guard(user, scope, id);
     const s = await this.row(scope, id);
     const blocker = this.deployBlocker(s);
     if (blocker) throw (this.runner ? new ConflictException({ error: "not_ready", message: blocker }) : new ServiceUnavailableException({ error: "provisioning_off", message: blocker }));
@@ -281,13 +285,17 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
       ck("smtp25", "Receives mail (25)", await smtpTls(s.ipv4, port(25), s.hostname, false, trustAnyCert)),
       ck("submission", "Mail apps send (587)", await smtpTls(s.ipv4, port(587), s.hostname, false, trustAnyCert)),
       ck("submissions", "Mail apps send (465)", await smtpTls(s.ipv4, port(465), s.hostname, true, trustAnyCert)),
-      ck("imaps", "Mail apps read (993)", await imapsGreeting(s.ipv4, port(993), s.hostname, trustAnyCert)),
     ];
+    const imaps = await imapsGreeting(s.ipv4, port(993), s.hostname, trustAnyCert);
+    checks.push({ ...ck("imaps", "Mail apps read (993)", imaps), ...(imaps.certExpires ? { data: { certExpires: new Date(imaps.certExpires).toISOString() } } : {}) });
     const cmd = this.config.serverChecks?.healthCommand ?? "/usr/local/bin/sampmail-health";
     const h = await this.remote.exec(this.target(s), `if [ "$(id -u)" = 0 ]; then ${cmd}; else sudo -n ${cmd}; fi`, 60_000);
     const down = h.stdout.split("\n").filter((l) => / down$/.test(l)).map((l) => l.split(" ")[0]);
-    checks.push(h.code === 0 ? { id: "services", title: "Services", status: "pass", message: h.stdout.trim().split("\n").join(", ") }
-      : { id: "services", title: "Services", status: "fail", message: down.length ? `Not running: ${down.join(", ")}.` : `Health check failed: ${(h.stderr || h.stdout).trim().slice(0, 300)}` });
+    const num = (k: string) => { const m = new RegExp(`^${k} (\\d+)$`, "m").exec(h.stdout); return m ? Number(m[1]) : null; };
+    // Read by self-healing (src/infra/healing.ts): which services are down, the Postfix queue and free disk.
+    const data = { reached: h.code !== 255 && !/Connection refused|timed out|No route|Permission denied|Host key verification/i.test(h.stderr), down, queue: num("queue"), diskFreePct: num("disk_free_pct") };
+    checks.push(h.code === 0 ? { id: "services", title: "Services", status: "pass", message: h.stdout.trim().split("\n").join(", "), data }
+      : { id: "services", title: "Services", status: "fail", message: down.length ? `Not running: ${down.join(", ")}.` : `Health check failed: ${(h.stderr || h.stdout).trim().slice(0, 300)}`, data });
     return checks;
   }
 
@@ -307,6 +315,24 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   private async healthAll() {
     const rows = (await this.db.query("SELECT id, org_id FROM mail_servers WHERE status IN ('deployed', 'degraded') AND (last_health_at IS NULL OR last_health_at < now() - make_interval(mins => $1))", [this.config.serverChecks?.healthMinutes ?? 10])).rows;
     for (const r of rows) await this.health(null, { orgId: r.org_id }, r.id).catch((e) => this.log.warn(`health ${r.id}: ${(e as Error).message}`));
+  }
+
+  /** Waits for a run to finish (self-healing re-checks a server after acting on it). */
+  async waitFor(runId: string, timeoutMs = 180_000) {
+    const until = Date.now() + timeoutMs;
+    for (;;) {
+      const r = await this.db.one("SELECT status, checks FROM server_runs WHERE id = $1", [runId]);
+      if (!r || r.status !== "running" || Date.now() > until) return r as { status: string; checks: Check[] } | null;
+      await new Promise((res) => setTimeout(res, 250));
+    }
+  }
+
+  /** Runs a command as root on a managed server (sudo when SampMail signs in as another user). Self-healing only. */
+  async runAsRoot(id: string, command: string, timeoutMs = 120_000) {
+    const s = await this.db.one(`SELECT ${COLS}, ssh_private_enc FROM mail_servers WHERE id = $1`, [id]);
+    if (!s?.ssh_host_key) return { code: 255, stdout: "", stderr: "SampMail hasn't reached this server yet (no pinned host key)." };
+    const q = `'${command.replace(/'/g, "'\\''")}'`;
+    return this.remote.exec(this.target(s), `if [ "$(id -u)" = 0 ]; then sh -c ${q}; else sudo -n sh -c ${q}; fi`, timeoutMs);
   }
 
   /** For mail servers' DKIM sync: the private keys of verified domains, to the relay token holder only. */

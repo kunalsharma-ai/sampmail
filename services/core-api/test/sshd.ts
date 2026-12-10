@@ -9,7 +9,7 @@ export const canRunSshd = (() => {
   return process.getuid?.() === 0;
 })();
 
-export async function startSshd(): Promise<{ port: number; user: string; keysFile: string; authorize: (publicKey: string) => void; stop: () => void }> {
+export async function startSshd(extraConfig: string[] = []): Promise<{ port: number; user: string; keysFile: string; authorize: (publicKey: string) => void; stop: () => void }> {
   const dir = mkdtempSync(join(tmpdir(), "sm-sshd-"));
   chmodSync(dir, 0o755);
   execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(dir, "host_ed25519")]);
@@ -17,7 +17,7 @@ export async function startSshd(): Promise<{ port: number; user: string; keysFil
   const port = 22000 + Math.floor(Math.random() * 10000);
   writeFileSync(join(dir, "sshd_config"), [
     `Port ${port}`, "ListenAddress 127.0.0.1", `HostKey ${join(dir, "host_ed25519")}`, `AuthorizedKeysFile ${join(dir, "authorized_keys")}`,
-    "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin prohibit-password", "UsePAM no", "StrictModes no", `PidFile ${join(dir, "pid")}`,
+    "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin prohibit-password", "UsePAM no", "StrictModes no", `PidFile ${join(dir, "pid")}`, ...extraConfig,
   ].join("\n") + "\n");
   execFileSync("mkdir", ["-p", "/run/sshd"]);
   const proc: ChildProcess = spawn("/usr/sbin/sshd", ["-D", "-e", "-f", join(dir, "sshd_config")], { stdio: "ignore" });
