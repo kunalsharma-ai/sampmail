@@ -3,6 +3,8 @@
  * Live mode is on when the app is built with NEXT_PUBLIC_SAMPMAIL_API_URL; otherwise every screen
  * uses clearly labelled simulated data (the shared preview runs this way).
  */
+import { t } from "./i18n";
+
 export const API_URL = (process.env.NEXT_PUBLIC_SAMPMAIL_API_URL ?? "").replace(/\/+$/, "");
 export const LIVE = API_URL !== "";
 
@@ -32,13 +34,13 @@ export async function api<T = any>(method: "GET" | "POST" | "PUT" | "PATCH" | "D
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new ApiError(0, "network", "Can't reach SampMail. Check your connection and try again.");
+    throw new ApiError(0, "network", t("Can't reach SampMail. Check your connection and try again."));
   }
   const text = await res.text();
   let data: any = null;
   try { data = text ? JSON.parse(text) : null; } catch { /* non-JSON error page */ }
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error ?? "error", data?.message && typeof data.message === "string" ? data.message : "Something went wrong on our side. Try again in a moment.", data?.fields ?? []);
+    throw new ApiError(res.status, data?.error ?? "error", data?.message && typeof data.message === "string" ? data.message : t("Something went wrong on our side. Try again in a moment."), data?.fields ?? []);
   }
   return data as T;
 }

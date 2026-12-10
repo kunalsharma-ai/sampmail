@@ -17,9 +17,11 @@ export interface Prefs {
   motion: "auto" | "off";
   favourites: Route[];
   hiddenWidgets: string[];
+  /** Interface language code, or "" to follow the device (see lib/i18n.tsx). */
+  lang: string;
 }
 
-const DEFAULT_PREFS: Prefs = { theme: "aurora", mode: "simple", fontSize: "normal", motion: "auto", favourites: ["inbox", "create-email"], hiddenWidgets: [] };
+const DEFAULT_PREFS: Prefs = { theme: "aurora", mode: "simple", fontSize: "normal", motion: "auto", favourites: ["inbox", "create-email"], hiddenWidgets: [], lang: "" };
 const KEY = "sampmail.prefs.v1";
 
 interface Store {
