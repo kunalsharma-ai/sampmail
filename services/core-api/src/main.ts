@@ -9,6 +9,7 @@ import { BillingWorker } from "./billing/billing.js";
 import { AutomationWorker } from "./automation/automation.js";
 import { AiWorker } from "./ai/worker.js";
 import { DeliveryGuard } from "./reports/intelligence.js";
+import { LaterWorker } from "./webmail/later.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
@@ -22,6 +23,7 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(AiWorker).start();
   app.get(DeliveryGuard).start();
   app.get(BillingWorker).start();
+  app.get(LaterWorker).start();
 }
 if (config.smtpSubmission) await app.get(SmtpSubmission).start();
 console.log(`SampMail ${config.product} API listening on :${config.port}`);
