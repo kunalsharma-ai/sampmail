@@ -21,13 +21,16 @@
     "@types/smtp-server": "^3.5.13",
     "jose": "^6.3.1",
     "mailauth": "^8.2.1",
-    "typescript": "5.9"
+    "typescript": "5.9",
+    "xml-crypto": "^6.4.0"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
+    "@node-saml/node-saml": "^5.2.0",
     "@simplewebauthn/server": "^14.2.0",
+    "@xmldom/xmldom": "^0.8.15",
     "html-to-text": "^10.0.1",
     "imapflow": "^2.12.2",
     "ioredis": "^5.11.1",

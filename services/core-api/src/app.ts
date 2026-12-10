@@ -19,6 +19,11 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use("/v1/relay/shared", raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
   // Replies written in a shared inbox can be long threads.
   app.use(/^\/v1\/orgs\/[^/]+\/(conversations\/[^/]+\/(reply|notes)|inboxes\/[^/]+\/conversations)$/, json({ limit: "1mb" }));
+  // SAML providers post their signed answer as a form; single sign-on settings can carry a provider's metadata XML.
+  app.use(/^\/v1\/auth\/saml\/[^/]+\/acs$/, urlencoded({ extended: false, limit: "1mb" }));
+  app.use(/^\/v1\/orgs\/[^/]+\/sso$/, json({ limit: "1200kb" }));
+  // SCIM clients (Microsoft Entra ID, Okta…) send application/scim+json.
+  app.use("/v1/scim/v2", json({ type: ["application/scim+json", "application/json"], limit: "1mb" }));
   // One-click unsubscribe (RFC 8058) posts a form body.
   app.use("/v1/unsubscribe", urlencoded({ extended: false, limit: "10kb" }));
   // Gateway webhooks are signed over the exact bytes sent, so they're kept raw.

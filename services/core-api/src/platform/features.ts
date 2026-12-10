@@ -96,6 +96,10 @@ const RULES: Rule[] = [
   { re: /^\/v1\/orgs\/([^/]+)\/(ai|kb)(\/|$)/, any: ["ai"], plan: true },
   { re: /^\/v1\/orgs\/([^/]+)\/sso$/, any: ["sso"], plan: true },
   { re: /^\/v1\/auth\/sso\//, any: ["sso"] },
+  { re: /^\/v1\/orgs\/([^/]+)\/scim(\/|$)/, any: ["sso"], plan: true },
+  { re: /^\/v1\/auth\/saml\//, any: ["sso"] },
+  // Provisioning (SCIM) is part of single sign-on; its plan check uses the token's organisation (scim.ts).
+  { re: /^\/v1\/scim\//, any: ["sso"] },
   { re: /^\/v1\/webmail(\/|$)/, any: ["webmail"] },
   { re: /^\/v1\/auth\/(passkeys|passkeys\/options|passkey|passkey\/options)$/, any: ["passkeys"], methods: ["POST"] },
   { re: /^\/v1\/orgs$/, any: ["newOrganisations"], methods: ["POST"] },
