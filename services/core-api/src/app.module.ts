@@ -59,6 +59,9 @@ import { DeliveryGuard, IntelligenceController, IntelligenceService } from "./re
 import { DEFAULT_ATTACHMENT_BYTES, WebmailController, WebmailService } from "./webmail/webmail.js";
 import { MailSettingsController, MailSettingsService } from "./webmail/settings.js";
 import { LaterController, LaterService, LaterWorker } from "./webmail/later.js";
+import { DavStore } from "./dav/store.js";
+import { DavServer } from "./dav/server.js";
+import { WorkspaceController, WorkspaceService } from "./dav/workspace.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
 
@@ -97,7 +100,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController],
+      controllers: [WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
@@ -106,8 +109,8 @@ export class AppModule {
         { provide: Throttle, useFactory: () => (config.redisUrl ? new RedisThrottle(config.redisUrl) : new MemoryThrottle()) },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_INTERCEPTOR, useClass: FeatureGate },
-        FeatureSwitches, GeoService, FxRates, ServersService, PlatformAccess, StaffService, RolesService,
-        LaterService, LaterWorker, AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, MailSettingsService, ListsService, CampaignsService, CampaignWorker, SegmentsService, ContactsService, IntelligenceService, DeliveryGuard, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, AddonsService, ResellerService, PlatformService, AiService, AiModels, AiRegistryService, DocumentsService, EvalService, EmployeesService, StudioService, AiWorker, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
+        FeatureSwitches, GeoService, FxRates, PlatformAccess, StaffService, RolesService, ServersService,
+        LaterService, LaterWorker, DavStore, DavServer, WorkspaceService, AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, MailSettingsService, ListsService, CampaignsService, CampaignWorker, SegmentsService, ContactsService, IntelligenceService, DeliveryGuard, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, AddonsService, ResellerService, PlatformService, AiService, AiModels, AiRegistryService, DocumentsService, EvalService, EmployeesService, StudioService, AiWorker, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
       ],
       exports: [CONFIG],
     };

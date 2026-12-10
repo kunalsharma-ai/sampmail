@@ -3,6 +3,7 @@ import { NestFactory } from "@nestjs/core";
 import { json, raw, urlencoded } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
+import { DavServer } from "./dav/server.js";
 import type { Config } from "./config.js";
 import type { DnsResolver } from "./domains/dns-checker.js";
 
@@ -32,6 +33,10 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use("/v1/unsubscribe", urlencoded({ extended: false, limit: "10kb" }));
   // Gateway webhooks are signed over the exact bytes sent, so they're kept raw.
   app.use("/v1/payments/razorpay/webhook", raw({ type: () => true, limit: "1mb" }));
+  // CardDAV and CalDAV for phones and mail apps (contacts, calendars, tasks). Outside /v1: clients expect plain WebDAV paths.
+  app.use(["/dav", "/.well-known/carddav", "/.well-known/caldav"], raw({ type: () => true, limit: "3mb" }), (req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
+    app.get(DavServer).handle(req, res).catch(next);
+  });
   app.useBodyParser("json", { limit: "100kb" });
   // Bounce and complaint reports from the relay arrive as raw email.
   app.useBodyParser("raw", { type: ["message/rfc822", "text/plain"], limit: "2mb" });
