@@ -120,9 +120,9 @@ test("only the platform team manages pools; addresses are used once deployed", a
 });
 
 test("OTP mail uses the otp pool, spread over its servers, and fails over when one doesn't answer", async () => {
+  // Servers are picked at random: keep sending until both have had mail (a fixed count fails now and then).
   const seen = new Set<string>();
-  // The spread follows each message's (random) id, so send until both servers have had mail, within reason.
-  for (let i = 0; i < 40 && (i < 6 || seen.size < 2); i++) {
+  for (let i = 0; i < 40 && seen.size < 2; i++) {
     const m = await sendAndDeliver();
     assert.equal(m.status, "accepted"); assert.equal(m.pool, "otp"); assert.equal(m.got?.pool, "otp", "Postfix picks the address by this header");
     assert.ok(["mx-a", "mx-b"].includes(m.got!.via)); seen.add(m.got!.via);
@@ -130,13 +130,14 @@ test("OTP mail uses the otp pool, spread over its servers, and fails over when o
   assert.equal(seen.size, 2, "both servers get mail");
 
   await db.query("UPDATE mail_servers SET relay_port = 1 WHERE id = $1", [S.a]); // nothing listens on port 1
-  // Until a message tries the dead server first, nothing is marked down; afterwards every message still lands on mx-b.
-  for (let i = 0; i < 40; i++) {
+  // Servers are picked at random, so keep sending until the dead one has been tried (each send still lands on mx-b).
+  let h: { down: boolean } | undefined;
+  for (let i = 0; i < 30 && !h; i++) {
     const m = await sendAndDeliver();
     assert.equal(m.status, "accepted"); assert.equal(m.got?.via, "mx-b");
-    if (i >= 3 && (await db.query("SELECT 1 FROM relay_health WHERE target = $1", [S.a])).rowCount) break;
+    if (i >= 3) h = (await db.query("SELECT failures, down_until > now() AS down FROM relay_health WHERE target = $1", [S.a])).rows[0];
   }
-  const h = (await db.query("SELECT failures, down_until > now() AS down FROM relay_health WHERE target = $1", [S.a])).rows[0];
+  assert.ok(h, "the dead relay was tried");
   assert.equal(h.down, true, "the dead relay is skipped for a while");
   const ev = (await db.query("SELECT count(*)::int AS n FROM message_events WHERE type = 'relay_unreachable'")).rows[0].n;
   assert.ok(ev >= 1);
