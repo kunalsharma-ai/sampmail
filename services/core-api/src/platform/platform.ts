@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { BadRequestException, Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Inject, Injectable, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { z } from "zod";
@@ -243,6 +244,46 @@ export class PlatformService {
     return this.listPlans(user);
   }
 
+  /** Add-on prices, and dedicated IPs customers have bought that the hosting team still has to assign. */
+  async addons(user: AuthUser) {
+    this.check(user); this.cloud();
+    const prices = (await this.db.query("SELECT kind, name, unit, unit_size, per_seat, price_paise, price_usd_cents, plans, max_quantity, active, sort FROM addon_prices ORDER BY sort")).rows;
+    const ips = (await this.db.query(
+      `SELECT a.org_id, o.name AS org_name, a.quantity, coalesce(a.assigned, '{}') AS assigned, a.updated_at
+         FROM org_addons a JOIN organisations o ON o.id = a.org_id WHERE a.kind = 'ip' AND (a.quantity > 0 OR cardinality(coalesce(a.assigned, '{}')) > 0) ORDER BY a.updated_at`)).rows;
+    return { prices, ips };
+  }
+
+  async updateAddon(user: AuthUser, kind: string, b: z.infer<typeof AddonBody>, ip: string | null) {
+    this.check(user); this.cloud();
+    const before = await this.db.one("SELECT name, price_paise, price_usd_cents, max_quantity, active FROM addon_prices WHERE kind = $1", [kind]);
+    if (!before) throw new NotFoundException({ error: "not_found", message: "No such add-on." });
+    await this.db.query("UPDATE addon_prices SET name = coalesce($2, name), price_paise = $3, price_usd_cents = $4, max_quantity = coalesce($5, max_quantity), active = $6 WHERE kind = $1",
+      [kind, b.name ?? null, b.pricePaise, b.priceUsdCents, b.maxQuantity ?? null, b.active]);
+    await this.audit.record({ actorId: user.id, action: "platform.addon_updated", target: kind, detail: { before, after: b }, ip });
+    return this.addons(user);
+  }
+
+  /** The hosting team records the dedicated IPs it has set up for an organisation. */
+  async assignIps(user: AuthUser, orgId: string, ips: string[], ip: string | null) {
+    this.check(user); this.cloud();
+    const a = await this.db.one("SELECT quantity FROM org_addons WHERE org_id = $1 AND kind = 'ip'", [orgId]);
+    if (!a) throw new NotFoundException({ error: "not_found", message: "This organisation hasn't bought a dedicated IP." });
+    if (ips.length > a.quantity) throw new BadRequestException({ error: "too_many", message: `They bought ${a.quantity} dedicated IP${a.quantity === 1 ? "" : "s"}.`, fields: [{ field: "ips", problem: `At most ${a.quantity}.` }] });
+    await this.db.query("UPDATE org_addons SET assigned = $2, updated_at = now() WHERE org_id = $1 AND kind = 'ip'", [orgId, ips]);
+    await this.audit.record({ orgId, actorId: user.id, action: "platform.ips_assigned", detail: { ips }, ip });
+    return this.addons(user);
+  }
+
+  /** Seats a reseller's clients must hold in total to keep wholesale prices. */
+  async setResellerMinimum(user: AuthUser, orgId: string, minSeats: number, ip: string | null) {
+    this.check(user); this.cloud();
+    const r = await this.db.one("UPDATE resellers SET min_seats = $2, updated_at = now() WHERE org_id = $1 RETURNING brand_name", [orgId, minSeats]);
+    if (!r) throw new NotFoundException({ error: "not_found", message: "No such reseller." });
+    await this.audit.record({ orgId, actorId: user.id, action: "platform.reseller_minimum", detail: { minSeats }, ip });
+    return { orgId, minSeats };
+  }
+
   /** The plan terms an older client may leave out: only the ones sent are changed. */
   private async setTerms(id: string, b: Partial<Record<keyof typeof TERMS, unknown>>) {
     const keys = (Object.keys(TERMS) as (keyof typeof TERMS)[]).filter((k) => b[k] !== undefined);
@@ -325,6 +366,8 @@ const NewPlanBody = z.object({ ...planFields, id: z.string().regex(/^[a-z][a-z0-
   .refine(resellerBelowList, belowList)
   .refine((b) => b.pricePaise === null || b.priceUsdCents != null, { message: "Set the US$ price too: customers outside India pay in US dollars.", path: ["priceUsdCents"] });
 const FeatureBody = z.object({ enabled: z.boolean() });
+const AddonBody = z.object({ name: z.string().trim().min(1).max(60).optional(), pricePaise: paise, priceUsdCents: paise, maxQuantity: z.number().int().min(1).max(100_000).optional(), active: z.boolean() });
+const ipAddress = z.string().trim().refine((x) => isIP(x) !== 0, "Enter an IPv4 or IPv6 address.");
 
 @Controller("platform")
 export class PlatformController {
@@ -338,6 +381,10 @@ export class PlatformController {
   @Get("users") users(@CurrentUser() u: AuthUser, @Query("q") q = "", @Query("page") pg?: string) { return this.p.users(u, String(q).slice(0, 100), page(pg)); }
   @Post("users/:id/disabled") @HttpCode(200) disable(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(DisableBody)) b: z.infer<typeof DisableBody>, @Req() r: Request) { return this.p.disableUser(u, id, b.disable, clientIp(r)); }
   @Get("plans") plans(@CurrentUser() u: AuthUser) { return this.p.listPlans(u); }
+  @Get("addons") addons(@CurrentUser() u: AuthUser) { return this.p.addons(u); }
+  @Put("addons/:kind") updateAddon(@CurrentUser() u: AuthUser, @Param("kind") k: string, @Body(new Zod(AddonBody)) b: z.infer<typeof AddonBody>, @Req() r: Request) { return this.p.updateAddon(u, k, b, clientIp(r)); }
+  @Put("orgs/:id/ips") assignIps(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(z.object({ ips: z.array(ipAddress).max(100) }))) b: { ips: string[] }, @Req() r: Request) { return this.p.assignIps(u, id, b.ips, clientIp(r)); }
+  @Put("resellers/:id/minimum") resellerMinimum(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(z.object({ minSeats: z.number().int().min(0).max(100_000) }))) b: { minSeats: number }, @Req() r: Request) { return this.p.setResellerMinimum(u, id, b.minSeats, clientIp(r)); }
   @Post("plans") createPlan(@CurrentUser() u: AuthUser, @Body(new Zod(NewPlanBody)) b: z.infer<typeof NewPlanBody>, @Req() r: Request) { return this.p.createPlan(u, b, clientIp(r)); }
   @Delete("plans/:id") deletePlan(@CurrentUser() u: AuthUser, @Param("id") id: string, @Req() r: Request) { return this.p.deletePlan(u, id, clientIp(r)); }
   @Get("features") features(@CurrentUser() u: AuthUser) { return this.p.features(u); }

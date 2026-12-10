@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ArrowLeft, Check, CircleAlert, FileText, Printer, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, CircleAlert, FileText, HardDrive, Minus, Plus, Printer, RefreshCw, Send, Server, Sparkles } from "lucide-react";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { api, ApiError, serverMeta } from "@/lib/api";
@@ -166,6 +166,8 @@ function PlanTab({ o, plans, onChanged, goDetails }: { o: Overview; plans: Plan[
         </section>
       </div>
 
+      {!o.managedBy && <Addons o={o} onChanged={onChanged} />}
+
       {!o.managedBy && <div className="flex items-center gap-3 flex-wrap">
         <div className="tabs" role="radiogroup" aria-label="Billing cycle">
           <button role="radio" aria-checked={cycle === "monthly"} aria-selected={cycle === "monthly"} className="tab" onClick={() => setCycle("monthly")}>Monthly</button>
@@ -206,6 +208,69 @@ function PlanTab({ o, plans, onChanged, goDetails }: { o: Overview; plans: Plan[
         </form>
       )}
     </div>
+  );
+}
+
+interface Addon { kind: "sends" | "storage" | "ip" | "ai"; name: string; unit: string; unitSize: number; perSeat: boolean; price: number; maxQuantity: number; quantity: number; pendingQuantity: number | null; assigned: string[]; available: boolean; reason: string | null }
+interface AddonList { currency: Currency; seats: number; cycle: Cycle; periodEnd: string; addons: Addon[]; change?: "added" | "none" | "scheduled"; invoice?: { id: string; number: string } | null }
+const ADDON_LOOK: Record<Addon["kind"], [typeof Send, string, string]> = { sends: [Send, "#315CF5", "#00CFE8"], storage: [HardDrive, "#00CFA6", "#00CFE8"], ip: [Server, "#875CFF", "#FF7185"], ai: [Sparkles, "#E7C58B", "#FF7185"] };
+
+/** Add-ons: more applies at once (the rest of the period is invoiced now); less waits for the next renewal. */
+function Addons({ o, onChanged }: { o: Overview; onChanged: (o: Overview) => void }) {
+  const { orgId } = useSession();
+  const { notify } = useStore();
+  const [a, setA] = useState<AddonList | null>(null);
+  const [want, setWant] = useState<Record<string, number>>({});
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(async () => { try { const x = await api<AddonList>("GET", `/orgs/${orgId}/billing/addons`); setA(x); setWant({}); } catch (e) { setErr(errText(e)); } }, [orgId]);
+  useEffect(() => { void load(); }, [load, o]);
+  if (!a) return err ? <div role="alert" className="tone-danger text-[14px]">{err}</div> : null;
+  const cur = a.currency;
+  const save = async (x: Addon) => {
+    const q = want[x.kind] ?? x.quantity;
+    setBusy(x.kind); setErr(null);
+    try {
+      const r = await api<AddonList>("PUT", `/orgs/${orgId}/billing/addons/${x.kind}`, { quantity: q });
+      setA(r); setWant({});
+      notify(r.change === "added" ? `${x.name}: ${q} now${r.invoice ? `. Invoice ${r.invoice.number} covers the rest of this period` : ""}.` : r.change === "scheduled" ? `${x.name} goes down to ${q} on ${day(a.periodEnd)}.` : "Nothing changed.");
+      onChanged(await api<Overview>("GET", `/orgs/${orgId}/billing`));
+    } catch (e) { setErr(errText(e)); } finally { setBusy(null); }
+  };
+  return (
+    <section className="glass p-5 grid gap-4" aria-label="Add-ons">
+      <div className="flex flex-wrap items-baseline gap-2"><b className="text-[18px] flex-1">Add-ons</b><span className="text-[13px] muted">Prices are per month{a.cycle === "yearly" ? ", billed with your yearly plan" : ""}{cur === "INR" ? ", plus GST" : ""}. Adding more is charged now for the rest of this period; taking some away applies on {day(a.periodEnd)}.</span></div>
+      {err && <div role="alert" className="tone-danger text-[14px]">{err}</div>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+        {a.addons.map((x) => {
+          const [Icon, c1, c2] = ADDON_LOOK[x.kind];
+          const q = want[x.kind] ?? x.quantity;
+          const each = x.price * (x.perSeat ? a.seats : 1);
+          const extra = q - x.quantity;
+          return (
+            <div key={x.kind} className="rounded-[18px] p-4 grid gap-3 content-start" style={{ background: `linear-gradient(135deg, ${c1}22, ${c2}14)`, border: `1px solid ${c1}55` }} data-addon={x.kind}>
+              <div className="flex items-center gap-3">
+                <span className="grid place-items-center w-10 h-10 rounded-[12px] shrink-0" style={{ background: `linear-gradient(135deg, ${c1}, ${c2})`, color: "#fff" }}><Icon size={19} /></span>
+                <div className="grid"><b>{x.name}</b><span className="text-[12px] muted">{x.unit}</span></div>
+              </div>
+              <div><span className="display text-[22px] font-extrabold">{money(x.price, cur)}</span><span className="text-[13px] muted"> {x.perSeat ? "per user " : ""}a month</span>{x.perSeat && <div className="text-[12px] faint">{money(each, cur)} a month for your {a.seats} users</div>}</div>
+              {x.available || x.quantity > 0 ? (
+                <div className="flex items-center gap-2">
+                  <button className="btn btn-sm" aria-label={`Fewer: ${x.name}`} disabled={q <= 0} onClick={() => setWant({ ...want, [x.kind]: Math.max(0, q - 1) })}><Minus size={14} /></button>
+                  <input className="input w-[70px] text-center" aria-label={`${x.name} quantity`} type="number" min={0} max={x.maxQuantity} value={q} onChange={(e) => setWant({ ...want, [x.kind]: Math.max(0, Math.min(x.maxQuantity, Number(e.target.value) || 0)) })} />
+                  <button className="btn btn-sm" aria-label={`More: ${x.name}`} disabled={q >= x.maxQuantity || !x.available} onClick={() => setWant({ ...want, [x.kind]: q + 1 })}><Plus size={14} /></button>
+                  {q !== x.quantity && <button className="btn btn-sm btn-primary" disabled={busy === x.kind} onClick={() => void save(x)}>{extra > 0 ? "Add" : "Reduce"}</button>}
+                </div>
+              ) : <span className="chip justify-self-start">{x.reason}</span>}
+              {extra > 0 && <span className="text-[12px]">+{money(extra * each, cur)} a month; the rest of this period is invoiced now.</span>}
+              {extra < 0 && <span className="text-[12px]">Goes down on {day(a.periodEnd)}; you keep what you've paid for until then.</span>}
+              {x.pendingQuantity !== null && <span className="text-[12px] tone-warn">Going down to {x.pendingQuantity} on {day(a.periodEnd)}.</span>}
+              {x.kind === "ip" && x.quantity > 0 && <span className="text-[12px] muted">{x.assigned.length ? <>Your IP{x.assigned.length === 1 ? "" : "s"}: <span className="mono">{x.assigned.join(", ")}</span></> : "Our hosting team is setting it up; the address shows here when it's ready."}</span>}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

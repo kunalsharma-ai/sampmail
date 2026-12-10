@@ -99,13 +99,17 @@ export class PlanService {
       : s.status === "cancelled" ? "This organisation's plan was cancelled. Choose a plan in Billing to start again."
       : null;
     const trialing = s.status === "trialing";
+    // Add-ons bought on a paid plan: more sends, AI actions and mailbox storage.
+    const add = trialing ? {} : Object.fromEntries((await q.query(
+      "SELECT a.kind, a.quantity * p.unit_size AS extra FROM org_addons a JOIN addon_prices p ON p.kind = a.kind WHERE a.org_id = $1 AND a.quantity > 0", [orgId])).rows.map((r) => [r.kind, Number(r.extra)])) as Record<string, number>;
+    const sends = trialing ? TRIAL_SENDS : includedSendsFor(s, s.seats);
     const w = trialing ? { start: s.current_period_start, end: s.current_period_end } : allowanceWindow(s.current_period_start);
     return {
-      plan: { id: s.plan_id, name: s.plan_name, features: s.features, mailbox_quota_mb: s.mailbox_quota_mb },
+      plan: { id: s.plan_id, name: s.plan_name, features: s.features, mailbox_quota_mb: s.mailbox_quota_mb + (add.storage ?? 0) },
       status: trialOver ? "expired" : s.status, seats: s.seats,
-      includedSends: trialing ? TRIAL_SENDS : includedSendsFor(s, s.seats),
+      includedSends: sends === null ? null : sends + (add.sends ?? 0),
       periodStart: s.current_period_start, periodEnd: s.current_period_end, windowStart: w.start, windowEnd: w.end,
-      aiActions: s.ai_actions_per_seat === null ? null : s.ai_actions_per_seat * s.seats,
+      aiActions: s.ai_actions_per_seat === null ? null : s.ai_actions_per_seat * s.seats + (add.ai ?? 0),
       cycle: s.billing_cycle, blocked,
     };
   }

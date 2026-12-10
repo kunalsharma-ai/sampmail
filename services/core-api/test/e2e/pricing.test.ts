@@ -122,7 +122,7 @@ test("an Indian organisation stays on the rupee list with GST; the country can c
 });
 
 test("the platform overview keeps rupees and dollars apart; plans need a US$ price", async () => {
-  const ops = (await call("POST", "/auth/register", undefined, { email: "ops@sampmail.example", name: "Ops", password: "a long enough passphrase" })).body.token;
+  const ops = S.ops = (await call("POST", "/auth/register", undefined, { email: "ops@sampmail.example", name: "Ops", password: "a long enough passphrase" })).body.token;
   await db.query("UPDATE users SET totp_enabled = true WHERE email = 'ops@sampmail.example'");
   const o = (await call("GET", "/platform/overview", ops)).body;
   assert.equal(o.billing.usd.mrr_cents, 1497, "yearly: the list rate per month"); assert.equal(o.billing.mrr_paise, 174500); assert.equal(o.billing.usd.open_cents, 17964);
@@ -160,4 +160,83 @@ test("plan terms: monthly costs more, a switch to yearly starts next period, sen
   // Business offers SSO, but making it the only way in needs Pro.
   const sso = await call("PUT", `/orgs/${org}/sso`, t, { protocol: "oidc", issuer: "https://idp.terms.example", clientId: "x", clientSecret: "y", domains: ["terms.example"], enabled: true, enforce: true });
   assert.equal(sso.status, 402, JSON.stringify(sso.body)); assert.equal(sso.body.error, "plan_feature");
+});
+
+test("add-ons: more applies now and is charged for the rest of the period; less waits; the IP is for Pro", async () => {
+  const t = (await call("POST", "/auth/register", undefined, { email: "ana@addons.example", name: "Ana", password: "a long enough passphrase" })).body.token;
+  const org = (await call("POST", "/orgs", t, { name: "Addons Ltd" }, "IN")).body.id;
+  assert.equal((await call("PUT", `/orgs/${org}/billing/addons/sends`, t, { quantity: 1 })).body.error, "plan_needed", "add-ons go with a paid plan");
+  await call("PUT", `/orgs/${org}/billing/profile`, t, { legalName: "Addons Ltd", address: "2 Ring Rd, Delhi", country: "IN", stateCode: "07", email: "ac@addons.example" });
+  await call("POST", `/orgs/${org}/billing/subscription`, t, { planId: "business", seats: 5 });
+
+  const list = (await call("GET", `/orgs/${org}/billing/addons`, t)).body;
+  const by = Object.fromEntries(list.addons.map((a: any) => [a.kind, a]));
+  assert.equal(by.sends.price, 15000); assert.equal(by.ai.price, 9900); assert.equal(by.storage.perSeat, true);
+  assert.equal(by.ip.available, false); assert.match(by.ip.reason, /Pro/);
+  assert.equal((await call("PUT", `/orgs/${org}/billing/addons/ip`, t, { quantity: 1 })).body.error, "plan_feature");
+
+  const sends = (await call("PUT", `/orgs/${org}/billing/addons/sends`, t, { quantity: 2 })).body;
+  assert.equal(sends.change, "added"); assert.ok(sends.invoice, "charged now");
+  const inv = (await call("GET", `/orgs/${org}/billing/invoices/${sends.invoice.id}`, t)).body;
+  assert.ok(inv.subtotal_paise > 29000 && inv.subtotal_paise <= 30000, `2 × ₹150 for (almost) the whole month: ${inv.subtotal_paise}`);
+  assert.match(inv.lines[0].description, /Extra sends: 2 × 10,000 emails a month/);
+  await call("PUT", `/orgs/${org}/billing/addons/ai`, t, { quantity: 1 });
+  const storage = (await call("PUT", `/orgs/${org}/billing/addons/storage`, t, { quantity: 1 })).body;
+  const sinv = (await call("GET", `/orgs/${org}/billing/invoices/${storage.invoice.id}`, t)).body;
+  assert.equal(sinv.lines[0].quantity, 5, "storage is per mailbox: 5 seats");
+  let b = (await call("GET", `/orgs/${org}/billing`, t)).body;
+  assert.equal(b.usage.includedSends, 10000 + 20000); assert.equal(b.usage.aiActions, 5 * 200 + 1000);
+
+  const less = (await call("PUT", `/orgs/${org}/billing/addons/sends`, t, { quantity: 0 })).body;
+  assert.equal(less.change, "scheduled"); assert.equal(less.addons.find((a: any) => a.kind === "sends").pendingQuantity, 0);
+  b = (await call("GET", `/orgs/${org}/billing`, t)).body;
+  assert.equal(b.usage.includedSends, 30000, "kept until the period ends");
+  await db.query("UPDATE subscriptions SET current_period_end = now() - interval '1 minute' WHERE org_id = $1", [org]);
+  await billing.tick();
+  const renewal = (await call("GET", `/orgs/${org}/billing/invoices`, t)).body[0];
+  const rinv = (await call("GET", `/orgs/${org}/billing/invoices/${renewal.id}`, t)).body;
+  const descs = rinv.lines.map((l: any) => l.description).join(" | ");
+  assert.match(descs, /Business plan/); assert.match(descs, /Extra AI actions/); assert.match(descs, /Extra mailbox storage/); assert.doesNotMatch(descs, /Extra sends/);
+  assert.equal(rinv.subtotal_paise, 5 * 17900 + 9900 + 5 * 3000);
+  b = (await call("GET", `/orgs/${org}/billing`, t)).body;
+  assert.equal(b.usage.includedSends, 10000);
+
+  // The platform team prices add-ons and records the dedicated IPs it sets up.
+  const ops = S.ops;
+  const pa = (await call("GET", "/platform/addons", ops)).body;
+  assert.equal(pa.prices.length, 4);
+  const upd = await call("PUT", "/platform/addons/sends", ops, { pricePaise: 14000, priceUsdCents: 190, active: true });
+  assert.equal(upd.status, 200); assert.equal(upd.body.prices.find((x: any) => x.kind === "sends").price_paise, 14000);
+  const riya = (await db.query("SELECT id FROM organisations WHERE name = 'Riya Stores'")).rows[0].id;
+  await db.query("UPDATE invoices SET status = 'paid', paid_at = now() WHERE org_id = $1", [riya]);
+  const rt = (await call("POST", "/auth/login", undefined, { email: "riya@shop.example", password: "a long enough passphrase" })).body.token;
+  assert.equal((await call("PUT", `/orgs/${riya}/billing/addons/ip`, rt, { quantity: 1 })).body.change, "added", "Pro can have a dedicated IP");
+  assert.equal((await call("GET", "/platform/addons", ops)).body.ips[0].quantity, 1);
+  assert.equal((await call("PUT", `/platform/orgs/${riya}/ips`, ops, { ips: ["203.0.113.10", "203.0.113.11"] })).status, 400, "only as many as bought");
+  assert.equal((await call("PUT", `/platform/orgs/${riya}/ips`, ops, { ips: ["not-an-ip"] })).status, 400);
+  assert.deepEqual((await call("PUT", `/platform/orgs/${riya}/ips`, ops, { ips: ["203.0.113.10"] })).body.ips[0].assigned, ["203.0.113.10"]);
+});
+
+test("resellers keep wholesale prices from 25 client seats; below that clients are at list price", async () => {
+  const t = (await call("POST", "/auth/register", undefined, { email: "rex@partner.example", name: "Rex", password: "a long enough passphrase" })).body.token;
+  const org = (await call("POST", "/orgs", t, { name: "Partner Co" }, "IN")).body.id;
+  await call("PUT", `/orgs/${org}/billing/profile`, t, { legalName: "Partner Co", address: "3 Hill Rd, Mumbai", country: "IN", stateCode: "27", email: "ac@partner.example" });
+  await call("POST", `/orgs/${org}/billing/subscription`, t, { planId: "business", seats: 1 });
+  assert.equal((await call("POST", `/orgs/${org}/billing/subscription`, t, { planId: "business", seats: 1, cycle: "yearly" })).body.error, undefined);
+  await call("POST", `/orgs/${org}/reseller`, t, { brandName: "Partner Mail", brandColour: "#315CF5", supportEmail: "help@partner.example" });
+  const ops = S.ops;
+  await call("POST", `/platform/resellers/${org}/status`, ops, { status: "active" });
+  const resellerYearly = await call("POST", `/orgs/${org}/billing/subscription`, t, { planId: "business", seats: 1, cycle: "yearly" });
+  assert.equal(resellerYearly.body.error, "reseller_monthly");
+
+  const small = (await call("POST", `/orgs/${org}/reseller/clients`, t, { name: "Tiny Client", ownerEmail: "o@tiny.example", planId: "business", seats: 5 })).body;
+  const inv1 = (await call("GET", `/orgs/${org}/billing/invoices/${small.invoice.id}`, t)).body;
+  assert.match(inv1.lines[0].description, /list price: below the reseller minimum/); assert.equal(inv1.lines[0].unit_paise, 14900);
+  const big = (await call("POST", `/orgs/${org}/reseller/clients`, t, { name: "Big Client", ownerEmail: "o@big.example", planId: "business", seats: 20 })).body;
+  const inv2 = (await call("GET", `/orgs/${org}/billing/invoices/${big.invoice.id}`, t)).body;
+  assert.match(inv2.lines[0].description, /reseller price/); assert.equal(inv2.lines[0].unit_paise, 9900, "25 seats in total: wholesale");
+  const ov = (await call("GET", `/orgs/${org}/reseller`, t)).body;
+  assert.deepEqual(ov.minimum, { seats: 25, min: 25 });
+  assert.equal((await call("PUT", `/platform/resellers/${org}/minimum`, ops, { minSeats: 10 })).status, 200);
+  assert.equal((await call("GET", `/orgs/${org}/reseller`, t)).body.minimum.min, 10);
 });

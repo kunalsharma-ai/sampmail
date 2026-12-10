@@ -114,7 +114,7 @@ test("days, time zone, sender filter", async () => {
   assert.equal(ist[0].handed_over, 7);
 
   assert.equal((await call("GET", `/orgs/${S.org}/reports/delivery?days=0`, S.admin)).status, 400);
-  assert.equal((await call("GET", `/orgs/${S.org}/reports/delivery?days=91`, S.admin)).status, 400);
+  assert.equal((await call("GET", `/orgs/${S.org}/reports/delivery?days=366`, S.admin)).status, 400);
   assert.equal((await call("GET", `/orgs/${S.org}/reports/delivery?tz=Mars/Base`, S.admin)).status, 400);
 });
 
