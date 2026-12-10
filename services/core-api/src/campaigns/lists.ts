@@ -7,6 +7,9 @@ import { AccessService, CAN } from "../orgs/access.service.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
 import { AutomationEnroller } from "../automation/automation.js";
+import { ATTRIBUTE_KEY, knownTimezones } from "./segments.js";
+
+export type Person = { email: string; name: string; attributes?: Record<string, string>; timezone?: string | null };
 
 const PAGE = 50;
 const MAX_IMPORT_ROWS = 50_000;
@@ -48,13 +51,20 @@ export function contactsFromCsv(csv: string) {
   if (emailCol < 0) throw new BadRequestException({ error: "no_email_column", message: "Couldn't find an email column. Name the column “email”." });
   const nameCol = hasHeader ? head.findIndex((h, i) => i !== emailCol && /^(full ?name|name)$/.test(h)) : rows[0].length > 1 ? (emailCol === 0 ? 1 : 0) : -1;
   const first = hasHeader ? head.findIndex((h) => /^first ?name$/.test(h)) : -1, last = hasHeader ? head.findIndex((h) => /^(last ?name|surname)$/.test(h)) : -1;
-  const contacts = new Map<string, { email: string; name: string }>();
+  // Every other column becomes a contact field (country, city, plan …); a "timezone" column sets the person's time zone.
+  const tzCol = hasHeader ? head.findIndex((h) => /^(time ?zone|tz)$/.test(h)) : -1;
+  const fieldCols = hasHeader ? head.map((h, i) => [i, h.normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").replace(/^(\d)/, "f_$1").slice(0, 40)] as const)
+    .filter(([i, k]) => ![emailCol, nameCol, first, last, tzCol].includes(i) && ATTRIBUTE_KEY.test(k)).slice(0, 30) : [];
+  const contacts = new Map<string, Person>();
   const invalid: { line: number; value: string }[] = [];
   rows.slice(hasHeader ? 1 : 0).forEach((r, i) => {
     const email = (r[emailCol] ?? "").trim().toLowerCase();
     if (!EMAIL.test(email) || email.length > 254) { invalid.push({ line: i + (hasHeader ? 2 : 1), value: (r[emailCol] ?? "").slice(0, 100) }); return; }
     const name = (nameCol >= 0 ? r[nameCol] ?? "" : [first >= 0 ? r[first] : "", last >= 0 ? r[last] : ""].join(" ")).replace(/[\r\n]+/g, " ").trim().slice(0, 120);
-    contacts.set(email, { email, name });
+    const attributes: Record<string, string> = {};
+    for (const [i, k] of fieldCols) { const v = (r[i] ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 500); if (v) attributes[k] = v; }
+    const timezone = tzCol >= 0 ? (r[tzCol] ?? "").trim() || null : null;
+    contacts.set(email, { email, name, attributes, timezone });
   });
   return { contacts: [...contacts.values()], invalid };
 }
@@ -115,7 +125,7 @@ export class ListsService {
     const total = (await this.db.one(`SELECT count(*)::int AS n FROM list_members m JOIN contacts c ON c.id = m.contact_id WHERE ${where.join(" AND ")}`, params))!.n;
     params.push(PAGE, (q.page - 1) * PAGE);
     const rows = (await this.db.query(
-      `SELECT c.id, c.email, c.name, m.status, m.source, m.added_at, m.unsubscribed_at,
+      `SELECT c.id, c.email, c.name, c.timezone, c.attributes, m.status, m.source, m.added_at, m.unsubscribed_at,
               (SELECT s.reason FROM suppressions s WHERE s.org_id = c.org_id AND s.email = c.email) AS suppressed
          FROM list_members m JOIN contacts c ON c.id = m.contact_id
         WHERE ${where.join(" AND ")} ORDER BY m.added_at DESC, c.email LIMIT $${params.length - 1} OFFSET $${params.length}`, params)).rows;
@@ -125,17 +135,22 @@ export class ListsService {
   /**
    * Adds contacts to a list. People who unsubscribed from this list stay unsubscribed: a new import can't sign them up again.
    */
-  async add(user: AuthUser, orgId: string, id: string, people: { email: string; name: string }[], source: string, ip: string | null, invalid: { line: number; value: string }[] = []) {
+  async add(user: AuthUser, orgId: string, id: string, people: Person[], source: string, ip: string | null, invalid: { line: number; value: string }[] = []) {
     const l = await this.list(user, orgId, id, CAN.manageCampaigns);
     if (people.length > MAX_IMPORT_ROWS) throw new BadRequestException({ error: "too_many_rows", message: `Import at most ${MAX_IMPORT_ROWS.toLocaleString("en")} contacts at a time.` });
+    // A time zone PostgreSQL doesn't know is left out (and counted), so sending at local time can always use it.
+    const zones = await knownTimezones(this.db.pool);
+    let unknownTimezones = 0;
+    for (const p of people) if (p.timezone && !zones.has(p.timezone)) { p.timezone = null; unknownTimezones++; }
     const res = await this.db.tx(async (c) => {
       let added = 0, already = 0, keptUnsubscribed = 0, started = 0;
       for (let i = 0; i < people.length; i += 1000) {
         const chunk = people.slice(i, i + 1000);
         const ids = (await c.query(
-          `INSERT INTO contacts (org_id, email, name) SELECT $1, e, n FROM unnest($2::citext[], $3::text[]) AS t(e, n)
-           ON CONFLICT (org_id, email) DO UPDATE SET name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE contacts.name END
-           RETURNING id`, [orgId, chunk.map((p) => p.email), chunk.map((p) => p.name)])).rows.map((r) => r.id);
+          `INSERT INTO contacts (org_id, email, name, attributes, timezone) SELECT $1, e, n, a::jsonb, z FROM unnest($2::citext[], $3::text[], $4::text[], $5::text[]) AS t(e, n, a, z)
+           ON CONFLICT (org_id, email) DO UPDATE SET name = CASE WHEN EXCLUDED.name <> '' THEN EXCLUDED.name ELSE contacts.name END,
+             attributes = contacts.attributes || EXCLUDED.attributes, timezone = coalesce(EXCLUDED.timezone, contacts.timezone)
+           RETURNING id`, [orgId, chunk.map((p) => p.email), chunk.map((p) => p.name), chunk.map((p) => JSON.stringify(p.attributes ?? {})), chunk.map((p) => p.timezone ?? null)])).rows.map((r) => r.id);
         const r = (await c.query(
           `WITH ins AS (INSERT INTO list_members (list_id, contact_id, source) SELECT $1, unnest($2::uuid[]), $3 ON CONFLICT DO NOTHING RETURNING contact_id)
            SELECT (SELECT count(*) FROM ins)::int AS added, (SELECT coalesce(array_agg(contact_id), '{}') FROM ins) AS new_ids,
@@ -144,7 +159,7 @@ export class ListsService {
         // New members start any active "joined this list" automations.
         started += await this.enroller.listJoined(c, id, r.new_ids);
       }
-      return { added, alreadyInList: already - keptUnsubscribed, keptUnsubscribed, automationsStarted: started };
+      return { added, alreadyInList: already - keptUnsubscribed, keptUnsubscribed, automationsStarted: started, unknownTimezones };
     });
     await this.audit.record({ orgId, actorId: user.id, action: "list.contacts_added", target: l.name, detail: { ...res, invalid: invalid.length, source }, ip });
     return { ...res, invalid: invalid.length, invalidExamples: invalid.slice(0, 20) };
