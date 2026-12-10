@@ -15311,8 +15311,7 @@
                     "maxLength": 300
                   },
                   "permissions": {
-                    "maxItems": 23,
-        "maxItems": 24,
+                    "maxItems": 25,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -15339,9 +15338,9 @@
                         "reseller.manage",
                         "servers.manage",
                         "compliance.manage",
-                        "data.export"
-        "backups.manage",
-        "threats.manage",
+                        "data.export",
+                        "threats.manage",
+                        "backups.manage"
                       ]
                     }
                   }
@@ -15418,8 +15417,7 @@
                     "maxLength": 300
                   },
                   "permissions": {
-                    "maxItems": 23,
-        "maxItems": 24,
+                    "maxItems": 25,
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -15446,9 +15444,9 @@
                         "reseller.manage",
                         "servers.manage",
                         "compliance.manage",
-                        "data.export"
-        "backups.manage",
-        "threats.manage",
+                        "data.export",
+                        "threats.manage",
+                        "backups.manage"
                       ]
                     }
                   }
@@ -23044,22 +23042,6 @@
         "summary": "Start · playground",
         "tags": [
           "playground"
-        "/v1/portal/attachments/{index}": {,
-        "operationId": "Portal_file",
-        "summary": "File · portal › attachments",
-        "portal",
-        "parameters": [,
-        "name": "index",
-        "in": "path",
-        "required": true,
-        "schema": {,
-        "type": "string",
-        "security": [],
-        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint.",
-        "/v1/portal/code": {,
-        "operationId": "Portal_code",
-        "summary": "Code · portal › code",
-        "portal",
         ],
         "requestBody": {
           "required": true,
@@ -23081,10 +23063,6 @@
                     ]
                   }
                 }
-        "token": {,
-        "pattern": "^smc_[A-Za-z0-9_-]{20, 80}$",
-        "required": [,
-        "token",
               }
             }
           }
@@ -23094,7 +23072,6 @@
             "session": []
           }
         ],
-        "security": [],
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
@@ -23133,32 +23110,6 @@
             "session": []
           }
         ],
-        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint.",
-        "/v1/portal/message": {,
-        "get": {,
-        "operationId": "Portal_read",
-        "summary": "Read · portal › message",
-        "portal",
-        "security": [],
-        "responses": {,
-        "200": {,
-        "description": "Success. Creating endpoints may answer 201 or 202.",
-        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint.",
-        "/v1/portal/reply": {,
-        "operationId": "Portal_reply",
-        "summary": "Reply · portal › reply",
-        "portal",
-        "requestBody": {,
-        "content": {,
-        "application/json": {,
-        "type": "object",
-        "properties": {,
-        "text": {,
-        "minLength": 1,
-        "maxLength": 50000,
-        "required": [,
-        "text",
-        "security": [],
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
@@ -23170,66 +23121,205 @@
             "$ref": "#/components/responses/Forbidden"
           }
         }
-        "400": {,
-        "$ref": "#/components/responses/Invalid",
-        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint.",
-        "/v1/portal/start": {,
-        "post": {,
+      }
+    },
+    "/v1/portal/attachments/{index}": {
+      "get": {
+        "operationId": "Portal_file",
+        "summary": "File · portal › attachments",
+        "tags": [
+          "portal"
+        ],
+        "parameters": [
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/portal/code": {
+      "post": {
+        "operationId": "Portal_code",
+        "summary": "Code · portal › code",
+        "tags": [
+          "portal"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^smc_[A-Za-z0-9_-]{20,80}$"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/portal/message": {
+      "get": {
+        "operationId": "Portal_read",
+        "summary": "Read · portal › message",
+        "tags": [
+          "portal"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/portal/reply": {
+      "post": {
+        "operationId": "Portal_reply",
+        "summary": "Reply · portal › reply",
+        "tags": [
+          "portal"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "text": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 50000
+                  }
+                },
+                "required": [
+                  "text"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/portal/start": {
+      "post": {
         "operationId": "Portal_start",
         "summary": "Start · portal › start",
-        "tags": [,
-        "portal",
+        "tags": [
+          "portal"
         ],
-        "requestBody": {,
-        "required": true,
-        "content": {,
-        "application/json": {,
-        "schema": {,
-        "type": "object",
-        "properties": {,
-        "token": {,
-        "type": "string",
-        "pattern": "^smc_[A-Za-z0-9_-]{20, 80}$",
-        "required": [,
-        "token",
-        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^smc_[A-Za-z0-9_-]{20,80}$"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
         "security": [],
-        "responses": {,
-        "200": {,
-        "description": "Success. Creating endpoints may answer 201 or 202.",
-        "400": {,
-        "$ref": "#/components/responses/Invalid",
-        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint.",
-        "/v1/portal/verify": {,
-        "post": {,
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/portal/verify": {
+      "post": {
         "operationId": "Portal_verify",
         "summary": "Verify · portal › verify",
-        "tags": [,
-        "portal",
+        "tags": [
+          "portal"
         ],
-        "requestBody": {,
-        "required": true,
-        "content": {,
-        "application/json": {,
-        "schema": {,
-        "type": "object",
-        "properties": {,
-        "token": {,
-        "type": "string",
-        "pattern": "^smc_[A-Za-z0-9_-]{20, 80}$",
-        "code": {,
-        "type": "string",
-        "maxLength": 100,
-        "required": [,
-        "token",
-        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "pattern": "^smc_[A-Za-z0-9_-]{20,80}$"
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
         "security": [],
-        "responses": {,
-        "200": {,
-        "description": "Success. Creating endpoints may answer 201 or 202.",
-        "400": {,
-        "$ref": "#/components/responses/Invalid",
-        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint.",
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
       }
     },
     "/v1/pricing": {

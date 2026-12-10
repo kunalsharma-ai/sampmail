@@ -5,6 +5,7 @@
 The full machine-readable description is [openapi.json](openapi.json) (OpenAPI 3.1, 450 operations). A running API serves the same
         424 operations). A running API serves the same,
         453 operations). A running API serves the same,
+        474 operations). A running API serves the same,
 document at `GET /v1/openapi.json`, so tools like Swagger UI, Postman or an SDK generator can read it directly.
 Request bodies are the JSON Schemas of the exact validation each endpoint uses.
 
