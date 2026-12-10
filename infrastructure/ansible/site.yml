@@ -15,7 +15,7 @@
           - sampmail_db.host is defined and sampmail_db.password is defined
           - sampmail_api_url is defined
           - sampmail_relay_token is defined and sampmail_relay_token | length >= 24
-        fail_msg: "Set sampmail_hostname, sampmail_db (host, name, user, password), sampmail_api_url and sampmail_relay_token (see group_vars/all.example.yml)."
+        fail_msg: "Set sampmail_hostname, sampmail_db (host, name, user, password), sampmail_api_url and sampmail_relay_token (see group_vars.example.yml)."
     - name: Supported systems only
       ansible.builtin.assert:
         that:
