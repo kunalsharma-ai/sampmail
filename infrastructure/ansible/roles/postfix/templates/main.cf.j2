@@ -42,6 +42,10 @@ smtp_tls_protocols = >=TLSv1.2
 smtp_tls_loglevel = 1
 smtp_tls_CApath = /etc/ssl/certs
 smtp_tls_session_cache_database = btree:${data_directory}/smtp_scache
+{% if mta_sts_outbound %}
+# Domains that publish MTA-STS get verified TLS (or the mail waits).
+smtp_tls_policy_maps = socketmap:inet:127.0.0.1:8461:postfix
+{% endif %}
 tls_preempt_cipherlist = yes
 
 # People sign in through Dovecot, and can only send as themselves and their aliases.

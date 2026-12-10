@@ -8,7 +8,11 @@ export interface Config {
   /** Product this deployment serves. Core and Cloud run as separate deployments. */
   product: "core" | "cloud";
   /** DNS values customers must publish. Set by whoever operates the mail servers. */
-  mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string };
+  mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string;
+    /** MTA-STS: the host that serves https://mta-sts.<domain>/.well-known/mta-sts.txt; customers CNAME to it. */
+    mtaStsHost?: string | null;
+    /** TLS-RPT: where receivers send TLS reports (https://…/v1/tls-reports or mailto:…). */
+    tlsRptRua?: string | null };
   sessionHours: number;
   /** Web app origins allowed to call the API from a browser (exact match). Empty means none. */
   corsOrigins: string[];
@@ -102,6 +106,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       spfInclude: need("MAIL_SPF_INCLUDE"),
       mxHosts: need("MAIL_MX_HOSTS").split(",").map((s) => s.trim()).filter(Boolean),
       dmarcReportTo: need("MAIL_DMARC_REPORT_TO"),
+      mtaStsHost: env.MTA_STS_HOST?.trim().toLowerCase() || null,
+      tlsRptRua: env.TLSRPT_RUA?.trim() || (env.PUBLIC_API_URL ? `${env.PUBLIC_API_URL.replace(/\/+$/, "")}/v1/tls-reports` : null),
     },
     sessionHours: Number(env.SESSION_HOURS ?? 12),
     relay: env.SMTP_RELAY_HOST ? {

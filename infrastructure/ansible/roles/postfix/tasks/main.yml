@@ -4,6 +4,27 @@
     state: present
   environment: { DEBIAN_FRONTEND: noninteractive }
 
+# Outgoing mail honours other domains' MTA-STS policies (RFC 8461): Postfix asks this resolver which domains
+# require verified TLS.
+- name: MTA-STS resolver for outgoing mail
+  when: mta_sts_outbound
+  block:
+    - ansible.builtin.apt: { name: postfix-mta-sts-resolver, state: present }
+      environment: { DEBIAN_FRONTEND: noninteractive }
+    - ansible.builtin.copy:
+        dest: /etc/mta-sts-daemon.yml
+        mode: "0644"
+        content: |
+          # Managed by SampMail.
+          host: 127.0.0.1
+          port: 8461
+          reuse_port: true
+          shutdown_timeout: 20
+          cache: { type: internal, options: { cache_size: 10000 } }
+          default_zone: { strict_testing: false, timeout: 4 }
+      register: mtasts_conf
+    - ansible.builtin.service: { name: postfix-mta-sts-resolver, state: "{{ 'restarted' if mtasts_conf.changed else 'started' }}", enabled: true }
+
 - name: Lookup folder
   ansible.builtin.file: { path: /etc/postfix/pgsql, state: directory, mode: "0750", group: postfix }
 
