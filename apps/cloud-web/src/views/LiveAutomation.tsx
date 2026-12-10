@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Clock, GitBranch, Mail, Pause, Pencil, Play, Plus, RefreshCw, Trash2, UserPlus, X, Zap } from "lucide-react";
+import { ArrowLeft, Pause, Pencil, Play, Plus, RefreshCw, Sparkles, Trash2, UserPlus, X } from "lucide-react";
+import { blank, Builder, fromEditor, stepTitle, toEditor, type Step } from "./WorkflowBuilder";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import { api, ApiError, API_URL, type MailModule } from "@/lib/api";
@@ -9,14 +10,11 @@ import { InfoButton } from "@/components/InfoButton";
 
 /** Live automation: sequences of emails, waits and checks, started by joining a list or by an app's event. */
 
-type Step =
-  | { type: "email"; subject: string; html: string; text?: string; to: string }
-  | { type: "wait"; amount: number; unit: "minutes" | "hours" | "days" }
-  | { type: "condition"; check: "subscribed" | "data_equals"; field?: string; value?: string };
-interface Stats { active: number; completed: number; stopped: number; emails: number; accepted: number; bounced: number; complained: number; emailsByStep: Record<string, number> }
+interface Stats { active: number; completed: number; stopped: number; emails: number; accepted: number; bounced: number; complained: number; emailsByStep: Record<string, number>;
+  reachedByStep: Record<string, number>; opened: number; clicked: number }
 interface Automation {
   id: string; name: string; status: "draft" | "active" | "paused"; trigger_type: "list_joined" | "event"; list_id: string | null; list_name: string | null; event_name: string | null;
-  module_id: string; module_name: string; from_email: string; steps: Step[]; once_per_contact: boolean; created_at: string; activated_at: string | null; stats: Stats;
+  module_id: string; module_name: string; from_email: string; steps: Step[]; once_per_contact: boolean; track: boolean; created_at: string; activated_at: string | null; stats: Stats;
 }
 interface Run { id: string; email: string; name: string; step: number; status: "active" | "completed" | "stopped"; stop_reason: string | null; next_at: string; created_at: string }
 interface RunDetail extends Run { data: Record<string, string>; events: { step: number | null; type: string; detail: string; at: string }[] }
@@ -26,9 +24,8 @@ const STATUS: Record<Automation["status"], [string, string]> = { draft: ["Draft"
 const errText = (e: unknown) => (e as ApiError).message ?? "Something went wrong.";
 const when = (s: string | null) => (s ? new Date(s).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
 const fmt = (n: number) => n.toLocaleString("en-IN");
+const branch = (t: string | number) => t === "next" ? "carry on" : t === "stop" ? "stop" : t === "end" ? "finish" : `step ${Number(t) + 1}`;
 const trigger = (a: Pick<Automation, "trigger_type" | "list_name" | "event_name">) => a.trigger_type === "list_joined" ? `When someone joins “${a.list_name ?? "(deleted list)"}”` : `When an app reports “${a.event_name}”`;
-const stepText = (s: Step) => s.type === "email" ? `Email “${s.subject || "(no subject)"}”${s.to !== "contact" ? ` to ${s.to}` : ""}` : s.type === "wait" ? `Wait ${s.amount} ${s.amount === 1 ? s.unit.replace(/s$/, "") : s.unit}` : s.check === "subscribed" ? "Stop unless still subscribed" : `Stop unless ${s.field || "…"} is “${s.value ?? ""}”`;
-const ICON = { email: Mail, wait: Clock, condition: GitBranch };
 
 function Field({ id, label, hint, error, children }: { id: string; label: string; hint?: string; error?: string; children: ReactNode }) {
   return <div className="field grid gap-1"><label htmlFor={id}>{label}</label>{children}{hint && !error && <span className="text-[12px] faint">{hint}</span>}{error && <span className="text-[13px] tone-danger">{error}</span>}</div>;
@@ -50,7 +47,7 @@ export function LiveAutomation() {
         <h1 className="text-[32px] font-extrabold">Automation</h1><InfoButton id="automation" />
         <span className="chip tone-ok"><span className="dot" /> Live</span>
       </div>
-      <p className="muted mt-1 max-w-[780px]">Emails that go out by themselves: a welcome series when someone joins a list, or lifecycle emails when one of your apps reports an event. Steps run in order; waits pause a person, checks stop them early.</p>
+      <p className="muted mt-1 max-w-[780px]">Emails that go out by themselves: a welcome series when someone joins a list, or lifecycle emails when one of your apps reports an event. Build the flow by dragging steps; checks branch on opens, clicks and contact details. Or describe it in words and SampMail's own AI drafts it for you to review.</p>
       {editing ? <Editor initial={editing === "new" ? null : editing} onDone={(a) => { setEditing(null); if (a) setOpen(a.id); void load(); }} />
         : open ? <Detail id={open} canManage={canManage} onBack={() => { setOpen(null); void load(); }} onEdit={setEditing} />
         : (
@@ -76,12 +73,6 @@ export function LiveAutomation() {
 }
 const Stat = ({ n, label }: { n: number; label: string }) => <div><div className="font-bold text-[16px]">{fmt(n)}</div><div className="faint">{label}</div></div>;
 
-const blank: Record<Step["type"], () => Step> = {
-  email: () => ({ type: "email", subject: "", html: "<p>Hi {{first_name}},</p>\n<p></p>", to: "contact" }),
-  wait: () => ({ type: "wait", amount: 1, unit: "days" }),
-  condition: () => ({ type: "condition", check: "subscribed" }),
-};
-
 function Editor({ initial, onDone }: { initial: Automation | null; onDone: (a: Automation | null) => void }) {
   const { orgId } = useSession();
   const { notify } = useStore();
@@ -93,84 +84,74 @@ function Editor({ initial, onDone }: { initial: Automation | null; onDone: (a: A
   const [event, setEvent] = useState(initial?.event_name ?? "");
   const [moduleId, setModuleId] = useState(initial?.module_id ?? "");
   const [once, setOnce] = useState(initial?.once_per_contact ?? true);
-  const [steps, setSteps] = useState<Step[]>(initial?.steps ?? [blank.email()]);
+  const [track, setTrack] = useState(initial?.track ?? true);
+  const [steps, setSteps] = useState(() => toEditor(initial?.steps ?? [blank.email()]));
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [describe, setDescribe] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [aiNotes, setAiNotes] = useState<string[]>([]);
+  const [aiErr, setAiErr] = useState<string | null>(null);
   useEffect(() => {
     api<MailModule[]>("GET", `/orgs/${orgId}/modules`).then((m) => { setMods(m); setModuleId((x) => x || m[0]?.id || ""); }).catch((e) => setErr(e));
     api<ContactList[]>("GET", `/orgs/${orgId}/lists`).then((l) => { setLists(l); setListId((x) => x || l[0]?.id || ""); }).catch((e) => setErr(e));
   }, [orgId]);
-  const put = (i: number, s: Step) => setSteps((x) => x.map((y, j) => (j === i ? s : y)));
-  const move = (i: number, d: -1 | 1) => setSteps((x) => { const y = [...x]; [y[i], y[i + d]] = [y[i + d], y[i]]; return y; });
   const fe = (k: string) => err?.fields.find((f) => f.field === k || f.field.startsWith(`${k}.`))?.problem;
+  const { steps: saved, problems } = fromEditor(steps);
+  const draft = async (e: FormEvent) => {
+    e.preventDefault(); setDrafting(true); setAiErr(null); setAiNotes([]);
+    try {
+      const d = await api<{ name: string; trigger: { type: "list_joined"; listId: string } | { type: "event"; event: string }; moduleId: string | null; steps: Step[]; notes: string[] }>("POST", `/orgs/${orgId}/automations/from-text`, { text: describe });
+      setName(d.name); setTtype(d.trigger.type);
+      if (d.trigger.type === "list_joined") setListId(d.trigger.listId); else setEvent(d.trigger.event);
+      if (d.moduleId && !moduleId) setModuleId(d.moduleId);
+      setSteps(() => toEditor(d.steps)); setAiNotes(d.notes);
+    } catch (x) { setAiErr(errText(x)); } finally { setDrafting(false); }
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
-    const body = { name, moduleId, oncePerContact: once, trigger: ttype === "list_joined" ? { type: ttype, listId } : { type: ttype, event }, steps };
+    const body = { name, moduleId, oncePerContact: once, track, trigger: ttype === "list_joined" ? { type: ttype, listId } : { type: ttype, event }, steps: saved };
     try {
       const a = initial ? await api<Automation>("PATCH", `/orgs/${orgId}/automations/${initial.id}`, body) : await api<Automation>("POST", `/orgs/${orgId}/automations`, body);
       notify("Saved. Switch it on when you're ready."); onDone(a);
     } catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
   };
+  const triggerText = ttype === "list_joined" ? `someone joins “${lists?.find((l) => l.id === listId)?.name ?? "…"}”` : `an app reports “${event || "…"}”`;
   return (
-    <form onSubmit={submit} className="grid gap-4 mt-5" noValidate>
+    <div className="grid gap-4 mt-5">
       <div className="flex items-center gap-2"><button type="button" className="btn btn-sm" onClick={() => onDone(null)}><ArrowLeft size={14} /> Back</button><b className="text-[18px]">{initial ? "Edit automation" : "New automation"}</b></div>
       {mods?.length === 0 && <div role="note" className="glass p-3 text-[14px] tone-warn">Create a sender first under Transactional Emails (a module sending from a verified domain).</div>}
-      <div className="glass p-4 grid gap-3">
-        <Field id="au-name" label="Name (only you see this)" error={fe("name")}><input id="au-name" className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
-        <fieldset className="grid gap-2"><legend className="text-[14px] font-semibold mb-1">Starts</legend>
-          <label className="flex gap-2 items-center"><input type="radio" name="au-trigger" checked={ttype === "list_joined"} onChange={() => setTtype("list_joined")} /> When someone joins a list</label>
-          {ttype === "list_joined" && <Field id="au-list" label="List" error={fe("trigger")}><select id="au-list" className="input" value={listId} onChange={(e) => setListId(e.target.value)}>{(lists ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>}
-          <label className="flex gap-2 items-center"><input type="radio" name="au-trigger" checked={ttype === "event"} onChange={() => setTtype("event")} /> When one of your apps reports an event</label>
-          {ttype === "event" && <Field id="au-event" label="Event name" hint="Your app sends it to /v1/events with a module API key. Data it sends can be used as {{placeholders}}." error={fe("trigger")}>
-            <input id="au-event" className="input mono" value={event} onChange={(e) => setEvent(e.target.value)} placeholder="user.registered" /></Field>}
-        </fieldset>
-        <div className="grid sm:grid-cols-2 gap-3 items-end">
-          <Field id="au-module" label="Emails are sent from" error={fe("moduleId")}><select id="au-module" className="input" value={moduleId} onChange={(e) => setModuleId(e.target.value)}>{(mods ?? []).map((m) => <option key={m.id} value={m.id}>{m.from_name} &lt;{m.from_email}&gt;</option>)}</select></Field>
-          <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} /> Each person goes through it only once</label>
+      <form className="glass p-4 grid gap-2" onSubmit={draft} aria-label="Describe the workflow">
+        <label htmlFor="au-describe" className="font-semibold flex items-center gap-2"><Sparkles size={16} aria-hidden="true" /> Describe it, and SampMail's AI drafts the flow</label>
+        <textarea id="au-describe" className="input min-h-[70px]" value={describe} onChange={(e) => setDescribe(e.target.value)}
+          placeholder="When someone joins “Panel members”, send a welcome email, wait 3 days, and if they didn't open it send a reminder. If they opened it, set stage to engaged." />
+        <div className="flex gap-2 items-center flex-wrap"><button className="btn btn-sm" type="submit" disabled={drafting || describe.trim().length < 10}>{drafting ? "Drafting…" : "Draft the flow"}</button>
+          <span className="text-[12px] faint">Runs on SampMail's own model server; nothing is sent to an outside AI. Replaces the steps below; nothing is saved until you save.</span></div>
+        {aiErr && <span role="alert" className="text-[13px] tone-danger">{aiErr}</span>}
+        {aiNotes.length > 0 && <ul role="status" className="text-[13px] tone-info m-0 pl-5">{aiNotes.map((n) => <li key={n}>{n}</li>)}</ul>}
+      </form>
+      <form onSubmit={submit} className="grid gap-4" noValidate>
+        <div className="glass p-4 grid gap-3">
+          <Field id="au-name" label="Name (only you see this)" error={fe("name")}><input id="au-name" className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+          <fieldset className="grid gap-2"><legend className="text-[14px] font-semibold mb-1">Starts</legend>
+            <label className="flex gap-2 items-center"><input type="radio" name="au-trigger" checked={ttype === "list_joined"} onChange={() => setTtype("list_joined")} /> When someone joins a list</label>
+            {ttype === "list_joined" && <Field id="au-list" label="List" error={fe("trigger")}><select id="au-list" className="input" value={listId} onChange={(e) => setListId(e.target.value)}>{(lists ?? []).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>}
+            <label className="flex gap-2 items-center"><input type="radio" name="au-trigger" checked={ttype === "event"} onChange={() => setTtype("event")} /> When one of your apps reports an event</label>
+            {ttype === "event" && <Field id="au-event" label="Event name" hint="Your app sends it to /v1/events with a module API key. Data it sends can be used as {{placeholders}}." error={fe("trigger")}>
+              <input id="au-event" className="input mono" value={event} onChange={(e) => setEvent(e.target.value)} placeholder="user.registered" /></Field>}
+          </fieldset>
+          <div className="grid sm:grid-cols-3 gap-3 items-end">
+            <Field id="au-module" label="Emails are sent from" error={fe("moduleId")}><select id="au-module" className="input" value={moduleId} onChange={(e) => setModuleId(e.target.value)}>{(mods ?? []).map((m) => <option key={m.id} value={m.id}>{m.from_name} &lt;{m.from_email}&gt;</option>)}</select></Field>
+            <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={once} onChange={(e) => setOnce(e.target.checked)} /> Each person goes through it only once</label>
+            <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={track} onChange={(e) => setTrack(e.target.checked)} /> Count opens and clicks (needed for open/click checks)</label>
+          </div>
         </div>
-      </div>
-
-      <ol className="list-none m-0 p-0 grid gap-2" aria-label="Steps">
-        <li className="glass p-3 flex items-center gap-2 text-[14px]"><Zap size={16} aria-hidden="true" /> {ttype === "list_joined" ? `Someone joins “${lists?.find((l) => l.id === listId)?.name ?? "…"}”` : `An app reports “${event || "…"}”`}</li>
-        {steps.map((s, i) => { const I = ICON[s.type]; return (
-          <li key={i} className="glass p-3 grid gap-2" aria-label={`Step ${i + 1}`}>
-            <div className="flex items-center gap-2"><I size={16} aria-hidden="true" /><b className="flex-1">Step {i + 1}: {s.type === "email" ? "Send an email" : s.type === "wait" ? "Wait" : "Check"}</b>
-              <button type="button" className="icon-btn" aria-label={`Move step ${i + 1} up`} disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={14} /></button>
-              <button type="button" className="icon-btn" aria-label={`Move step ${i + 1} down`} disabled={i === steps.length - 1} onClick={() => move(i, 1)}><ArrowDown size={14} /></button>
-              <button type="button" className="icon-btn" aria-label={`Remove step ${i + 1}`} onClick={() => setSteps((x) => x.filter((_, j) => j !== i))}><X size={14} /></button></div>
-            {s.type === "email" && <>
-              <div className="grid sm:grid-cols-[200px_1fr] gap-2">
-                <Field id={`st-${i}-to`} label="To"><select id={`st-${i}-to`} className="input" value={s.to === "contact" ? "contact" : "team"} onChange={(e) => put(i, { ...s, to: e.target.value === "contact" ? "contact" : "" })}>
-                  <option value="contact">The person</option><option value="team">Someone on my team</option></select></Field>
-                {s.to !== "contact" ? <Field id={`st-${i}-addr`} label="Team address" error={fe(`steps.${i}.to`)}><input id={`st-${i}-addr`} className="input" type="email" value={s.to} onChange={(e) => put(i, { ...s, to: e.target.value })} /></Field>
-                  : <Field id={`st-${i}-subject`} label="Subject" error={fe(`steps.${i}.subject`)}><input id={`st-${i}-subject`} className="input" value={s.subject} onChange={(e) => put(i, { ...s, subject: e.target.value })} /></Field>}
-              </div>
-              {s.to !== "contact" && <Field id={`st-${i}-subject`} label="Subject" error={fe(`steps.${i}.subject`)}><input id={`st-${i}-subject`} className="input" value={s.subject} onChange={(e) => put(i, { ...s, subject: e.target.value })} /></Field>}
-              <Field id={`st-${i}-html`} label="Email (HTML)" hint={`Placeholders: {{first_name}}, {{name}}, {{email}}${ttype === "event" ? ", and any data your app sends, like {{panel_id}}" : ""}. Emails to the person get an unsubscribe link.`} error={fe(`steps.${i}.html`)}>
-                <textarea id={`st-${i}-html`} className="input mono text-[13px] min-h-[120px]" value={s.html} onChange={(e) => put(i, { ...s, html: e.target.value })} spellCheck={false} /></Field>
-            </>}
-            {s.type === "wait" && <div className="flex gap-2 items-end">
-              <Field id={`st-${i}-amount`} label="Wait for"><input id={`st-${i}-amount`} className="input w-[100px]" type="number" min={1} max={365} value={s.amount} onChange={(e) => put(i, { ...s, amount: Math.max(1, Number(e.target.value) || 1) })} /></Field>
-              <label htmlFor={`st-${i}-unit`} className="sr-only">Unit</label>
-              <select id={`st-${i}-unit`} className="input" value={s.unit} onChange={(e) => put(i, { ...s, unit: e.target.value as "days" })}><option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option></select>
-            </div>}
-            {s.type === "condition" && <div className="grid sm:grid-cols-3 gap-2 items-end">
-              <Field id={`st-${i}-check`} label="Carry on only if" error={fe(`steps.${i}.check`)}><select id={`st-${i}-check`} className="input" value={s.check} onChange={(e) => put(i, { ...s, check: e.target.value as "subscribed" })}>
-                <option value="subscribed">they're still subscribed to the list</option><option value="data_equals">a data field has a value</option></select></Field>
-              {s.check === "data_equals" && <>
-                <Field id={`st-${i}-field`} label="Data field" error={fe(`steps.${i}.field`)}><input id={`st-${i}-field`} className="input mono" value={s.field ?? ""} onChange={(e) => put(i, { ...s, field: e.target.value })} placeholder="country" /></Field>
-                <Field id={`st-${i}-value`} label="Is"><input id={`st-${i}-value`} className="input" value={s.value ?? ""} onChange={(e) => put(i, { ...s, value: e.target.value })} placeholder="IN" /></Field>
-              </>}
-            </div>}
-          </li>); })}
-      </ol>
-      <div className="flex gap-2 flex-wrap"><span className="text-[14px] muted self-center">Add a step:</span>
-        <button type="button" className="btn btn-sm" onClick={() => setSteps((x) => [...x, blank.email()])}><Mail size={14} /> Email</button>
-        <button type="button" className="btn btn-sm" onClick={() => setSteps((x) => [...x, blank.wait()])}><Clock size={14} /> Wait</button>
-        <button type="button" className="btn btn-sm" onClick={() => setSteps((x) => [...x, blank.condition()])}><GitBranch size={14} /> Check</button></div>
-      {err && <div role="alert" className="glass p-3 text-[14px] tone-danger">{err.message}</div>}
-      <div className="flex gap-2"><button className="btn btn-primary" type="submit" disabled={busy || !mods?.length}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={() => onDone(null)}>Cancel</button></div>
-    </form>
+        <Builder steps={steps} setSteps={setSteps} triggerText={triggerText} triggerType={ttype} error={fe} />
+        {err && <div role="alert" className="glass p-3 text-[14px] tone-danger">{err.message}</div>}
+        <div className="flex gap-2"><button className="btn btn-primary" type="submit" disabled={busy || !mods?.length || Object.keys(problems).length > 0 || !steps.length}>{busy ? "Saving…" : "Save"}</button><button type="button" className="btn" onClick={() => onDone(null)}>Cancel</button>
+          {Object.keys(problems).length > 0 && <span className="text-[13px] tone-danger self-center">Fix the branches marked in red first.</span>}</div>
+      </form>
+    </div>
   );
 }
 
@@ -209,15 +190,18 @@ function Detail({ id, canManage, onBack, onEdit }: { id: string; canManage: bool
             <button className="btn btn-sm" onClick={() => act(async () => { await api("DELETE", base); onBack(); }, "Deleted.")}>Delete</button><button className="btn btn-sm" onClick={() => setConfirmDel(false)}>Keep</button></span>))}
       </div>}
 
-      <div className="glass p-4 grid grid-cols-3 sm:grid-cols-6 gap-4 text-[13px]" aria-label="Results">
+      <div className="glass p-4 grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-8 gap-4 text-[13px]" aria-label="Results">
         <Stat n={a.stats.active} label="in progress" /><Stat n={a.stats.completed} label="finished" /><Stat n={a.stats.stopped} label="stopped early" />
         <Stat n={a.stats.emails} label="emails made" /><Stat n={a.stats.accepted} label="accepted by relay" /><Stat n={a.stats.bounced + a.stats.complained} label="bounced or spam" />
+        {a.track && <><Stat n={a.stats.opened} label="opened" /><Stat n={a.stats.clicked} label="clicked" /></>}
       </div>
 
       <div className="grid lg:grid-cols-[1fr_1.2fr] gap-4">
         <section className="glass p-4 grid gap-2 content-start" aria-label="Steps overview">
           <b>Steps</b>
-          <ol className="m-0 pl-5 grid gap-1 text-[14px]">{a.steps.map((s, i) => <li key={i}>{stepText(s)}{s.type === "email" && <span className="faint"> · {fmt(a.stats.emailsByStep[i] ?? 0)} sent</span>}</li>)}</ol>
+          <ol className="m-0 pl-5 grid gap-1 text-[14px]">{a.steps.map((s, i) => <li key={i}>{stepTitle(s)}
+            {s.type === "condition" && <span className="faint"> · yes: {branch(s.yes ?? "next")}, no: {branch(s.no ?? "stop")}</span>}
+            <span className="faint"> · {s.type === "email" ? `${fmt(a.stats.emailsByStep[i] ?? 0)} sent` : `${fmt(a.stats.reachedByStep?.[i] ?? 0)} reached`}</span></li>)}</ol>
           {a.trigger_type === "event" && <EventHelp a={a} canManage={canManage} onStarted={load} />}
         </section>
         <section className="glass p-4 grid gap-2 content-start min-w-0" aria-label="People">

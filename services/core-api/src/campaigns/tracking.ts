@@ -6,7 +6,7 @@ import { CONFIG, type Config } from "../config.js";
 import { Public } from "../common/auth.js";
 
 /**
- * Open and click tracking for campaigns that have it switched on. Opens come from a 1×1 image (mail apps that load
+ * Open and click tracking for campaigns and automations that have it switched on. Opens come from a 1×1 image (mail apps that load
  * images); clicks go through a signed redirect, so the links can't be used to send people anywhere else.
  * Some mail apps and security scanners load images or follow links on their own, so these are indications, not proof.
  */
@@ -49,7 +49,7 @@ export class TrackingController {
   async open(@Param("token") token: string, @Res() res: Response) {
     const id = checkTrack(this.config.secretKey, token);
     if (id) await this.db.query(
-      `WITH u AS (UPDATE messages SET opened_at = now() WHERE id = $1 AND opened_at IS NULL AND campaign_id IS NOT NULL RETURNING id)
+      `WITH u AS (UPDATE messages SET opened_at = now() WHERE id = $1 AND opened_at IS NULL AND (campaign_id IS NOT NULL OR automation_id IS NOT NULL) RETURNING id)
        INSERT INTO message_events (message_id, type, detail) SELECT id, 'opened', 'Opened (images loaded).' FROM u`, [id]).catch((e) => this.log.warn(e.message));
     res.status(200).set({ "content-type": "image/gif", "cache-control": "no-store, max-age=0", "referrer-policy": "no-referrer" }).send(GIF);
   }
@@ -62,7 +62,7 @@ export class TrackingController {
       return;
     }
     await this.db.query(
-      `WITH u AS (UPDATE messages SET clicked_at = coalesce(clicked_at, now()), opened_at = coalesce(opened_at, now()) WHERE id = $1 AND campaign_id IS NOT NULL RETURNING id)
+      `WITH u AS (UPDATE messages SET clicked_at = coalesce(clicked_at, now()), opened_at = coalesce(opened_at, now()) WHERE id = $1 AND (campaign_id IS NOT NULL OR automation_id IS NOT NULL) RETURNING id)
        INSERT INTO message_events (message_id, type, detail) SELECT id, 'clicked', $2 FROM u
         WHERE (SELECT count(*) FROM message_events e WHERE e.message_id = $1 AND e.type = 'clicked') < ${MAX_CLICK_EVENTS}`, [id, `Clicked ${url.slice(0, 300)}`])
       .catch((e) => this.log.warn(e.message));
