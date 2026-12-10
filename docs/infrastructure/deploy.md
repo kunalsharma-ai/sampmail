@@ -79,6 +79,7 @@ Each feature stays off, and says so in the app, until its settings are present.
 | Super admin | `PLATFORM_ADMIN_EMAILS` | Those accounts must turn on MFA. |
 | AI Centre | `AI_BASE_URL`, `AI_MODEL` (+ `AI_API_KEY`) | Own vLLM only; hosted AI services are refused. |
 | Mail server wizard (deploying servers) | `MAIL_DB_HOST`, `MAIL_DB_PORT`, `MAIL_DB_NAME`, `MAIL_DB_USER`, `MAIL_DB_PASSWORD` (the read-only `sampmail_mail` role mail servers use), `MAIL_SERVER_API_URL` (or `PUBLIC_API_URL`), `MAIL_SERVER_API_NETWORKS` (API servers' addresses), `RELAY_INBOUND_TOKEN`, `LETSENCRYPT_EMAIL` (or `PROVISION_TLS_MODE=selfsigned` for tests), optional `MONITORING_NETWORKS`, `PORT25_PROBE_HOSTS`, `DNSBL_ZONES`, `SERVER_HEALTH_MINUTES` | The API image has `ssh` and `ansible-playbook`; [server-wizard.md](server-wizard.md). Without these the wizard still plans and checks servers but can't deploy. |
+| MTA-STS and TLS reports | `MTA_STS_HOST` (e.g. `mta-sts.mail.example.com`), `PUBLIC_API_URL` or `TLSRPT_RUA` | HTTPS proxy with on-demand certificates in front of `/.well-known/mta-sts.txt` ([mta-sts.md](mta-sts.md)). |
 | Shared sign-in limits | `REDIS_URL` | Only needed with more than one API server. |
 
 Never set `WEBHOOK_ALLOW_PRIVATE`, `SMTP_SUBMISSION_INSECURE`, `WEBMAIL_TLS_INSECURE` or `SSO_ALLOW_HTTP_ISSUERS` in production: they're for local testing.

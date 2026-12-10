@@ -4,11 +4,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Copy, Plus, RefreshCw } from "lucide-react";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
-import { api, ApiError, type CheckStatus, type Domain } from "@/lib/api";
+import { api, ApiError, can, type CheckStatus, type Domain } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 import { GUIDE, PLAIN, Ring } from "./Domains";
 
-const LABEL: Record<string, string> = { ownership: "Ownership", spf: "SPF", dkim: "DKIM", dmarc: "DMARC", mx: "MX (incoming mail)" };
+const LABEL: Record<string, string> = { ownership: "Ownership", spf: "SPF", dkim: "DKIM", dmarc: "DMARC", mx: "MX (incoming mail)", mta_sts: "MTA-STS (secure delivery)", tls_rpt: "TLS reports" };
 const STATUS: Record<CheckStatus, { label: string; tone: string }> = {
   pass: { label: "Working", tone: "tone-ok" },
   warn: { label: "Needs attention", tone: "tone-warn" },
@@ -98,7 +98,7 @@ export function LiveDomains() {
               <div className="text-[13px] muted">{d.lastCheckedAt ? `Last checked ${new Date(d.lastCheckedAt).toLocaleString()}` : "Publish the records below at your DNS provider, then press Check DNS now. Changes can take up to an hour to appear."}</div>
 
               <ul className="list-none p-0 m-0 grid gap-2" aria-label="DNS checks">
-                {(["ownership", "spf", "dkim", "dmarc", "mx"] as const).map((id) => {
+                {(["ownership", "spf", "dkim", "dmarc", "mx", "mta_sts", "tls_rpt"] as const).filter((id) => d.records.some((r) => r.purpose === id)).map((id) => {
                   const c = d.lastCheck?.find((x) => x.id === id);
                   const s = c ? STATUS[c.status] : { label: "Not checked", tone: "" };
                   const recs = d.records.filter((r) => r.purpose === id);
@@ -124,9 +124,65 @@ export function LiveDomains() {
                   );
                 })}
               </ul>
+              {(d.mtaSts || d.tlsReports) && <SecureDelivery d={d} onChanged={() => void load()} />}
             </section>
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+interface TlsReports {
+  totals: { success: number; failure: number; reporters: number };
+  reports: { id: string; reporter: string; date_start: string; date_end: string; policy_type: string; mx_hosts: string[]; success_count: number | string; failure_count: number | string; failures: Record<string, unknown>[] }[];
+}
+const MODES = [["none", "Off", "Other servers may deliver without encryption."], ["testing", "Testing", "Other servers report problems but still deliver."], ["enforce", "Enforce", "Other servers deliver only over verified encryption."]] as const;
+
+/** MTA-STS mode and the TLS reports other mail servers sent for this domain. */
+function SecureDelivery({ d, onChanged }: { d: Domain; onChanged: () => void }) {
+  const { orgId, org } = useSession();
+  const { notify } = useStore();
+  const [r, setR] = useState<TlsReports | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const canSet = can(org, "domains.manage");
+  useEffect(() => { if (d.tlsReports) void api<TlsReports>("GET", `/orgs/${orgId}/domains/${d.id}/tls-reports`).then(setR).catch((e) => setErr((e as ApiError).message)); }, [orgId, d.id, d.tlsReports]);
+  const setMode = async (mode: string) => {
+    if (mode === "enforce" && r && r.totals.failure > 0 && !window.confirm("Some servers reported trouble connecting securely in the last 30 days. Enforcing may make their mail wait. Enforce anyway?")) return;
+    try { await api("PUT", `/orgs/${orgId}/domains/${d.id}/mta-sts`, { mode }); notify(`MTA-STS set to ${mode}. Update the _mta-sts record above with the new id.`); onChanged(); } catch (e) { setErr((e as ApiError).message); }
+  };
+  const n = (v: number | string) => Number(v).toLocaleString();
+  const total = r ? r.totals.success + r.totals.failure : 0;
+  return (
+    <div className="rounded-[16px] border border-[var(--border)] p-4 grid gap-3" style={{ background: "var(--surface)" }} aria-label="Secure delivery">
+      <b>Secure delivery to {d.name}</b>
+      {d.mtaSts && (
+        <div role="radiogroup" aria-label="MTA-STS mode" className="grid sm:grid-cols-3 gap-2">
+          {MODES.map(([k, t, desc]) => (
+            <button key={k} role="radio" aria-checked={d.mtaSts!.mode === k} disabled={!canSet} onClick={() => d.mtaSts!.mode !== k && void setMode(k)}
+              className="text-left p-3 rounded-[14px] border cursor-pointer" style={{ borderColor: d.mtaSts!.mode === k ? "var(--accent-2)" : "var(--border)", background: d.mtaSts!.mode === k ? "var(--surface-2)" : "transparent" }}>
+              <b className="block">{t}</b><span className="text-[12px] muted">{desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {err && <div role="alert" className="text-[13px] tone-danger">{err}</div>}
+      {d.tlsReports && r && (
+        r.reports.length === 0 ? <div className="text-[13px] muted">No TLS reports yet. Big providers such as Google and Microsoft send one a day once the TLS reporting record is published.</div> : (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <span className="chip tone-ok">{n(r.totals.success)} secure connections</span>
+              <span className={`chip ${r.totals.failure ? "tone-warn" : ""}`}>{n(r.totals.failure)} failed{total ? ` (${((r.totals.failure / total) * 100).toFixed(2)}%)` : ""}</span>
+              <span className="chip">{r.totals.reporters} reporting {r.totals.reporters === 1 ? "provider" : "providers"} · last 30 days</span>
+            </div>
+            <div className="scroll-x"><table className="w-full text-[13px]"><thead><tr className="text-left muted"><th className="pr-3">Day</th><th className="pr-3">From</th><th className="pr-3">Policy</th><th className="pr-3">Secure</th><th className="pr-3">Failed</th><th>Why</th></tr></thead>
+              <tbody>{r.reports.map((x) => (
+                <tr key={x.id}><td className="pr-3">{new Date(x.date_start).toLocaleDateString()}</td><td className="pr-3">{x.reporter}</td><td className="pr-3 mono">{x.policy_type}</td>
+                  <td className="pr-3">{n(x.success_count)}</td><td className="pr-3">{n(x.failure_count)}</td>
+                  <td className="muted">{x.failures.map((f) => `${String(f["result-type"] ?? "error")}${f["receiving-mx-hostname"] ? ` at ${String(f["receiving-mx-hostname"])}` : ""}`).join(", ") || "—"}</td></tr>
+              ))}</tbody></table></div>
+          </>
+        )
       )}
     </div>
   );

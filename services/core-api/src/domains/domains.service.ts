@@ -10,7 +10,7 @@ import { checkAll, recordsFor, type DnsResolver, type DomainDnsSpec } from "./dn
 
 export const DNS_RESOLVER = Symbol("DNS_RESOLVER");
 
-const COLS = "id, org_id, name, dkim_selector, dkim_public_key, verification_token, verified_at, last_check, last_checked_at, created_at";
+const COLS = "id, org_id, name, dkim_selector, dkim_public_key, verification_token, verified_at, last_check, last_checked_at, created_at, mta_sts_mode, mta_sts_id, mta_sts_max_age";
 
 @Injectable()
 export class DomainsService {
@@ -23,6 +23,8 @@ export class DomainsService {
     return {
       domain: d.name, verificationToken: d.verification_token, dkimSelector: d.dkim_selector, dkimPublicKey: d.dkim_public_key,
       spfInclude: this.config.mail.spfInclude, mxHosts: this.config.mail.mxHosts, dmarcReportTo: this.config.mail.dmarcReportTo,
+      mtaSts: this.config.mail.mtaStsHost && d.mta_sts_id ? { id: d.mta_sts_id, host: this.config.mail.mtaStsHost } : null,
+      tlsRptRua: this.config.mail.tlsRptRua ?? null,
     };
   }
 
@@ -30,6 +32,8 @@ export class DomainsService {
     return {
       id: d.id, name: d.name, verified: !!d.verified_at, verifiedAt: d.verified_at, createdAt: d.created_at,
       records: recordsFor(this.spec(d)), lastCheck: d.last_check, lastCheckedAt: d.last_checked_at,
+      mtaSts: this.config.mail.mtaStsHost ? { mode: d.mta_sts_mode, id: d.mta_sts_id, maxAge: d.mta_sts_max_age } : null,
+      tlsReports: !!this.config.mail.tlsRptRua,
     };
   }
 
