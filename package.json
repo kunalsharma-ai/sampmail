@@ -1,5 +1,6 @@
 {
   "name": "sampmail",
+  "version": "0.1.0",
   "private": true,
   "description": "SampMail \u2014 Intelligent Communication Operating System (Cloud + Core monorepo)",
   "workspaces": [

@@ -86,7 +86,7 @@ Never set `WEBHOOK_ALLOW_PRIVATE`, `SMTP_SUBMISSION_INSECURE`, `WEBMAIL_TLS_INSE
 ## 7. Before going live
 
 - [ ] `/health` is ok on every API server; the CI `docker` job is green for the commit you deploy.
-- [ ] Database backups run daily, and a restore has been tried.
+- [ ] Database backups run daily, and `tools/dr/drill.mjs` has restored one ([resilience testing](../operations/resilience-testing.md)).
 - [ ] `SAMPMAIL_SECRET_KEY` is stored outside the servers.
 - [ ] A test email reaches Gmail and Outlook with SPF, DKIM and DMARC passing.
 - [ ] A bounce to a made-up address shows as bounced in SampMail.
