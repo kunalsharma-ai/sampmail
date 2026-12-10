@@ -10,16 +10,24 @@ import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js"
 import { Zod } from "../common/zod.js";
 import { financialYear, gst, prorate, rupees, SAC_CODE, validGstin } from "./money.js";
 import { PlanService, TRIAL_SENDS } from "./plans.js";
+import { paymentMethods } from "./payment-methods.js";
 
 /**
  * SampMail Cloud billing: choosing a plan and seats, GST invoices, and what happens when they aren't paid.
- * Invoices are paid by bank transfer for now (the platform team records the payment); online payment comes next.
+ * Invoices are paid online, by UPI or by bank transfer: see payments.ts.
  */
 
 const DUE_DAYS = 7;
 const SUSPEND_AFTER_DAYS = 14;
 const dateIn = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 export type Line = { description: string; sac: string; quantity: number; unit_paise: number; amount_paise: number };
+
+/** Marks a locked, open invoice paid and brings the organisation back to active once nothing else is overdue. */
+export async function settleInvoice(c: pg.PoolClient, i: { id: string; org_id: string }, reference: string) {
+  await c.query("UPDATE invoices SET status = 'paid', paid_at = now(), payment_ref = $2 WHERE id = $1", [i.id, reference]);
+  const still = (await c.query("SELECT 1 FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [i.org_id])).rowCount;
+  if (!still) await c.query("UPDATE subscriptions SET status = 'active', updated_at = now() WHERE org_id = $1 AND status IN ('past_due', 'suspended')", [i.org_id]);
+}
 
 @Injectable()
 export class BillingService {
@@ -55,7 +63,7 @@ export class BillingService {
       managedBy: s.reseller_org_id ? { name: s.brand_name, supportEmail: s.support_email } : null,
       overdue: { invoices: overdue.n, totalPaise: Number(overdue.total) },
       canInvoice: !!this.config.seller,
-      payment: { methods: ["bank_transfer"], bank: this.config.seller ? { payee: this.config.seller.legalName, email: this.config.seller.email, details: this.config.seller.bankDetails ?? null } : null },
+      payment: paymentMethods(this.config),
     };
   }
 
@@ -193,9 +201,7 @@ export class BillingService {
       const i = (await c.query("SELECT id, org_id, number, status FROM invoices WHERE id = $1 FOR UPDATE", [id])).rows[0];
       if (!i) throw new NotFoundException({ error: "not_found", message: "Invoice not found." });
       if (i.status !== "open") throw new ConflictException({ error: "not_open", message: `Invoice ${i.number} is ${i.status}.` });
-      await c.query("UPDATE invoices SET status = 'paid', paid_at = now(), payment_ref = $2 WHERE id = $1", [id, reference]);
-      const still = (await c.query("SELECT 1 FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [i.org_id])).rowCount;
-      if (!still) await c.query("UPDATE subscriptions SET status = 'active', updated_at = now() WHERE org_id = $1 AND status IN ('past_due', 'suspended')", [i.org_id]);
+      await settleInvoice(c, i, reference);
       return i;
     });
     await this.audit.record({ orgId: r.org_id, actorId: user.id, action: "billing.invoice_paid", target: r.number, detail: { reference }, ip });
