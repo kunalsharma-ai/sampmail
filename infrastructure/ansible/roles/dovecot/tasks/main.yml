@@ -12,6 +12,10 @@
   loop: [/etc/dovecot/sieve, /usr/local/lib/sampmail/sieve-filter]
   when: threat_protection
 
+- name: Personal Sieve scripts folder (mail users have no home directory)
+  ansible.builtin.file: { path: /var/vmail/sieve, state: directory, owner: vmail, group: vmail, mode: "0750" }
+  when: threat_protection
+
 - name: Threat protection API access (readable by the mail user only)
   ansible.builtin.copy:
     dest: /etc/sampmail/scan.env
