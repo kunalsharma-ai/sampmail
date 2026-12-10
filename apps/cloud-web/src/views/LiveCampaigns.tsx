@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, CalendarClock, Copy, FileUp, FlaskConical, Globe2, Pencil, Plus, RefreshCw, Search, Send, Trash2, Trophy, UserMinus, Users, X } from "lucide-react";
 import { SegmentsTab, type Segment } from "./LiveSegments";
+import { Forecast } from "./DeliveryHealth";
 import { useStore } from "@/lib/store";
 import { useSession } from "@/lib/session";
 import { api, ApiError, serverMeta, type MailModule } from "@/lib/api";
@@ -19,7 +20,7 @@ interface Version { subject: string; html: string; text_body?: string }
 type CStatus = "draft" | "scheduled" | "sending" | "sent" | "cancelled";
 interface CampaignRow { id: string; name: string; subject: string; status: CStatus; scheduled_at: string | null; started_at: string | null; finished_at: string | null; created_at: string; list_id: string | null; list_name: string | null; module_name: string; stats: Stats;
   segment_id: string | null; segment_name: string | null; variants: Version[] | null; winner: string | null; ab_decide_at: string | null; local_send_at: string | null; fallback_timezone: string | null }
-interface Campaign extends CampaignRow { module_id: string; html: string; text_body: string; from_email: string; from_name: string; track: boolean;
+interface Campaign extends CampaignRow { module_id: string; html: string; text_body: string; from_email: string; from_name: string; track: boolean; held_at: string | null; held_reason: string | null; updated_at: string;
   ab_test_percent: number | null; ab_metric: "opens" | "clicks" | null; ab_wait_minutes: number | null; ab_test_size: number | null; ab_result: { winner: string; chosenBy?: string } | null }
 const LETTERS = ["A", "B", "C", "D"];
 const pct = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(1)}%`);
@@ -233,6 +234,9 @@ function Detail({ id, canManage, sendingOn, onBack, onEdit, onOpen }: { id: stri
       <div className="text-[14px] muted">“{c.subject}” · from {c.from_name} &lt;{c.from_email}&gt; · to {c.list_name ?? "(list deleted)"}{c.segment_name ? `, segment “${c.segment_name}”` : ""}
         {c.local_send_at ? <> · at {c.local_send_at.replace("T", " ")} in each person's time zone (no zone: {c.fallback_timezone})</> : c.status === "scheduled" && <> · sends {when(c.scheduled_at)}</>}{c.started_at && <> · started {when(c.started_at)}</>}</div>
       {err && <div role="alert" className="glass p-3 tone-danger text-[14px]">{err}</div>}
+      {c.held_at && <div role="alert" className="glass p-4 flex gap-3 items-start tone-danger flex-wrap"><b>On hold by SampMail's safety check.</b><span className="flex-1 text-[14px]">{c.held_reason} Emails still waiting are parked. Clean the list, then let it carry on, or cancel the rest.</span>
+        {canManage && <button className="btn btn-sm" disabled={!!busy} onClick={() => act("resume", () => api("POST", `/orgs/${orgId}/campaigns/${c.id}/resume`), "It carries on.")}>Let it carry on</button>}</div>}
+      {c.status === "draft" && <Forecast campaignId={c.id} refreshKey={c.updated_at} />}
 
       <div className="glass p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-4 text-[13px]" aria-label="Results">
         <Stat n={s.audience} label="subscribed now" /><Stat n={s.queued} label="emails made" /><Stat n={s.waiting} label="waiting" /><Stat n={s.accepted} label="accepted by relay" tone="tone-ok" />
