@@ -73,7 +73,7 @@ out=$(swaks --server "$ext:25" --local-interface "$ext" --from ravi@partner.exam
 echo "$out" | grep -E "^<~?\*+ +[45][0-9][0-9]" | tail -1
 pass "no open relay"
 since=$(date '+%Y-%m-%d %H:%M:%S')
-out=$(swaks --server 127.0.0.1:2525 --from "noreply@$D" --to ci-pool@sampmail-ci.invalid --header "X-SampMail-Pool: transactional" 2>&1) || fail "API relay refused mail from the API network" "$out"
+out=$(swaks --server 127.0.0.1:2525 -tls --from "noreply@$D" --to ci-pool@sampmail-ci.invalid --header "X-SampMail-Pool: transactional" 2>&1) || fail "API relay refused mail from the API network" "$out"
 wait_for 60 bash -c "journalctl --since '$since' --no-pager | grep -q 'pool-transactional'" || fail "pool transport not used" "$(journalctl --since "$since" --no-pager | tail -30)"
 postsuper -d ALL >/dev/null 2>&1 || true
 pass "API relay port with IP pool"
