@@ -121,7 +121,8 @@ test("only the platform team manages pools; addresses are used once deployed", a
 
 test("OTP mail uses the otp pool, spread over its servers, and fails over when one doesn't answer", async () => {
   const seen = new Set<string>();
-  for (let i = 0; i < 6; i++) {
+  // The spread follows each message's (random) id, so send until both servers have had mail, within reason.
+  for (let i = 0; i < 40 && (i < 6 || seen.size < 2); i++) {
     const m = await sendAndDeliver();
     assert.equal(m.status, "accepted"); assert.equal(m.pool, "otp"); assert.equal(m.got?.pool, "otp", "Postfix picks the address by this header");
     assert.ok(["mx-a", "mx-b"].includes(m.got!.via)); seen.add(m.got!.via);
@@ -129,9 +130,11 @@ test("OTP mail uses the otp pool, spread over its servers, and fails over when o
   assert.equal(seen.size, 2, "both servers get mail");
 
   await db.query("UPDATE mail_servers SET relay_port = 1 WHERE id = $1", [S.a]); // nothing listens on port 1
-  for (let i = 0; i < 4; i++) {
+  // Until a message tries the dead server first, nothing is marked down; afterwards every message still lands on mx-b.
+  for (let i = 0; i < 40; i++) {
     const m = await sendAndDeliver();
     assert.equal(m.status, "accepted"); assert.equal(m.got?.via, "mx-b");
+    if (i >= 3 && (await db.query("SELECT 1 FROM relay_health WHERE target = $1", [S.a])).rowCount) break;
   }
   const h = (await db.query("SELECT failures, down_until > now() AS down FROM relay_health WHERE target = $1", [S.a])).rows[0];
   assert.equal(h.down, true, "the dead relay is skipped for a while");
