@@ -9,7 +9,7 @@ import { BookmarksView, PeopleView, PromisesView, TaskFromMail } from "@/views/M
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
-import { HeldList, ThreatBanner, type Threat } from "@/views/MailSecurity";
+import { BackupList, HeldList, ThreatBanner, type Threat } from "@/views/MailSecurity";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
@@ -46,7 +46,7 @@ const when = (d: string | null, long = false) => {
 const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const ICON: Record<string, typeof Inbox> = { "\\Inbox": Inbox, "\\Sent": Send, "\\Trash": Trash2, "\\Drafts": FileText, "\\Archive": Archive };
 /** Not IMAP folders: the list of scheduled messages, and the Snoozed folder shown with when each message returns. */
-const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed", HELD = "\u0000held";
+const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed", HELD = "\u0000held", BACKUPS = "\u0000backups";
 const ORDER = ["\\Inbox", "\\Drafts", "\\Sent", "\\Archive", "\\Junk", "\\Trash"];
 
 export function LiveWebmail() {
@@ -137,7 +137,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const loadFolders = useCallback(async () => { const f = await guard(wm<Folder[]>("GET", "/folders")); if (f) setFolders(f); }, [guard]);
   const loadList = useCallback(async () => {
     setErr(null);
-    if (folder === SCHEDULED || folder === SNOOZED || folder === HELD) return;
+    if (folder === SCHEDULED || folder === SNOOZED || folder === HELD || folder === BACKUPS) return;
     const r = await guard(wm("GET", `/messages?folder=${encodeURIComponent(folder)}&page=${page}${query ? `&q=${encodeURIComponent(query)}` : ""}`));
     if (r) setList(r);
   }, [guard, folder, page, query]);
@@ -238,6 +238,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             <Clock size={16} aria-hidden="true" /><span className="flex-1">{t("Scheduled")}</span></button>}
           <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === HELD ? "var(--surface)" : undefined }} aria-current={folder === HELD} onClick={() => { setFolder(HELD); setOpen(null); }}>
             <ShieldAlert size={16} aria-hidden="true" /><span className="flex-1">{t("Held for safety")}</span></button>
+          <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === BACKUPS ? "var(--surface)" : undefined }} aria-current={folder === BACKUPS} onClick={() => { setFolder(BACKUPS); setOpen(null); }}>
+            <Archive size={16} aria-hidden="true" /><span className="flex-1">{t("Backups")}</span></button>
         </nav>
 
         <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label={t("Messages")}>
@@ -247,6 +249,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             if (m) editDraft(m);
           }} onError={(e) => setErr(e.message)} />
           : folder === HELD ? <HeldList onError={(e) => setErr(e.message)} />
+          : folder === BACKUPS ? <BackupList onError={(e) => setErr(e.message)} onRestored={() => { notify(t("Restoring. Your mail will appear in a new folder.")); setTimeout(() => void loadFolders(), 5000); }} />
           : folder === SNOOZED ? <SnoozedList onReturned={() => { notify(t("Returned to the inbox.")); void loadFolders(); }} onError={(e) => setErr(e.message)} /> : <>
           <form role="search" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
             <label htmlFor="wm-q" className="sr-only">{t("Search this folder")}</label>
