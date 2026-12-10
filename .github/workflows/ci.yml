@@ -8,7 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        # pgvector for knowledge search by meaning; the docker job below keeps plain postgres:16 to test without it.
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: sampmail_test

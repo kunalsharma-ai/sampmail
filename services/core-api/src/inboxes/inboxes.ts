@@ -120,10 +120,10 @@ export class InboxesService {
     const c = await this.conversation(user, orgId, id);
     const messages = (await this.db.query(
       `SELECT x.id, x.kind, x.from_email, x.from_name, x.to_email, x.cc, x.subject, x.text_body, x.html, x.auto_submitted, x.spam_flag, x.created_at,
-              u.name AS author_name, m.status AS delivery_status, m.relay_response AS delivery_detail,
+              coalesce(u.name, e.name) AS author_name, x.ai_employee_id, m.status AS delivery_status, m.relay_response AS delivery_detail,
               coalesce((SELECT json_agg(json_build_object('id', a.id, 'filename', a.filename, 'contentType', a.content_type, 'size', a.size) ORDER BY a.filename)
                           FROM conversation_attachments a WHERE a.conversation_message_id = x.id), '[]') AS attachments
-         FROM conversation_messages x LEFT JOIN users u ON u.id = x.author_id LEFT JOIN messages m ON m.id = x.message_id
+         FROM conversation_messages x LEFT JOIN users u ON u.id = x.author_id LEFT JOIN ai_employees e ON e.id = x.ai_employee_id LEFT JOIN messages m ON m.id = x.message_id
         WHERE x.conversation_id = $1 ORDER BY x.created_at, x.id`, [id])).rows;
     const team = (await this.db.query(
       `SELECT u.id, u.name FROM memberships ms JOIN users u ON u.id = ms.user_id WHERE ms.org_id = $1
@@ -153,7 +153,7 @@ export class InboxesService {
   }
 
   /** Queues an email from the inbox and records it in the conversation. Shared by replies and new conversations. */
-  private async send(c: pg.PoolClient, inbox: Record<string, any>, user: AuthUser, conv: { id: string; customer_email: string; subject: string }, b: { text: string; cc: string[] }, thread: { inReplyTo?: string; refs: string[]; quote?: { who: string; at: Date; text: string } }) {
+  private async send(c: pg.PoolClient, inbox: Record<string, any>, user: { id: string | null; aiEmployeeId?: string | null }, conv: { id: string; customer_email: string; subject: string }, b: { text: string; cc: string[] }, thread: { inReplyTo?: string; refs: string[]; quote?: { who: string; at: Date; text: string } }) {
     await this.plans.requireFeature(inbox.org_id, "sharedInboxes", c);
     const limitHit = (await c.query("SELECT count(*)::int AS n FROM messages WHERE shared_inbox_id = $1 AND created_at > now() - interval '1 hour'", [inbox.id])).rows[0].n >= inbox.hourly_limit;
     if (limitHit) throw new HttpException({ error: "limit_reached", message: `${inbox.address} has sent its ${inbox.hourly_limit} emails for this hour. Try again shortly, or ask an admin to raise the limit.` }, HttpStatus.TOO_MANY_REQUESTS);
@@ -173,28 +173,41 @@ export class InboxesService {
        VALUES ($1::uuid, $2, NULL, $3, '(shared inbox)', $4, $5, $6, $7, $1::text, 'queued', $8)`,
       [id, inbox.org_id, inbox.id, conv.customer_email, subject, html, body + quoteText, { messageId: headerId, inReplyTo: thread.inReplyTo ?? null, references: refs, cc: b.cc }]);
     await c.query(
-      `INSERT INTO conversation_messages (conversation_id, kind, author_id, from_email, from_name, to_email, cc, subject, text_body, header_message_id, in_reply_to, refs, message_id)
-       VALUES ($1, 'reply', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-      [conv.id, user.id, inbox.address, inbox.name, conv.customer_email, b.cc.join(", "), subject, body, headerId, thread.inReplyTo ?? null, refs.join(" "), id]);
+      `INSERT INTO conversation_messages (conversation_id, kind, author_id, from_email, from_name, to_email, cc, subject, text_body, header_message_id, in_reply_to, refs, message_id, ai_employee_id)
+       VALUES ($1, 'reply', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+      [conv.id, user.id, inbox.address, inbox.name, conv.customer_email, b.cc.join(", "), subject, body, headerId, thread.inReplyTo ?? null, refs.join(" "), id, user.aiEmployeeId ?? null]);
   }
 
   async reply(user: AuthUser, orgId: string, id: string, b: { text: string; cc: string[]; then: "pending" | "closed" | "open" }) {
     const conv = await this.conversation(user, orgId, id);
-    if (conv.status === "spam") throw new ConflictException({ error: "spam", message: "This conversation is marked as spam. Move it back to Open before replying." });
     const inbox = await this.inbox(user, orgId, conv.inbox_id);
+    await this.replyCore(inbox, conv, { id: user.id }, b);
+    return this.one(user, orgId, id);
+  }
+
+  /** An AI employee answering on its own (auto mode). The reply is marked as theirs in the conversation. */
+  async replyAsAssistant(orgId: string, id: string, employee: { id: string }, text: string) {
+    const conv = await this.db.one("SELECT * FROM conversations WHERE id = $1 AND org_id = $2", [id, orgId]);
+    if (!conv) throw notFound();
+    const inbox = await this.db.one("SELECT s.*, d.name AS domain, d.verified_at FROM shared_inboxes s JOIN domains d ON d.id = s.domain_id WHERE s.id = $1", [conv.inbox_id]);
+    await this.replyCore(inbox, conv, { id: null, aiEmployeeId: employee.id }, { text, cc: [], then: "pending" });
+  }
+
+  private async replyCore(inbox: Record<string, any>, conv: Record<string, any>, author: { id: string | null; aiEmployeeId?: string }, b: { text: string; cc: string[]; then: "pending" | "closed" | "open" }) {
+    const id = conv.id as string;
+    if (conv.status === "spam") throw new ConflictException({ error: "spam", message: "This conversation is marked as spam. Move it back to Open before replying." });
     if (!inbox.verified_at) throw new BadRequestException({ error: "domain_not_verified", message: `${inbox.domain} isn't verified, so replies can't be signed. Check its DNS in Domains.` });
     await this.db.tx(async (c) => {
       await c.query("SELECT 1 FROM shared_inboxes WHERE id = $1 FOR UPDATE", [inbox.id]);
       const last = (await c.query(
         "SELECT from_name, from_email, text_body, header_message_id, refs, created_at FROM conversation_messages WHERE conversation_id = $1 AND kind <> 'note' AND header_message_id IS NOT NULL ORDER BY created_at DESC LIMIT 1", [id])).rows[0];
       const lastIn = (await c.query("SELECT from_name, from_email, text_body, created_at FROM conversation_messages WHERE conversation_id = $1 AND kind = 'inbound' ORDER BY created_at DESC LIMIT 1", [id])).rows[0];
-      await this.send(c, inbox, user, conv, b, {
+      await this.send(c, inbox, author, conv as { id: string; customer_email: string; subject: string }, b, {
         inReplyTo: last?.header_message_id, refs: ids(last?.refs),
         quote: lastIn ? { who: lastIn.from_name ? `${lastIn.from_name} <${lastIn.from_email}>` : lastIn.from_email, at: lastIn.created_at, text: lastIn.text_body } : undefined,
       });
-      await c.query("UPDATE conversations SET status = $2, assignee_id = coalesce(assignee_id, $3), last_message_at = now() WHERE id = $1", [id, b.then, user.id]);
+      await c.query("UPDATE conversations SET status = $2, assignee_id = coalesce(assignee_id, $3), last_message_at = now() WHERE id = $1", [id, b.then, author.id]);
     });
-    return this.one(user, orgId, id);
   }
 
   async start(user: AuthUser, orgId: string, inboxId: string, b: { to: string; name: string; subject: string; text: string; cc: string[] }) {
@@ -270,6 +283,13 @@ export class SharedInboundService {
         `INSERT INTO conversation_messages (conversation_id, kind, from_email, from_name, to_email, cc, subject, text_body, html, header_message_id, in_reply_to, refs, auto_submitted, spam_flag)
          VALUES ($1, 'inbound', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
         [conv!.id, (from?.address ?? customer).toLowerCase(), (from?.name ?? "").slice(0, 200), addressList(p.to).slice(0, 2000), addressList(p.cc).slice(0, 2000), subject, text, html, headerId, inReplyTo ?? null, refs.join(" ").slice(0, 8000), autoSubmitted, spam])).rows[0];
+      // AI employees working this inbox pick up real customer mail (not spam, not out-of-office replies).
+      if (!spam && !autoSubmitted) {
+        await c.query(
+          `INSERT INTO ai_employee_jobs (org_id, employee_id, conversation_id, inbound_message_id)
+           SELECT e.org_id, e.id, $2, $3 FROM ai_employees e JOIN organisations o ON o.id = e.org_id
+            WHERE e.org_id = $1 AND e.enabled AND o.ai_enabled AND $4 = ANY(e.inbox_ids) ON CONFLICT DO NOTHING`, [inbox.org_id, conv!.id, m.id, inbox.id]);
+      }
       for (const a of atts) {
         await c.query("INSERT INTO conversation_attachments (conversation_message_id, filename, content_type, size, data) VALUES ($1,$2,$3,$4,$5)",
           [m.id, (a.filename ?? "attachment").slice(0, 255), a.contentType || "application/octet-stream", a.size, a.content]);

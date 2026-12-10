@@ -28,7 +28,7 @@ The web app has the API address built in, so build one web image per deployment.
 
 ## 2. Database and secrets
 
-1. Create a PostgreSQL database and a user that owns it. Extension used: `citext` (the migrations create it, so the user needs permission, or create it first as a superuser).
+1. Create a PostgreSQL database and a user that owns it. Extension used: `citext` (the migrations create it, so the user needs permission, or create it first as a superuser). Recommended: `vector` (pgvector) for fast knowledge search by meaning, see [ai-server.md](ai-server.md); without it that search still works, more slowly.
 2. Make the encryption key and keep it in your secret store: `openssl rand -base64 32` → `SAMPMAIL_SECRET_KEY`. It encrypts DKIM keys, TOTP secrets, SSO client secrets and webmail sessions; **losing it means re-creating all of those**, and changing it needs a planned migration.
 3. Migrations: run the API once with `MIGRATE_ON_START=true`, or `node dist/src/db/migrate-cli.js` inside the image. They're safe to run again.
 

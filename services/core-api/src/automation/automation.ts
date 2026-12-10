@@ -171,7 +171,7 @@ export class AutomationService {
       { role: "system", content: WORKFLOW_PROMPT + `\nThe organisation's lists are: ${lists.map((l) => JSON.stringify(l.name)).join(", ") || "(none yet)"}.` },
       { role: "user", content: `<description>\n${text.slice(0, 4000)}\n</description>` },
     ], 1500);
-    const draft = parseWorkflow(answer);
+    const draft = parseWorkflow(answer.text);
     if (!draft.ok) throw new UnprocessableEntityException({ error: "ai_unclear", message: `Couldn't turn that into a workflow (${draft.problem}). Try describing it step by step: when it starts, then each email, wait and check.` });
     const w = draft.workflow;
     const notes: string[] = [];
