@@ -129,7 +129,7 @@ there must relay for the Dovecot host and DKIM-sign as usual.
 
 ### Background access (master user)
 
-Snoozed mail coming back, and the copy of a scheduled message in Sent, happen while the person is signed out, so the
+Snoozed mail coming back, the copy of a scheduled message in Sent, and mail imports from another provider happen while the person is signed out, so the
 API signs in to their mailbox as a Dovecot master user (`<address>*<master user>`). Tested config:
 
 ```
@@ -144,6 +144,9 @@ passdb {
 Put this passdb before the SQL one. On the API set `MAIL_MASTER_USER` and `MAIL_MASTER_PASSWORD`. Allow the master
 login only from the API's address (`allow_nets` in the passwd-file's extra fields, e.g. `sampmail-bg:{…}::::::allow_nets=10.0.0.5`).
 Suspended mailboxes still can't be reached, because the user lookup goes through `mail_users`.
+
+Mail imports connect out from the API to people's old IMAP servers on port 993 (or 143 with STARTTLS), so allow that
+outbound traffic from the API servers.
 
 Scheduled messages leave through the same relay as module mail (`SMTP_RELAY_HOST`), DKIM-signed by the API with the
 domain's key, from the mailbox's own address.

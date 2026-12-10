@@ -266,3 +266,61 @@ export function TasksView({ me, onFail }: { me: string; onFail: Fail }) {
     </section>
   );
 }
+
+type NoteItem = { uid: number; title: string; updated: string | null; preview: string };
+
+/** Notes live in the mailbox's IMAP "Notes" folder, so iPhone/Mac Notes with this mail account show the same notes. */
+export function NotesView({ onFail }: { onFail: Fail }) {
+  const [items, setItems] = useState<NoteItem[] | null>(null);
+  const [sel, setSel] = useState<number | "new" | null>(null);
+  const [title, setTitle] = useState(""); const [text, setText] = useState("");
+  const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<ApiError | null>(null); const [q, setQ] = useState("");
+  const load = useCallback(() => wm<NoteItem[]>("GET", "/notes").then(setItems).catch(onFail), [onFail]);
+  useEffect(() => { void load(); }, [load]);
+  const fail = (x: unknown) => { const a = x as ApiError; if (a.status === 401) onFail(a); else setErr(a); };
+  const open = async (uid: number) => {
+    if (dirty && !window.confirm("Discard changes to this note?")) return;
+    setErr(null); setSel(uid); setDirty(false);
+    try { const n = await wm<{ title: string; text: string }>("GET", `/notes/${uid}`); setTitle(n.title); setText(n.text); } catch (x) { fail(x); }
+  };
+  const create = () => { if (dirty && !window.confirm("Discard changes to this note?")) return; setSel("new"); setTitle(""); setText(""); setDirty(false); setErr(null); };
+  const save = async (e?: FormEvent) => {
+    e?.preventDefault(); if (sel === null) return; setBusy(true); setErr(null);
+    try {
+      const r = await wm<{ uid: number | null }>(sel === "new" ? "POST" : "PUT", sel === "new" ? "/notes" : `/notes/${sel}`, { title, text });
+      setDirty(false); await load(); setSel(r.uid ?? null);
+    } catch (x) { fail(x); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (typeof sel !== "number" || !window.confirm(`Delete "${title || "this note"}"?`)) return;
+    try { await wm("DELETE", `/notes/${sel}`); setSel(null); setDirty(false); void load(); } catch (x) { fail(x); }
+  };
+  const shown = (items ?? []).filter((n) => !q || `${n.title} ${n.preview}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <section className="glass p-4 mt-4 grid gap-4 md:grid-cols-[280px_1fr]" aria-label="Notes">
+      <div className="grid gap-2 content-start">
+        <div className="flex gap-2">
+          <div className="relative flex-1"><Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 muted" /><input className="input pl-7 w-full" aria-label="Search notes" placeholder="Search notes" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+          <button className="btn btn-primary" onClick={create}><Plus size={14} /> New note</button>
+        </div>
+        {items === null ? <span className="muted" role="status">Loading…</span> : shown.length === 0 ? <span className="muted">{q ? "No notes match." : "No notes yet."}</span> :
+          <ul className="list-none m-0 p-0 grid gap-1" aria-label="All notes">{shown.map((n) => (
+            <li key={n.uid}><button className={`w-full text-left rounded-lg px-3 py-2 cursor-pointer ${sel === n.uid ? "bg-[rgba(231,197,139,0.16)]" : "hover:bg-[var(--surface-2)]"}`} style={{ borderLeft: "3px solid #E7C58B" }} aria-current={sel === n.uid} onClick={() => void open(n.uid)}>
+              <div className="font-semibold truncate">{n.title || "Untitled"}</div>
+              <div className="muted text-[12px] truncate">{n.updated && new Date(n.updated).toLocaleDateString([], { day: "numeric", month: "short" })} {n.preview}</div>
+            </button></li>))}</ul>}
+      </div>
+      {sel === null ? <div className="muted grid place-items-center min-h-[240px] text-center">Pick a note or start a new one.<br />Notes also show in Notes on an iPhone or Mac that has this mail account.</div> :
+        <form className="grid gap-2 content-start" onSubmit={save} aria-label="Edit note" noValidate>
+          <div className="field"><label htmlFor="note-title">Title</label><input id="note-title" className="input" value={title} maxLength={200} onChange={(e) => { setTitle(e.target.value); setDirty(true); }} placeholder="Leave blank to use the first line" /></div>
+          <div className="field"><label htmlFor="note-text">Note</label><textarea id="note-text" className="input min-h-[280px] leading-relaxed" value={text} onChange={(e) => { setText(e.target.value); setDirty(true); }} /></div>
+          <Err err={err} />
+          <div className="flex gap-2">
+            <button className="btn btn-primary" type="submit" disabled={busy || (!title.trim() && !text.trim()) || (!dirty && sel !== "new")}>{busy ? "Saving…" : dirty ? "Save" : "Saved"}</button>
+            {typeof sel === "number" && <button type="button" className="btn" onClick={() => void remove()}><Trash2 size={14} /> Delete</button>}
+          </div>
+        </form>}
+    </section>
+  );
+}

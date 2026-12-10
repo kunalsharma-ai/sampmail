@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Archive, Flag, Inbox, LogOut, Mail, MailOpen, Paperclip, PenSquare, RefreshCw, Reply, ReplyAll, Forward, Search, Send, Trash2, X, FileText, Image as ImageIcon, Save, Pencil, Settings as SettingsIcon, Clock, AlarmClock } from "lucide-react";
 import { ApiError, serverMeta, type ServerMeta } from "@/lib/api";
-import { CalendarView, ContactsView, TasksView } from "@/views/MailWorkspace";
+import { CalendarView, ContactsView, NotesView, TasksView } from "@/views/MailWorkspace";
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
@@ -99,7 +99,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [err, setErr] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<MailPrefs | null>(null);
   const [settings, setSettings] = useState(false);
-  const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks">("mail");
+  const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks" | "notes">("mail");
   const failed = useCallback((e: ApiError) => { if (e.status === 401) { notify(e.message); onExpired(); } else setErr(e.message); }, [notify, onExpired]);
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   useEffect(() => { serverMeta().then(setMeta).catch(() => null); }, []);
@@ -186,16 +186,17 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
         <button className="btn" onClick={onSignOut}><LogOut size={16} /> Close mailbox</button>
       </div>
       <div role="tablist" aria-label="My Email" className="flex gap-1 mt-3 flex-wrap">
-        {([["mail", "Mail"], ["contacts", "Contacts"], ["calendar", "Calendar"], ["tasks", "Tasks"]] as const).map(([k, l]) => (
+        {([["mail", "Mail"], ["contacts", "Contacts"], ["calendar", "Calendar"], ["tasks", "Tasks"], ["notes", "Notes"]] as const).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={view === k} className={`btn btn-sm ${view === k ? "btn-primary" : ""}`} onClick={() => { setView(k); setErr(null); }}>{l}</button>))}
       </div>
       {err && <div role="alert" className="glass p-3 mt-3 tone-danger text-[14px]">{err}</div>}
       {view === "contacts" && <ContactsView me={me.address} onFail={failed} onWrite={(to) => setDraft({ to, cc: "", bcc: "", subject: "", text: sig("new") })} />}
       {view === "calendar" && <CalendarView me={me.address} onFail={failed} />}
       {view === "tasks" && <TasksView me={me.address} onFail={failed} />}
+      {view === "notes" && <NotesView onFail={failed} />}
       {view === "mail" && <>
       {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">Automatic reply is on{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>Change</button></div>}
-      {settings && prefs ? <MailSettings prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); }} onExpired={onExpired} /> : (
+      {settings && prefs ? <MailSettings prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
 
       <div className="grid lg:grid-cols-[220px_minmax(300px,420px)_1fr] gap-3 mt-4">
         <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label="Folders">
