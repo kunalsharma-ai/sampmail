@@ -138,3 +138,15 @@ export async function validateServer(s: ServerUnderTest, d: CheckDeps, log: (lin
 
   return { checks, hostKey };
 }
+
+/** Which of the zones list this IPv4 address (Spamhaus "refused" answers don't count), and which couldn't be asked. */
+export async function blocklisted(dns: DnsResolver, ip: string, zones: string[]): Promise<{ listed: string[]; unknown: string[] }> {
+  const listed: string[] = [], unknown: string[] = [];
+  for (const zone of zones) {
+    try {
+      const r = await dns.resolve4!(`${ip.split(".").reverse().join(".")}.${zone}`);
+      if (r.every((x) => x.startsWith("127.255.255."))) unknown.push(zone); else listed.push(zone);
+    } catch (e) { if (!gone(e)) unknown.push(zone); }
+  }
+  return { listed, unknown };
+}
