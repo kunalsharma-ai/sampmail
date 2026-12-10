@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { offline } from "./offline";
 import { api, LIVE, tokenStore, type Me } from "./api";
 
 type Stage = "loading" | "signed-out" | "mfa" | "signed-in";
@@ -24,6 +25,8 @@ const Ctx = createContext<SessionCtx | null>(null);
 /** Why single sign-on didn't finish, when it didn't (read once by the sign-in screen). */
 export const ssoProblem: { value: string | null } = { value: null };
 const ORG_KEY = "sampmail.org";
+/** Who's signed in, for this tab: lets the app open without a connection (reading mail kept on the device). */
+const ME_KEY = "sampmail.me";
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [stage, setStage] = useState<Stage>(LIVE ? "loading" : "signed-in");
@@ -32,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     const m = await api<Me>("GET", "/me");
+    try { sessionStorage.setItem(ME_KEY, JSON.stringify(m)); } catch { /* blocked */ }
     setMe(m);
     setStage("signed-in");
     setOrgId((cur) => {
@@ -54,6 +58,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!tokenStore.get()) { setStage("signed-out"); return; }
     refresh().catch((e) => {
       if (e?.code === "mfa_required") setStage("mfa");
+      else if (e?.code === "network") {
+        // No connection: don't sign out. Open from what this tab already knew, if anything.
+        let cached: Me | null = null;
+        try { cached = JSON.parse(sessionStorage.getItem(ME_KEY) ?? "null"); } catch { /* ignore */ }
+        if (cached) { setMe(cached); setOrgId(localStorage.getItem(ORG_KEY) ?? cached.organisations[0]?.id ?? null); setStage("signed-in"); }
+        else setStage("signed-out");
+      }
       else { tokenStore.set(null); setStage("signed-out"); }
     });
   }, [refresh]);
@@ -81,6 +92,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try { await api("POST", "/auth/logout"); } catch { /* already ended */ }
     tokenStore.set(null);
+    try { sessionStorage.removeItem(ME_KEY); } catch { /* ignore */ }
+    const kept = offline.tab();
+    if (kept) { await offline.clear(kept); offline.use(null); }
     setMe(null);
     setStage("signed-out");
   }, []);
