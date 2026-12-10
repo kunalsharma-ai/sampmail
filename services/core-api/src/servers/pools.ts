@@ -173,8 +173,9 @@ export class PoolsService implements OnModuleDestroy {
     const targets: RelayTarget[] = ordered.map((s) => ({ key: s.id, serverId: s.id, host: s.ip, servername: s.hostname, port: s.relay_port }));
     const r = this.config.relay;
     if (r) targets.push({ key: "env", serverId: null, host: r.host, servername: r.host, port: r.port });
-    targets.sort((a, b) => Number(down.has(a.key)) - Number(down.has(b.key)));
-    return { pool, targets };
+    // Relays that just failed are skipped while any other can take the mail; if all failed, all are tried again.
+    const healthy = targets.filter((t) => !down.has(t.key));
+    return { pool, targets: healthy.length ? healthy : targets };
   }
 
   async relayFailed(key: string, error: string) {

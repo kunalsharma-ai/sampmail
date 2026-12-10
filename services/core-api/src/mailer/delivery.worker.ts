@@ -8,6 +8,7 @@ import { PoolsService, type RelayTarget } from "../servers/pools.js";
 import { RETRY_MINUTES } from "./retry.js";
 import { WebhookService, type HookEvent } from "./webhooks.js";
 export { RETRY_MINUTES };
+const BATCH = 50, PARALLEL = 10;
 
 interface Claimed { id: string; org_id: string; module_id: string | null; campaign_id: string | null; automation_id: string | null; to_email: string; subject: string; html: string; text_body: string; attempts: number; expires_at: Date | null; unsubscribe_url: string | null;
   thread_headers: { messageId: string; inReplyTo: string | null; references: string[]; cc: string[] } | null;
@@ -30,6 +31,7 @@ export class DeliveryWorker implements OnModuleDestroy {
   constructor(private db: Db, @Inject(CONFIG) private config: Config, private hooks: WebhookService, private pools: PoolsService) {
     const r = config.relay;
     if (r) this.transport = nodemailer.createTransport({
+      pool: true, maxConnections: 5, maxMessages: 500,
       host: r.host, port: r.port, secure: r.port === 465, requireTLS: r.tls === "require", ignoreTLS: r.tls === "none",
       auth: r.user ? { user: r.user, pass: r.pass } : undefined, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000,
     });
@@ -39,7 +41,8 @@ export class DeliveryWorker implements OnModuleDestroy {
 
   start(intervalMs = 2000) {
     if (!this.transport) this.log.warn("SMTP_RELAY_HOST is not set: messages wait until a mail server is deployed or a relay is configured.");
-    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+    // A full batch means more is waiting: keep going (up to 50 batches) instead of waiting for the next tick.
+    this.timer = setInterval(() => void (async () => { for (let n = 0; n < 50 && (await this.tick(BATCH)) === BATCH; n++); })().catch((e) => this.log.error(e)), intervalMs);
   }
 
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); this.transport?.close(); for (const t of this.serverTransports.values()) t.close(); }
@@ -50,7 +53,7 @@ export class DeliveryWorker implements OnModuleDestroy {
     let tr = this.serverTransports.get(key);
     if (!tr) {
       const tls = this.config.serverRelayTls ?? "require";
-      tr = nodemailer.createTransport({ host: t.host, port: t.port, secure: false, requireTLS: tls === "require", ignoreTLS: tls === "none", tls: { servername: t.servername },
+      tr = nodemailer.createTransport({ pool: true, maxConnections: 5, maxMessages: 500, host: t.host, port: t.port, secure: false, requireTLS: tls === "require", ignoreTLS: tls === "none", tls: { servername: t.servername },
         connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 30_000 });
       this.serverTransports.set(key, tr);
     }
@@ -88,7 +91,9 @@ export class DeliveryWorker implements OnModuleDestroy {
                AND (x.status IN ('queued', 'deferred') OR (x.status = 'sending' AND x.claimed_until < now()))
              ORDER BY x.next_attempt_at LIMIT $1 FOR UPDATE OF x SKIP LOCKED)
           RETURNING id`, [batch])).rows;
-      for (const { id } of rows) await this.deliver(id);
+      // Several at once (each relay keeps a few connections open), so one slow relay answer doesn't hold the rest.
+      let i = 0;
+      await Promise.all(Array.from({ length: Math.min(PARALLEL, rows.length) }, async () => { while (i < rows.length) await this.deliver(rows[i++].id); }));
       return rows.length;
     } finally {
       this.running = false;

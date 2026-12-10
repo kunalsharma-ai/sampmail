@@ -8,7 +8,7 @@ export type Queryable = Pick<pg.PoolClient, "query">;
 export class Db implements OnModuleDestroy {
   readonly pool: pg.Pool;
   constructor(@Inject(CONFIG) config: Config) {
-    this.pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10 });
+    this.pool = new pg.Pool({ connectionString: config.databaseUrl, max: config.dbPoolMax ?? 20 });
   }
 
   query<R extends pg.QueryResultRow = any>(text: string, params: unknown[] = []) {

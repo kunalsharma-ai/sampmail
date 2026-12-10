@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 /** Configuration from environment variables. Fails fast on anything missing or unsafe. */
 export interface Config {
   databaseUrl: string;
+  /** Connections each API process keeps to Postgres (DB_POOL_MAX). */
+  dbPoolMax?: number;
   /** 32-byte key (base64) that encrypts TOTP secrets and DKIM private keys at rest. */
   secretKey: Buffer;
   port: number;
@@ -99,6 +101,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (product !== "core" && product !== "cloud") throw new Error("SAMPMAIL_PRODUCT must be core or cloud.");
   return {
     databaseUrl: need("DATABASE_URL"),
+    dbPoolMax: Math.max(2, Number(env.DB_POOL_MAX ?? 20) || 20),
     secretKey,
     port: Number(env.PORT ?? 4000),
     product,
