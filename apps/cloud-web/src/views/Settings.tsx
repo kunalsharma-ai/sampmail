@@ -7,6 +7,7 @@ import { InfoButton } from "@/components/InfoButton";
 import { LIVE } from "@/lib/api";
 import { LiveSecurity } from "./LiveSecurity";
 import { LiveSso } from "./LiveSso";
+import { LiveScim } from "./LiveScim";
 import { LiveTeam } from "./LiveTeam";
 
 const MODES: { id: Mode; label: string; desc: string }[] = [
@@ -24,6 +25,7 @@ export function Settings() {
       {LIVE && <LiveTeam />}
       {LIVE && <LiveSecurity />}
       {LIVE && <LiveSso />}
+      {LIVE && <LiveScim />}
 
       <section className="mt-7">
         <div className="flex items-center gap-2 mb-3"><h2 className="text-[20px] font-bold">Interface mode</h2><InfoButton id="interface-modes" /></div>
