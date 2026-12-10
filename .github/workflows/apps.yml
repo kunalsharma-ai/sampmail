@@ -1,9 +1,10 @@
 name: Apps
-# Builds the desktop app (Windows, macOS, Linux) when its code changes, on demand, and for release tags.
-# Installers are attached to the run as artifacts. They are unsigned unless the signing secrets in docs/apps/desktop.md are set.
+# Builds the desktop app (Windows, macOS, Linux) and the mobile app (Android, iOS simulator) when their code changes,
+# on demand, and for release tags. Builds are attached to the run as artifacts. They are unsigned (Android: debug-signed)
+# unless the signing secrets in docs/apps/desktop.md and docs/apps/mobile.md are set.
 on:
   pull_request:
-    paths: ["apps/desktop/**", ".github/workflows/apps.yml"]
+    paths: ["apps/desktop/**", "apps/mobile/**", ".github/workflows/apps.yml"]
   push:
     tags: ["v*"]
   workflow_dispatch:
@@ -62,4 +63,84 @@ jobs:
             apps/desktop/src-tauri/target/**/release/bundle/**/*.exe
             apps/desktop/src-tauri/target/**/release/bundle/**/*.msi
             apps/desktop/src-tauri/target/**/release/bundle/**/*.dmg
+          if-no-files-found: error
+
+  mobile-test:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Bundle the app's code for both platforms
+        run: npx expo export --platform android --platform ios --output-dir /tmp/export
+
+  android:
+    needs: mobile-test
+    runs-on: ubuntu-latest
+    env:
+      SAMPMAIL_WEB_URL: ${{ inputs.web_url || vars.SAMPMAIL_WEB_URL }}
+      SAMPMAIL_BUILD_NUMBER: ${{ github.run_number }}
+    defaults: { run: { working-directory: apps/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - name: Build APK (to install directly) and AAB (for Google Play)
+        working-directory: apps/mobile/android
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+      - name: Sign with the upload key (when set)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "No upload key set: builds stay debug-signed (fine for testing, not for Google Play)."; exit 0; fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/upload.jks
+          out=android/app/build/outputs
+          jarsigner -keystore /tmp/upload.jks -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" $out/bundle/release/app-release.aab "$ANDROID_KEY_ALIAS"
+          bt=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $bt/apksigner sign --ks /tmp/upload.jks --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --ks-key-alias "$ANDROID_KEY_ALIAS" $out/apk/release/app-release.apk
+          rm /tmp/upload.jks
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sampmail-android
+          path: |
+            apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            apps/mobile/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+
+  ios:
+    needs: mobile-test
+    runs-on: macos-latest
+    env:
+      SAMPMAIL_WEB_URL: ${{ inputs.web_url || vars.SAMPMAIL_WEB_URL }}
+      SAMPMAIL_BUILD_NUMBER: ${{ github.run_number }}
+    defaults: { run: { working-directory: apps/mobile } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/mobile/package-lock.json }
+      - run: npm ci
+      - run: npx expo prebuild --platform ios
+      - name: Build for the iOS simulator (App Store builds need the Apple account; see docs/apps/mobile.md)
+        working-directory: apps/mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace SampMail.xcworkspace -scheme SampMail -configuration Release -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -40
+          cd build/Build/Products/Release-iphonesimulator && zip -qry ../../../../SampMail-simulator.zip SampMail.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sampmail-ios-simulator
+          path: apps/mobile/ios/SampMail-simulator.zip
           if-no-files-found: error

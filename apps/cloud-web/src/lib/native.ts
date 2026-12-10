@@ -2,7 +2,7 @@
  * Running inside the SampMail desktop app (apps/desktop, Tauri) or mobile app (apps/mobile, React Native)?
  * Both set window.SampMailApp before the page's own scripts run.
  */
-export interface NativeApp { platform: "desktop" | "ios" | "android"; version?: string; /** Mobile: hands a file to the phone's share sheet / Files. */ save?: (name: string, type: string, base64: string) => void }
+export interface NativeApp { platform: "desktop" | "ios" | "android"; version?: string; /** Mobile: hands a file to the phone's share sheet / Files. */ save?: (name: string, type: string, base64: string) => void; /** Mobile: opens the app's own settings (server, App lock). */ settings?: () => void }
 
 export function nativeApp(): NativeApp | null {
   if (typeof window === "undefined") return null;
