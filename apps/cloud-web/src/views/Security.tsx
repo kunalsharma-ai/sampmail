@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Check, Fingerprint, KeyRound, LogOut, Monitor, ScrollText, ShieldAlert, ShieldCheck, Smartphone, Timer, Trash2, TriangleAlert } from "lucide-react";
 import { atLeast, useStore } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { LiveCompliance } from "./LiveCompliance";
 
 type Tab = "overview" | "signin" | "sessions" | "audit" | "retention" | "quarantine";
 
@@ -53,6 +55,17 @@ function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) =
 }
 
 export function Security() {
+  if (LIVE) return (
+    <div className="max-w-[1240px] mx-auto">
+      <div className="flex items-center gap-3 flex-wrap"><h1 className="text-[32px] font-extrabold">Security</h1><InfoButton id="security" /></div>
+      <p className="muted mt-1 max-w-[780px]">How long mail is kept, legal holds, and searching everyone&rsquo;s mail for legal and compliance requests. Two-step sign-in, sessions, single sign-on and provisioning are in Settings.</p>
+      <LiveCompliance />
+    </div>
+  );
+  return <DemoSecurity />;
+}
+
+function DemoSecurity() {
   const { prefs, notify } = useStore();
   const expert = atLeast(prefs.mode, "expert");
   const [tab, setTab] = useState<Tab>("overview");

@@ -225,6 +225,13 @@ Notes are kept in the mailbox itself, as messages in an IMAP folder called `Note
 - API (webmail session): `GET /v1/webmail/notes`, `GET /v1/webmail/notes/:uid`, `POST /v1/webmail/notes`, `PUT /v1/webmail/notes/:uid` (returns the new uid), `DELETE /v1/webmail/notes/:uid`. A blank title takes the first line of the text.
 - Tested against real Dovecot in `test/e2e/notes.test.ts` and in the browser with `apps/cloud-web/e2e/live-notes.mjs`.
 
+## Retention, legal hold and eDiscovery
+For owners, admins and compliance officers (`compliance.manage`), with MFA on their account. Every change, search and export is written to the audit log. The API reaches mailboxes through the Dovecot master user (`MAIL_MASTER_*`).
+- **Retention** (`GET/PUT /v1/orgs/:org/compliance/retention`, `{rules: [{folder: trash|junk|sent|all, days}]}`): `RetentionWorker` runs each organisation about once a day and deletes mail older than the limit, by internal date. "All" must keep mail at least 30 days and never touches notes or held mail. Mailboxes on hold are skipped.
+- **Legal hold** (`GET/POST /v1/orgs/:org/compliance/holds`, `POST …/holds/:id/release`): `mailbox_holds` sets `lazy_expunge` in `mail_users`, so Dovecot keeps whatever a held person deletes in a read-only `Legal Hold` folder (hosting guide §5). Webmail doesn't list that folder, and a held mailbox can't be deleted.
+- **eDiscovery** (`POST /v1/orgs/:org/compliance/search` with text/from/to/subject/since/before and optional mailboxIds; up to 200 mailboxes and 500 results): searches every folder, including mail kept by a hold. `POST /v1/orgs/:org/compliance/export` `{items}` returns the chosen messages as one mbox file (RFC 4155, `From ` lines in bodies quoted).
+- Tested against real Dovecot set up as the guide says, in `test/e2e/compliance.test.ts` and `apps/cloud-web/e2e/live-compliance.mjs`.
+
 ## Importing mail from another provider
 My Email → Mail settings → Import mail copies a person's mail from their old IMAP server (Gmail, Zoho, Yahoo, cPanel hosts…) into their mailbox: every folder (INBOX, Sent, Drafts, Archive mapped to this mailbox's own; `INBOX.` prefixes from Courier/cPanel removed), read/starred/answered marks, keywords and original dates. Trash, Junk and Gmail's All Mail / Starred / Important views are left out. The old mailbox is opened read-only and never changed.
 - The old server's password is checked when the import starts (wrong passwords show straight away), kept sealed with the server key while it runs, and deleted when it ends.

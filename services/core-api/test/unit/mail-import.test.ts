@@ -19,3 +19,13 @@ test("folders map to this mailbox's folders", () => {
   assert.equal(targetFor({ path: "Clients/A/B", delimiter: "/", specialUse: undefined }, "."), "Clients.A.B");
   assert.equal(targetFor({ path: "Q1.2025", delimiter: "/", specialUse: undefined }, "."), "Q1-2025");
 });
+
+import { foldersFor } from "../../src/compliance/compliance.js";
+test("retention picks folders by kind and never touches held mail or notes", () => {
+  const f = (path: string, specialUse?: string, flags: string[] = []) => ({ path, specialUse, flags: new Set(flags) });
+  const list = [f("INBOX"), f("Sent", "\\Sent"), f("Deleted Items"), f("Spam"), f("Archive/2020"), f("Legal Hold"), f("Notes"), f("[Gmail]", undefined, ["\\Noselect"]), f("[Gmail]/Bin", "\\Trash")];
+  assert.deepEqual(foldersFor(list, "trash"), ["Deleted Items", "[Gmail]/Bin"]);
+  assert.deepEqual(foldersFor(list, "junk"), ["Spam"]);
+  assert.deepEqual(foldersFor(list, "sent"), ["Sent"]);
+  assert.deepEqual(foldersFor(list, "all"), ["INBOX", "Sent", "Deleted Items", "Spam", "Archive/2020", "[Gmail]/Bin"]);
+});
