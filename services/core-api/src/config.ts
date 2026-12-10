@@ -43,7 +43,9 @@ export interface Config {
      * A Dovecot master user, so SampMail can reach a mailbox when its owner isn't signed in: snoozed mail coming back,
      * a scheduled message's copy in Sent, mail imports. Signs in as "<address><separator><user>". Unset: those are off.
      */
-    master?: { user: string; password: string; separator: string } | null } | null;
+    master?: { user: string; password: string; separator: string } | null;
+    /** Lets mail imports reach servers on private or internal addresses (tests, or an old server on the same network). */
+    importAllowPrivate?: boolean } | null;
   /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
   seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null;
     /** GST Letter of Undertaking (ARN): with it, invoices to customers outside India are exports without IGST. Without it, IGST is charged. */
@@ -151,6 +153,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         // Files attached to one message, before encoding. 7 MB stays under Postfix's default 10 MB message_size_limit once base64-encoded.
         maxAttachmentBytes: Math.round(Number(env.WEBMAIL_MAX_ATTACHMENT_MB ?? 7) * 1024 * 1024),
         master: env.MAIL_MASTER_USER && env.MAIL_MASTER_PASSWORD ? { user: env.MAIL_MASTER_USER, password: env.MAIL_MASTER_PASSWORD, separator: env.MAIL_MASTER_SEPARATOR || "*" } : null,
+        importAllowPrivate: env.MAIL_IMPORT_ALLOW_PRIVATE === "true",
         sieve: env.WEBMAIL_SIEVE_HOST ? { host: env.WEBMAIL_SIEVE_HOST, port: Number(env.WEBMAIL_SIEVE_PORT ?? 4190), tls: tls("WEBMAIL_SIEVE_TLS", "starttls") } : null,
       };
     })() : null,

@@ -129,7 +129,7 @@ there must relay for the Dovecot host and DKIM-sign as usual.
 
 ### Background access (master user)
 
-Snoozed mail coming back, and the copy of a scheduled message in Sent, happen while the person is signed out, so the
+Snoozed mail coming back, the copy of a scheduled message in Sent, and mail imports from another provider happen while the person is signed out, so the
 API signs in to their mailbox as a Dovecot master user (`<address>*<master user>`). Tested config:
 
 ```
@@ -145,6 +145,9 @@ Put this passdb before the SQL one. On the API set `MAIL_MASTER_USER` and `MAIL_
 login only from the API's address (`allow_nets` in the passwd-file's extra fields, e.g. `sampmail-bg:{…}::::::allow_nets=10.0.0.5`).
 Suspended mailboxes still can't be reached, because the user lookup goes through `mail_users`.
 
+Mail imports connect out from the API to people's old IMAP servers on port 993 (or 143 with STARTTLS), so allow that
+outbound traffic from the API servers.
+
 Scheduled messages leave through the same relay as module mail (`SMTP_RELAY_HOST`), DKIM-signed by the API with the
 domain's key, from the mailbox's own address.
 
@@ -155,6 +158,30 @@ the public HTTPS host to the API (the web app's nginx or the load balancer), kee
 the WebDAV methods (PROPFIND, PROPPATCH, REPORT, MKCOL, MKCALENDAR). People enter that host name, their mailbox address
 and mailbox password on their phone. Optional DNS for automatic setup: `_carddavs._tcp` and `_caldavs._tcp` SRV records
 pointing at the host on 443.
+
+### Legal hold and retention (tested)
+
+Retention rules and eDiscovery search run through the master user above. Legal holds also need Dovecot to keep mail a
+held person deletes. `mail_users` has a `lazy_expunge` column that is `Legal Hold` only for mailboxes on hold, so add it
+to `user_query`, load the plugins, and make that folder read-only:
+
+```
+user_query = SELECT 'maildir:/var/vmail/' || maildir AS mail, '/var/vmail/home/' || maildir AS home, 'vmail' AS uid, 'vmail' AS gid, quota_rule, lazy_expunge FROM mail_users WHERE username = '%u'
+mail_plugins = $mail_plugins acl lazy_expunge
+plugin {
+  acl = vfile:/etc/dovecot/global-acl
+  # ACLs as the mailbox owner also when the API signs in as the master user.
+  acl_user = %u
+  lazy_expunge_only_last_instance = yes
+}
+```
+
+`/etc/dovecot/global-acl` holds one line: `"Legal Hold" owner lr` (people can read the kept mail but not change or delete
+it). The folder can't start with a dot on Maildir, which is why it's called `Legal Hold`. Notes:
+- A hold applies to new IMAP sessions. A phone that stays connected picks it up when it reconnects.
+- Releasing a hold leaves the `Legal Hold` folder in place. Remove it with `doveadm expunge -u <address> mailbox "Legal Hold" all`
+  once your lawyers agree.
+- Suspended mailboxes can't be searched (the user lookup refuses them). Restore one before searching it.
 
 ## Notes
 

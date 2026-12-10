@@ -110,7 +110,8 @@ export class WebmailService {
   folders(ctx: Ctx) {
     return this.withImap(ctx, async (c) => {
       const list: ListResponse[] = await c.list({ statusQuery: { messages: true, unseen: true } });
-      return list.filter((f) => !f.flags.has("\\Noselect")).map((f) => ({ path: f.path, name: f.name, specialUse: f.specialUse ?? (f.path.toUpperCase() === "INBOX" ? "\\Inbox" : null), total: f.status?.messages ?? 0, unseen: f.status?.unseen ?? 0 }));
+      // "Legal Hold" holds mail kept for a legal hold: read-only, and not the person's to browse.
+      return list.filter((f) => !f.flags.has("\\Noselect") && f.path !== "Legal Hold").map((f) => ({ path: f.path, name: f.name, specialUse: f.specialUse ?? (f.path.toUpperCase() === "INBOX" ? "\\Inbox" : null), total: f.status?.messages ?? 0, unseen: f.status?.unseen ?? 0 }));
     });
   }
 
