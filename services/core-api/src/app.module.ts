@@ -86,7 +86,7 @@ class MetaController {
   @Public() @Get()
   async meta() {
     const s = this.config.smtpSubmission;
-    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailRules: !!this.config.webmail?.sieve, webmailImport: !!this.config.webmail?.master, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud", ai: !!(await this.aiModels.resolve("chat")), sso: !!this.config.publicApiUrl, features: await this.switches.all() };
+    return { product: this.config.product, smtpSubmission: s ? { host: s.publicHost, port: s.port, starttls: !!s.tls } : null, passwordResetByEmail: !!this.config.systemMail && !!this.config.webAppUrl, mailboxes: this.config.mailClient ?? null, webmail: !!this.config.webmail, webmailRules: !!this.config.webmail?.sieve, webmailImport: !!this.config.webmail?.master, webmailSchedule: !!this.config.webmail && !!this.config.relay, webmailSnooze: !!this.config.webmail?.master, webmailAttachmentLimit: this.config.webmail ? (this.config.webmail.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES) : null, campaigns: !!this.config.publicApiUrl, billing: this.config.product === "cloud", ai: !!(await this.aiModels.resolve("chat")), sso: !!this.config.publicApiUrl, features: await this.switches.all() };
   }
 }
 

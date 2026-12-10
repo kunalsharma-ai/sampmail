@@ -1,4 +1,5 @@
 import { API_URL, ApiError } from "@/lib/api";
+import { keep, kept } from "@/lib/offline";
 
 /** Webmail: its own sign-in with the mailbox password, kept for this tab only. */
 const KEY = "sampmail.webmail";
@@ -12,9 +13,15 @@ export async function wm<T = any>(method: "GET" | "POST" | "PUT" | "PATCH" | "DE
   let res: Response;
   try {
     res = await fetch(`${API_URL}/v1/webmail${path}`, { method, headers: { ...(body !== undefined ? { "content-type": "application/json" } : {}), ...(token ? { "x-webmail-session": token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
-  } catch { throw new ApiError(0, "network", "Can't reach SampMail. Check your connection and try again."); }
+  } catch {
+    // Offline: mail kept on this device, when the person turned that on.
+    const k = method === "GET" && !raw ? await kept(path) : undefined;
+    if (k) return k.data as T;
+    throw new ApiError(0, "network", "Can't reach SampMail. Check your connection and try again.");
+  }
   if (raw && res.ok) return (await res.blob()) as T;
   const data = await res.json().catch(() => null);
+  if (res.ok && method === "GET" && !raw) void keep(path, data);
   if (!res.ok) throw new ApiError(res.status, data?.error ?? "error", typeof data?.message === "string" ? data.message : "Something went wrong. Try again.", data?.fields ?? []);
   return data as T;
 }

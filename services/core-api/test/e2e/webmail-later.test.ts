@@ -163,3 +163,10 @@ test("snooze: leaves the inbox now and comes back unread at the time; or earlier
   assert.deepEqual((await subjects("INBOX")).map((x) => x.subject).sort(), ["Panel call", "Quarterly survey"]);
   assert.deepEqual((await call("GET", "/webmail/snoozed", { webmail: S.W })).body.items, []);
 });
+
+test("meta tells the web app that send later, snooze and import are on", async () => {
+  const m = (await call("GET", "/meta")).body;
+  assert.equal(m.webmailSchedule, true); assert.equal(m.webmailSnooze, true); assert.equal(m.webmailImport, true);
+  const bareMeta = (await call("GET", "/meta", { at: bare })).body;
+  assert.equal(bareMeta.webmailSchedule, false); assert.equal(bareMeta.webmailSnooze, false);
+});
