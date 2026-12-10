@@ -39,6 +39,12 @@
       "name": "campaigns"
     },
     {
+      "name": "channel-messages"
+    },
+    {
+      "name": "channels"
+    },
+    {
       "name": "compliance"
     },
     {
@@ -90,6 +96,9 @@
       "name": "mailboxes"
     },
     {
+      "name": "marketplace"
+    },
+    {
       "name": "me"
     },
     {
@@ -129,6 +138,9 @@
       "name": "platform ai"
     },
     {
+      "name": "platform channel-prices"
+    },
+    {
       "name": "platform features"
     },
     {
@@ -136,6 +148,9 @@
     },
     {
       "name": "platform invoices"
+    },
+    {
+      "name": "platform marketplace"
     },
     {
       "name": "platform orgs"
@@ -160,6 +175,9 @@
     },
     {
       "name": "platform users"
+    },
+    {
+      "name": "platform wallets"
     },
     {
       "name": "playground"
@@ -229,6 +247,9 @@
     },
     {
       "name": "unsubscribe"
+    },
+    {
+      "name": "wallet"
     },
     {
       "name": "webmail"
@@ -1275,6 +1296,104 @@
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
       }
     },
+    "/v1/channels/{id}/status": {
+      "post": {
+        "operationId": "Channels_status",
+        "summary": "Status · channels › status",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/channels/{id}/whatsapp": {
+      "get": {
+        "operationId": "Channels_verify",
+        "summary": "Verify · channels › whatsapp",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      },
+      "post": {
+        "operationId": "Channels_event",
+        "summary": "Event · channels › whatsapp",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
     "/v1/events": {
       "post": {
         "operationId": "Events_post",
@@ -1434,6 +1553,48 @@
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
       }
     },
+    "/v1/marketplace": {
+      "get": {
+        "operationId": "Marketplace_browse",
+        "summary": "Browse · marketplace",
+        "tags": [
+          "marketplace"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/marketplace/{id}": {
+      "get": {
+        "operationId": "Marketplace_one",
+        "summary": "One · marketplace",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
     "/v1/me": {
       "get": {
         "operationId": "Identity_me",
@@ -1480,6 +1641,90 @@
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/messages/channel": {
+      "post": {
+        "operationId": "Channels_apiSend",
+        "summary": "Api send · messages › channel",
+        "tags": [
+          "messages"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "channel": {
+                    "type": "string",
+                    "enum": [
+                      "sms",
+                      "whatsapp"
+                    ]
+                  },
+                  "to": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "template": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "language": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "params": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "dltTemplateId": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  "idempotency_key": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "channel",
+                  "to",
+                  "idempotency_key"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           }
         },
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
@@ -6883,6 +7128,451 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/channel-messages": {
+      "get": {
+        "operationId": "Channels_messages",
+        "summary": "Messages · channel-messages",
+        "tags": [
+          "channel-messages"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/channels": {
+      "get": {
+        "operationId": "Channels_list",
+        "summary": "List · channels",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "operationId": "Channels_create",
+        "summary": "Create · channels",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string",
+                        "const": "standin"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "sms",
+                          "whatsapp"
+                        ]
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "kind",
+                      "name"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string",
+                        "const": "whatsapp_cloud"
+                      },
+                      "kind": {
+                        "default": "whatsapp",
+                        "type": "string",
+                        "const": "whatsapp"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "phoneNumberId": {
+                        "type": "string",
+                        "pattern": "^\\d{5,30}$"
+                      },
+                      "accessToken": {
+                        "type": "string",
+                        "minLength": 20,
+                        "maxLength": 1000
+                      },
+                      "appSecret": {
+                        "type": "string",
+                        "minLength": 10,
+                        "maxLength": 200
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "name",
+                      "phoneNumberId",
+                      "accessToken"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "provider": {
+                        "type": "string",
+                        "const": "http_sms"
+                      },
+                      "kind": {
+                        "default": "sms",
+                        "type": "string",
+                        "const": "sms"
+                      },
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 80
+                      },
+                      "url": {
+                        "type": "string",
+                        "maxLength": 500,
+                        "format": "uri"
+                      },
+                      "senderId": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 20
+                      },
+                      "bodyTemplate": {
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 4000
+                      },
+                      "idPath": {
+                        "type": "string",
+                        "maxLength": 100
+                      },
+                      "authHeader": {
+                        "type": "string",
+                        "maxLength": 1000,
+                        "pattern": "^[A-Za-z0-9-]+:\\s*\\S"
+                      }
+                    },
+                    "required": [
+                      "provider",
+                      "name",
+                      "url",
+                      "senderId",
+                      "bodyTemplate"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/channels/{id}": {
+      "patch": {
+        "operationId": "Channels_update",
+        "summary": "Update · channels",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "isDefault": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "paused": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "Channels_remove",
+        "summary": "Remove · channels",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/channels/{id}/send": {
+      "post": {
+        "operationId": "Channels_test",
+        "summary": "Test · channels › send",
+        "tags": [
+          "channels"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 4096
+                  },
+                  "template": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      "language": {
+                        "type": "string",
+                        "maxLength": 10
+                      },
+                      "params": {
+                        "maxItems": 20,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 1000
+                        }
+                      },
+                      "dltTemplateId": {
+                        "type": "string",
+                        "maxLength": 40
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ]
+                  },
+                  "idempotencyKey": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "to"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/orgs/{orgId}/compliance/export": {
       "post": {
         "operationId": "Compliance_export",
@@ -11008,6 +11698,364 @@
                     "type": "string"
                   }
                 }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/marketplace/{id}/install": {
+      "post": {
+        "operationId": "Marketplace_install",
+        "summary": "Install · marketplace › install",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "moduleId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "listId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "domain": {
+                    "type": "string",
+                    "maxLength": 253
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/marketplace/{id}/review": {
+      "post": {
+        "operationId": "Marketplace_review",
+        "summary": "Review · marketplace › review",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "rating": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "body": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "rating"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/marketplace/installed": {
+      "get": {
+        "operationId": "Marketplace_installed",
+        "summary": "Installed · marketplace › installed",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/marketplace/listings": {
+      "get": {
+        "operationId": "Marketplace_mine",
+        "summary": "Mine · marketplace › listings",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/marketplace/listings/{id}/withdraw": {
+      "post": {
+        "operationId": "Marketplace_withdraw",
+        "summary": "Withdraw · marketplace › listings › withdraw",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/marketplace/publish": {
+      "post": {
+        "operationId": "Marketplace_publish",
+        "summary": "Publish · marketplace › publish",
+        "tags": [
+          "marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "design",
+                      "automation",
+                      "ai_app"
+                    ]
+                  },
+                  "sourceId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 80
+                  },
+                  "summary": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 300
+                  },
+                  "category": {
+                    "type": "string",
+                    "enum": [
+                      "Onboarding",
+                      "Newsletters",
+                      "Transactional",
+                      "Market research",
+                      "Ecommerce",
+                      "Retention",
+                      "Healthcare",
+                      "Education",
+                      "Finance",
+                      "Recruitment",
+                      "AI apps",
+                      "Other"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind",
+                  "sourceId",
+                  "title",
+                  "summary",
+                  "category"
+                ]
               }
             }
           }
@@ -16020,6 +17068,170 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/wallet": {
+      "get": {
+        "operationId": "Wallet_get",
+        "summary": "Get · wallet",
+        "tags": [
+          "wallet"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/wallet/settings": {
+      "put": {
+        "operationId": "Wallet_settings",
+        "summary": "Settings · wallet › settings",
+        "tags": [
+          "wallet"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "lowBalance": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000000000
+                  },
+                  "monthlyCap": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 100000000000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "lowBalance",
+                  "monthlyCap"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/wallet/topup": {
+      "post": {
+        "operationId": "Wallet_topUp",
+        "summary": "Top up · wallet › topup",
+        "tags": [
+          "wallet"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "amount"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/payments/razorpay/webhook": {
       "post": {
         "operationId": "Payments_webhook",
@@ -17106,6 +18318,95 @@
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/channel-prices": {
+      "get": {
+        "operationId": "Wallet_prices",
+        "summary": "Prices · platform › channel-prices",
+        "tags": [
+          "platform channel-prices"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/channel-prices/{kind}": {
+      "put": {
+        "operationId": "Wallet_setPrice",
+        "summary": "Set price · platform › channel-prices",
+        "tags": [
+          "platform channel-prices"
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pricePaise": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100000
+                  },
+                  "priceUsdCents": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  }
+                },
+                "required": [
+                  "pricePaise",
+                  "priceUsdCents"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -18268,6 +19569,110 @@
                 },
                 "required": [
                   "reason"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/marketplace": {
+      "get": {
+        "operationId": "Marketplace_queue",
+        "summary": "Queue · platform › marketplace",
+        "tags": [
+          "platform marketplace"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/marketplace/{id}/decision": {
+      "post": {
+        "operationId": "Marketplace_decide",
+        "summary": "Decide · platform › marketplace › decision",
+        "tags": [
+          "platform marketplace"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "approve": {
+                        "type": "boolean",
+                        "const": true
+                      }
+                    },
+                    "required": [
+                      "approve"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "approve": {
+                        "type": "boolean",
+                        "const": false
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 300
+                      }
+                    },
+                    "required": [
+                      "approve",
+                      "reason"
+                    ]
+                  }
                 ]
               }
             }
@@ -19920,6 +21325,70 @@
                 },
                 "required": [
                   "disable"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/wallets/{orgId}/adjust": {
+      "post": {
+        "operationId": "Wallet_adjust",
+        "summary": "Adjust · platform › wallets › adjust",
+        "tags": [
+          "platform wallets"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amount": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "amount",
+                  "reason"
                 ]
               }
             }
