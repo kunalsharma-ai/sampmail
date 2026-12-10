@@ -66,7 +66,7 @@ export interface SampledgeProduct {
   templates: { slug: string; kind: "transactional" | "otp"; purpose: string; subject: string; variables: string[]; state: "current" | "customised" | "missing" }[];
 }
 export interface SampledgeConnectResult { product: string; module: { id: string; slug: string; from_email: string; redact_bodies: boolean }; installedTemplates: string[]; key: { id: string; key: string; last4: string } | null; webhookSecret: string | null }
-export interface ApiKey { id: string; name: string; last4: string; allowed_ips: string[]; created_at: string; last_used_at: string | null; revoked_at: string | null }
+export interface ApiKey { id: string; name: string; last4: string; allowed_ips: string[]; created_at: string; last_used_at: string | null; revoked_at: string | null; sandbox?: boolean }
 export interface MailTemplate { slug: string; kind: "transactional" | "otp"; subject: string; html: string; text: string; variables: string[]; updated_at: string }
 export type MessageStatus = "queued" | "sending" | "deferred" | "accepted" | "failed" | "expired" | "suppressed" | "bounced" | "complained" | "cancelled";
 export interface MessageRow { id: string; template_slug: string; to_email: string; subject: string; status: MessageStatus; attempts: number; relay_response: string | null; created_at: string }

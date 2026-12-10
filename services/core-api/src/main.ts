@@ -14,6 +14,8 @@ import { DeliveryGuard } from "./reports/intelligence.js";
 import { LaterWorker } from "./webmail/later.js";
 import { ImportWorker } from "./webmail/import.js";
 import { RetentionWorker } from "./compliance/compliance.js";
+import { SimulatorWorker } from "./devtools/simulator.js";
+import { SlaWorker } from "./devtools/sla.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
@@ -32,6 +34,8 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(LaterWorker).start();
   app.get(ImportWorker).start();
   app.get(RetentionWorker).start();
+  app.get(SimulatorWorker).start();
+  app.get(SlaWorker).start();
 }
 if (config.smtpSubmission) await app.get(SmtpSubmission).start();
 console.log(`SampMail ${config.product} API listening on :${config.port}`);

@@ -1,12 +1,16 @@
-import { BadRequestException, ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
+import { ForbiddenException, HttpException, HttpStatus, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { Throttle } from "../common/throttle.js";
 import { Db } from "../db/db.service.js";
 import { sha256 } from "../crypto/tokens.js";
-import { cleanSubject, htmlToText, render } from "./render.js";
+import { compose } from "./compose.js";
 import { WebhookService } from "./webhooks.js";
 import { PlanService } from "../billing/plans.js";
+import { SimulatorService } from "../devtools/simulator.js";
 
-export interface KeyContext { keyId: string; orgId: string; moduleId: string; moduleSlug: string }
+export interface KeyContext { keyId: string; orgId: string; moduleId: string; moduleSlug: string;
+  /** A sandbox key (smk_test_…): the message is simulated and never handed to a mail server. */
+  sandbox?: boolean }
+export type SendSource = "api" | "smtp" | "web_test" | "automation" | "studio" | "system";
 
 const OTP_DEFAULT_EXPIRY = 300;
 
@@ -14,7 +18,7 @@ const MAX_BAD_KEYS_PER_IP = 50;
 
 @Injectable()
 export class SendService {
-  constructor(private db: Db, private hooks: WebhookService, private plans: PlanService, private throttle: Throttle) {}
+  constructor(private db: Db, private hooks: WebhookService, private plans: PlanService, private throttle: Throttle, private simulator: SimulatorService) {}
 
   /** Resolves a module API key. Revoked keys and keys used from a non-allowed IP are refused. */
   async authenticate(header: string | undefined, ip: string | null): Promise<KeyContext> {
@@ -23,7 +27,7 @@ export class SendService {
     await this.throttle.check(`key-ip:${ip ?? "unknown"}`, MAX_BAD_KEYS_PER_IP, "Too many invalid API keys from your network. Wait 15 minutes.");
     if (!m) throw new UnauthorizedException({ error: "unauthenticated", message: "Send a module API key as: Authorization: Bearer smk_…" });
     const k = await this.db.one(
-      `SELECT k.id, k.org_id, k.module_id, md.slug,
+      `SELECT k.id, k.org_id, k.module_id, md.slug, k.sandbox,
               (cardinality(k.allowed_ips) = 0 OR ($2::inet IS NOT NULL AND $2::inet <<= ANY(k.allowed_ips))) AS ip_ok
          FROM api_keys k JOIN mail_modules md ON md.id = k.module_id
         WHERE k.key_hash = $1 AND k.revoked_at IS NULL`, [sha256(m[1]), ip]);
@@ -33,10 +37,11 @@ export class SendService {
     }
     if (!k.ip_ok) throw new ForbiddenException({ error: "ip_not_allowed", message: `This key can't be used from ${ip}. Add the address to the key's allowed list.` });
     await this.db.query("UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [k.id]);
-    return { keyId: k.id, orgId: k.org_id, moduleId: k.module_id, moduleSlug: k.slug };
+    return { keyId: k.id, orgId: k.org_id, moduleId: k.module_id, moduleSlug: k.slug, sandbox: k.sandbox };
   }
 
-  async send(ctx: KeyContext, b: { to: string; template?: string; content?: { subject: string; html: string; text?: string }; vars: Record<string, string>; idempotencyKey: string; expiresIn?: number; unsubscribeUrl?: string }, opts: { billed?: boolean } = {}) {
+  async send(ctx: KeyContext, b: { to: string; template?: string; content?: { subject: string; html: string; text?: string }; vars: Record<string, string>; idempotencyKey: string; expiresIn?: number; unsubscribeUrl?: string }, opts: { billed?: boolean; source?: SendSource; ip?: string | null } = {}) {
+    if (ctx.sandbox) return this.simulator.send(ctx, b);
     return this.db.tx(async (c) => {
       // Lock the module row: serialises rate-limit counting and sees a pause immediately.
       const mod = (await c.query("SELECT id, paused_at, hourly_limit, daily_limit, redact_bodies FROM mail_modules WHERE id = $1 FOR UPDATE", [ctx.moduleId])).rows[0];
@@ -49,17 +54,7 @@ export class SendService {
       if (opts.billed !== false) await this.plans.takeSend(c, ctx.orgId);
 
       // Either a stored template filled with vars, or ready-made content from the module (for modules that build their own HTML).
-      let r: { subject: string; html: string; text: string }, slug: string, kind: string | null = null;
-      if (b.template) {
-        const t = (await c.query("SELECT kind, subject, html, text_body, variables FROM mail_templates WHERE module_id = $1 AND slug = $2", [ctx.moduleId, b.template])).rows[0];
-        if (!t) throw new NotFoundException({ error: "unknown_template", message: `No template called “${b.template}” for ${ctx.moduleSlug}.` });
-        const missing = (t.variables as string[]).filter((v) => !(v in b.vars));
-        if (missing.length) throw new BadRequestException({ error: "missing_variables", message: `The template needs: ${missing.join(", ")}.`, fields: missing.map((v) => ({ field: `vars.${v}`, problem: "Required by the template." })) });
-        r = render(t, b.vars); slug = b.template; kind = t.kind;
-      } else {
-        const ct = b.content!;
-        r = { subject: cleanSubject(ct.subject), html: ct.html, text: ct.text ?? htmlToText(ct.html) }; slug = "(content)";
-      }
+      const { r, slug, kind } = await compose(c, ctx.moduleId, ctx.moduleSlug, b);
 
       const expiresIn = b.expiresIn ?? (kind === "otp" ? OTP_DEFAULT_EXPIRY : null);
       const counts = (await c.query(
@@ -74,10 +69,11 @@ export class SendService {
       const unsub = b.unsubscribeUrl ?? (/^https:\/\/[^\s"<>]+$/.test(b.vars.unsubscribe_url ?? "") && b.vars.unsubscribe_url.length <= 2000 ? b.vars.unsubscribe_url : null);
       const suppressed = (await c.query("SELECT reason FROM suppressions WHERE org_id = $1 AND email = $2", [ctx.orgId, b.to])).rows[0];
       const msg = await c.query(
-        `INSERT INTO messages (org_id, module_id, template_slug, to_email, subject, html, text_body, idempotency_key, status, expires_at, unsubscribe_url)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $10::int IS NULL THEN NULL ELSE now() + make_interval(secs => $10) END, $11)
+        `INSERT INTO messages (org_id, module_id, template_slug, to_email, subject, html, text_body, idempotency_key, status, expires_at, unsubscribe_url, source, api_key_id, source_ip)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $10::int IS NULL THEN NULL ELSE now() + make_interval(secs => $10) END, $11, $12, $13, $14::inet)
          RETURNING id, status, expires_at`,
-        [ctx.orgId, ctx.moduleId, slug, b.to, r.subject, suppressed && mod.redact_bodies ? "" : r.html, suppressed && mod.redact_bodies ? "" : r.text, b.idempotencyKey, suppressed ? "suppressed" : "queued", expiresIn, unsub]);
+        [ctx.orgId, ctx.moduleId, slug, b.to, r.subject, suppressed && mod.redact_bodies ? "" : r.html, suppressed && mod.redact_bodies ? "" : r.text, b.idempotencyKey, suppressed ? "suppressed" : "queued", expiresIn, unsub,
+         opts.source ?? (ctx.keyId ? "api" : null), ctx.keyId || null, opts.ip ?? null]);
       const m = msg.rows[0];
       await c.query("INSERT INTO message_events (message_id, type, detail) VALUES ($1,$2,$3)", [m.id, suppressed ? "suppressed" : "queued",
         suppressed ? `Not sent: the address is on the suppression list (${suppressed.reason}).` : `Accepted by the API${m.expires_at ? `; expires ${new Date(m.expires_at).toISOString()}` : ""}.`]);
@@ -87,6 +83,7 @@ export class SendService {
   }
 
   async status(ctx: KeyContext, id: string) {
+    if (ctx.sandbox) return this.simulator.status(ctx, id);
     const m = await this.db.one("SELECT id, to_email, template_slug, status, attempts, relay_response, expires_at, created_at FROM messages WHERE id = $1 AND module_id = $2", [id, ctx.moduleId]);
     if (!m) throw new NotFoundException({ error: "not_found", message: "Message not found for this module." });
     const events = (await this.db.query("SELECT type, detail, at FROM message_events WHERE message_id = $1 ORDER BY id", [id])).rows;

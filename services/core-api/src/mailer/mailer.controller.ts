@@ -18,7 +18,7 @@ const limit = z.number().int().min(1).max(10_000_000);
 const ModuleBody = z.object({ slug: slug(40), name: z.string().trim().min(2).max(80), fromEmail: email, fromName: z.string().trim().min(1).max(80).refine((s) => !/[\r\n<>"]/.test(s), "Avoid line breaks, quotes and angle brackets."), hourlyLimit: limit, dailyLimit: limit });
 const ModulePatch = z.object({ paused: z.boolean().optional(), hourlyLimit: limit.optional(), dailyLimit: limit.optional(), fromName: z.string().trim().min(1).max(80).refine((s) => !/[\r\n<>"]/.test(s)).optional() });
 const cidr = z.string().trim().regex(/^[0-9a-fA-F:.]+(\/\d{1,3})?$/, "Use an IP address or range like 203.0.113.0/24.");
-const KeyBody = z.object({ name: z.string().trim().min(1).max(80), allowedIps: z.array(cidr).max(50).default([]) });
+const KeyBody = z.object({ name: z.string().trim().min(1).max(80), allowedIps: z.array(cidr).max(50).default([]), sandbox: z.boolean().default(false) });
 const TemplateBody = z.object({ kind: z.enum(["transactional", "otp"]), subject: z.string().min(1).max(200), html: z.string().min(1).max(200_000), text: z.string().min(1).max(100_000) });
 const Vars = z.record(z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_]{0,40}$/), z.string().max(10_000)).default({});
 const PreviewBody = z.object({ vars: Vars });
@@ -49,7 +49,7 @@ export class ModulesController {
   @Post("modules/:id/test-send") @HttpCode(202)
   async testSend(@CurrentUser() u: AuthUser, @Param("orgId", uuid) o: string, @Param("id", uuid) id: string, @Body(new Zod(TestSendBody)) b: z.infer<typeof TestSendBody>, @Req() r: Request) {
     const m = await this.mods.module(u, o, id, CAN.manageModules);
-    const res = await this.sender.send({ keyId: "", orgId: o, moduleId: id, moduleSlug: m.slug }, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: `test-${randomUUID()}` });
+    const res = await this.sender.send({ keyId: "", orgId: o, moduleId: id, moduleSlug: m.slug }, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: `test-${randomUUID()}` }, { source: "web_test", ip: clientIp(r) });
     await this.audit.record({ orgId: o, actorId: u.id, action: "module.test_sent", target: m.slug, detail: { to: b.to, template: b.template ?? "(content)", message: res.id }, ip: clientIp(r) });
     return res;
   }
@@ -107,7 +107,7 @@ export class SendController {
   @Public() @Post("send") @HttpCode(202)
   async create(@Headers("authorization") auth: string | undefined, @Body(new Zod(SendBody)) b: z.infer<typeof SendBody>, @Req() r: Request) {
     const ctx = await this.send.authenticate(auth, clientIp(r));
-    return this.send.send(ctx, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: b.idempotency_key, expiresIn: b.expires_in, unsubscribeUrl: b.unsubscribe_url });
+    return this.send.send(ctx, { to: b.to, template: b.template, content: b.content, vars: b.vars, idempotencyKey: b.idempotency_key, expiresIn: b.expires_in, unsubscribeUrl: b.unsubscribe_url }, { source: "api", ip: clientIp(r) });
   }
 
   @Public() @Get("messages/:id")

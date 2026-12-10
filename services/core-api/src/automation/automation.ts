@@ -1,5 +1,5 @@
 import {
-  UnprocessableEntityException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, Inject, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe,
+  UnprocessableEntityException, ForbiddenException, BadRequestException, Body, ConflictException, Controller, Delete, Get, Headers, HttpCode, Inject, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe,
   Patch, Post, Query, Req, ServiceUnavailableException, type OnModuleDestroy,
 } from "@nestjs/common";
 import type { Request } from "express";
@@ -497,6 +497,8 @@ export class EventsController {
   @Public() @Post() @HttpCode(202)
   async post(@Headers("authorization") auth: string | undefined, @Body(new Zod(EventBody)) b: z.infer<typeof EventBody>, @Req() r: Request) {
     const k = await this.sender.authenticate(auth, clientIp(r));
+    // Automations send real email, so a sandbox key can't start one.
+    if (k.sandbox) throw new ForbiddenException({ error: "sandbox_key", message: "Sandbox keys only simulate sending. Use a live key to start automations." });
     const started = await this.enroller.event(this.db.pool, k.orgId, b.event, { email: b.email, name: b.name }, stringify(b.data));
     return { event: b.event, started };
   }
