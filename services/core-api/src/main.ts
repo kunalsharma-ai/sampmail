@@ -7,6 +7,7 @@ import { SmtpSubmission } from "./mailer/smtp-submission.js";
 import { CampaignWorker } from "./campaigns/campaigns.js";
 import { BillingWorker } from "./billing/billing.js";
 import { AutomationWorker } from "./automation/automation.js";
+import { DeliveryGuard } from "./reports/intelligence.js";
 
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
@@ -17,6 +18,7 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(WebhookService).start();
   app.get(CampaignWorker).start();
   app.get(AutomationWorker).start();
+  app.get(DeliveryGuard).start();
   app.get(BillingWorker).start();
 }
 if (config.smtpSubmission) await app.get(SmtpSubmission).start();
