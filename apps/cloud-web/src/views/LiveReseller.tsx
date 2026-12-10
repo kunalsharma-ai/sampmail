@@ -15,7 +15,7 @@ interface Client {
   id: string; name: string; plan_id: string; plan_name: string; seats: number; status: "active" | "suspended" | "cancelled"; pending_plan_id: string | null; pending_seats: number | null;
   client_price_paise: number | null; reseller_price_paise: number; current_period_end: string; mailboxes: number; domains: number; sends: number; owner_email: string | null; invited_email: string | null;
 }
-interface Overview { reseller: Reseller | null; isClient: boolean; currency: string; prices: Price[]; ownPlan: { status: string; plan: string; periodEnd: string }; clients: Client[] }
+interface Overview { reseller: Reseller | null; isClient: boolean; currency: string; prices: Price[]; minimum: { seats: number; min: number } | null; ownPlan: { status: string; plan: string; periodEnd: string }; clients: Client[] }
 
 const day = (s: string) => new Date(s).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const toPaise = (s: string) => (s.trim() === "" ? null : Math.round(Number(s) * 100));
@@ -113,6 +113,18 @@ function BrandForm({ r, onSaved }: { r: Reseller; onSaved: (o: Overview) => void
   );
 }
 
+function MinimumBar({ seats, min }: { seats: number; min: number }) {
+  const pct = Math.min(100, (seats / min) * 100);
+  const ok = seats >= min;
+  return (
+    <section className="glass p-4 grid gap-2" aria-label="Reseller minimum">
+      <div className="flex flex-wrap gap-2 items-baseline"><b className="flex-1">{ok ? "Wholesale prices apply" : `${(min - seats).toLocaleString("en-IN")} more seat${min - seats === 1 ? "" : "s"} for wholesale prices`}</b><span className="text-[14px]"><b>{seats.toLocaleString("en-IN")}</b> of {min.toLocaleString("en-IN")} client seats</span></div>
+      <div className="h-2.5 rounded-full" style={{ background: "var(--surface-2)" }}><div className="h-full rounded-full" style={{ width: `${pct}%`, background: ok ? "linear-gradient(90deg, #00CFA6, #00CFE8)" : "linear-gradient(90deg, #E7C58B, #FF7185)" }} /></div>
+      <span className="text-[12px] faint">{ok ? `Your active clients hold at least ${min} seats, so you're invoiced at your reseller prices.` : `Until your active clients hold ${min} seats in total, new client seats are invoiced at our list price. From then on, your reseller prices apply at each renewal.`}</span>
+    </section>
+  );
+}
+
 function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void> }) {
   const cur = o.currency;
   const tax = cur === "INR" ? " + GST" : "";
@@ -120,7 +132,10 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
   const active = o.clients.filter((c) => c.status === "active");
-  const cost = active.reduce((a, c) => a + c.seats * c.reseller_price_paise, 0);
+  // Below the reseller minimum, clients are invoiced at list price until the minimum is reached.
+  const below = !!o.minimum && o.minimum.seats < o.minimum.min;
+  const unit = (c: Client) => (below ? o.prices.find((p) => p.id === c.plan_id)?.price_paise ?? c.reseller_price_paise : c.reseller_price_paise);
+  const cost = active.reduce((a, c) => a + c.seats * unit(c), 0);
   const charged = active.reduce((a, c) => a + (c.client_price_paise ?? 0) * c.seats, 0);
   const priced = active.every((c) => c.client_price_paise !== null);
   const open = async (id: string) => { await refresh(); selectOrg(id); window.location.hash = "home"; };
@@ -131,6 +146,7 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
           <div key={l} className="glass p-4"><div className="text-[13px] muted">{l}</div><div className="display text-[22px] font-extrabold">{v}</div></div>
         ))}
       </section>
+      {o.minimum && o.minimum.min > 0 && <MinimumBar seats={o.minimum.seats} min={o.minimum.min} />}
       {priced && active.length > 0 && <p className="text-[13px] muted m-0">Margin before tax: <b>{money(charged - cost, cur)}</b> a month. Your price per client is only your own record; SampMail never invoices your clients.</p>}
       <section className="glass p-2 scroll-x" aria-label="Clients">
         <div className="flex items-center gap-2 p-3"><b className="flex-1">Clients</b><button className="btn btn-primary btn-sm" onClick={() => { setAdding(true); setEditing(null); }}><Plus size={14} /> Add client</button></div>
@@ -143,7 +159,7 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
                 <td className="p-3">{c.plan_name}, {c.seats} seats{c.pending_plan_id && <div className="text-[12px] tone-warn">From {day(c.current_period_end)}: {o.prices.find((p) => p.id === c.pending_plan_id)?.name}, {c.pending_seats} seats</div>}</td>
                 <td className="p-3">{c.mailboxes} of {c.seats}</td>
                 <td className="p-3">{c.sends.toLocaleString("en-IN")}</td>
-                <td className="p-3 text-right">{money(c.seats * c.reseller_price_paise, cur)}</td>
+                <td className="p-3 text-right">{money(c.seats * unit(c), cur)}</td>
                 <td className="p-3 text-right">{c.client_price_paise === null ? <span className="faint">Not set</span> : money(c.seats * c.client_price_paise, cur)}</td>
                 <td className="p-3"><span className={`chip ${c.status === "active" ? "tone-ok" : "tone-danger"}`}><span className="dot" />{c.status === "active" ? "Active" : "Paused"}</span></td>
                 <td className="p-3 whitespace-nowrap text-right"><button className="btn btn-sm" onClick={() => { setEditing(c); setAdding(false); }}>Change</button> <button className="btn btn-sm" onClick={() => void open(c.id)}><ExternalLink size={13} /> Open</button></td>
@@ -152,13 +168,13 @@ function Clients({ o, onChanged }: { o: Overview; onChanged: () => Promise<void>
           </table>
         )}
       </section>
-      {adding && <AddClient prices={o.prices} cur={o.currency} onClose={() => setAdding(false)} onDone={onChanged} />}
+      {adding && <AddClient prices={o.prices} cur={o.currency} minimum={o.minimum} onClose={() => setAdding(false)} onDone={onChanged} />}
       {editing && <EditClient key={editing.id} c={editing} prices={o.prices} cur={o.currency} onClose={() => setEditing(null)} onDone={onChanged} />}
     </>
   );
 }
 
-function AddClient({ prices, cur, onClose, onDone }: { prices: Price[]; cur: string; onClose: () => void; onDone: () => Promise<void> }) {
+function AddClient({ prices, cur, minimum, onClose, onDone }: { prices: Price[]; cur: string; minimum: Overview["minimum"]; onClose: () => void; onDone: () => Promise<void> }) {
   const { orgId } = useSession();
   const { notify } = useStore();
   const [f, setF] = useState({ name: "", ownerEmail: "", planId: prices[prices.length - 1]?.id ?? "", seats: "5", price: "" });
@@ -166,6 +182,7 @@ function AddClient({ prices, cur, onClose, onDone }: { prices: Price[]; cur: str
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const p = prices.find((x) => x.id === f.planId);
+  const listNow = !!minimum && minimum.seats + (Number(f.seats) || 0) < minimum.min;
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true);
     try {
@@ -187,7 +204,7 @@ function AddClient({ prices, cur, onClose, onDone }: { prices: Price[]; cur: str
         <div className="field"><label htmlFor="cl-seats">Seats</label><input id="cl-seats" type="number" min={1} className="input" value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} />{fe("seats")}</div>
         <div className="field"><label htmlFor="cl-price">You charge ({cur === "USD" ? "US$" : "₹"} per seat)</label><input id="cl-price" type="number" min={0} step="0.01" className="input" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} placeholder="Optional" /></div>
       </div>
-      {p && <div className="text-[14px]">Your cost: {money(p.reseller_price_paise * (Number(f.seats) || 0), cur)} a month{cur === "INR" ? " plus GST" : ""}, charged now for the rest of this period and then on your monthly invoice.</div>}
+      {p && <div className="text-[14px]">Your cost: {money((listNow ? p.price_paise : p.reseller_price_paise) * (Number(f.seats) || 0), cur)} a month{listNow ? " at list price (your clients are below the reseller minimum)" : ""}{cur === "INR" ? " plus GST" : ""}, charged now for the rest of this period and then on your monthly invoice.</div>}
       {err && !err.fields.length && <div role="alert" className="tone-danger text-[14px]">{err.message}</div>}
       <div className="flex gap-2"><button className="btn btn-primary" disabled={busy}>Create client</button><button type="button" className="btn" onClick={onClose}>Cancel</button></div>
     </form>

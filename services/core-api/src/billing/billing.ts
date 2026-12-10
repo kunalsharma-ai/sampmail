@@ -127,6 +127,27 @@ export class BillingService {
     return (await this.db.one("SELECT count(*)::int AS n FROM ai_requests WHERE org_id = $1 AND created_at >= date_trunc('month', now() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'", [orgId]))!.n as number;
   }
 
+  /**
+   * Invoice lines for an organisation's add-ons over a period: price × quantity (× seats for per-mailbox add-ons) ×
+   * months. With applyPending, decreases scheduled for this period's start take effect first.
+   */
+  async addonLines(c: pg.PoolClient, orgId: string, currency: string, seats: number, start: Date, end: Date, months: number, applyPending = false): Promise<Line[]> {
+    if (applyPending) await c.query("UPDATE org_addons SET quantity = pending_quantity, pending_quantity = NULL, updated_at = now() WHERE org_id = $1 AND pending_quantity IS NOT NULL", [orgId]);
+    const rows = (await c.query(
+      `SELECT a.kind, a.quantity, p.name, p.unit, p.per_seat, CASE WHEN $2 = 'USD' THEN p.price_usd_cents ELSE p.price_paise END AS price
+         FROM org_addons a JOIN addon_prices p ON p.kind = a.kind WHERE a.org_id = $1 AND a.quantity > 0 ORDER BY p.sort`, [orgId, currency])).rows;
+    return rows.map((a) => this.addonLine(a, a.quantity, seats, start, end, months, currency));
+  }
+
+  addonLine(a: { name: string; unit: string; per_seat: boolean; price: number }, quantity: number, seats: number, start: Date, end: Date, months: number, currency: string, amount?: number, note = ""): Line {
+    const units = quantity * (a.per_seat ? seats : 1);
+    const unit = a.price * months;
+    return {
+      description: `${a.name}: ${quantity} × ${a.unit}${a.per_seat ? ` for ${seats} mailbox${seats === 1 ? "" : "es"}` : ""} at ${money(a.price, currency)} a month${months > 1 ? ` × ${months} months` : ""}, ${dateIn(start)} to ${dateIn(end)}${note}`,
+      sac: SAC_CODE, quantity: units, unit_paise: unit, amount_paise: amount ?? units * unit,
+    };
+  }
+
   /** One invoice line for a plan: seats × the monthly rate × the months in the period (12 on yearly billing). */
   planLine(p: { name: string; price_paise: number; currency?: string }, seats: number, start: Date, end: Date, amount?: number, note = "", months = 1): Line {
     const per = `${money(p.price_paise, p.currency ?? "INR")} per month${months > 1 ? ` × ${months} months (yearly billing)` : ""}`;
@@ -141,7 +162,8 @@ export class BillingService {
   async rollClients(c: pg.PoolClient, resellerOrgId: string, start: Date, end: Date): Promise<Line[]> {
     const rows = (await c.query(
       `SELECT cs.org_id, o.name, coalesce(cs.pending_seats, cs.seats) AS seats, cs.status, p.name AS plan_name, rs.currency,
-              CASE WHEN rs.currency = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END AS reseller_price_paise
+              CASE WHEN rs.currency = 'USD' THEN p.reseller_price_usd_cents ELSE p.reseller_price_paise END AS reseller_price_paise,
+              CASE WHEN rs.currency = 'USD' THEN p.price_usd_cents ELSE p.price_paise END AS list_price
          FROM subscriptions cs JOIN organisations o ON o.id = cs.org_id JOIN plans p ON p.id = coalesce(cs.pending_plan_id, cs.plan_id)
          JOIN subscriptions rs ON rs.org_id = o.reseller_org_id
         WHERE o.reseller_org_id = $1 ORDER BY o.name FOR UPDATE OF cs`, [resellerOrgId])).rows;
@@ -149,12 +171,16 @@ export class BillingService {
       `UPDATE subscriptions cs SET plan_id = coalesce(pending_plan_id, plan_id), seats = coalesce(pending_seats, seats), pending_plan_id = NULL, pending_seats = NULL,
               current_period_start = $2, current_period_end = $3, updated_at = now()
          FROM organisations o WHERE o.id = cs.org_id AND o.reseller_org_id = $1`, [resellerOrgId, start, end]);
-    return rows.filter((r) => r.status === "active" && r.reseller_price_paise !== null).map((r) => this.clientLine(r.name, { name: r.plan_name, price_paise: r.reseller_price_paise, currency: r.currency }, r.seats, start, end));
+    const active = rows.filter((r) => r.status === "active" && r.reseller_price_paise !== null);
+    // Wholesale prices hold while the clients have the reseller's minimum seats in total (25 by default).
+    const min = (await c.query("SELECT min_seats FROM resellers WHERE org_id = $1", [resellerOrgId])).rows[0]?.min_seats ?? 0;
+    const below = active.reduce((n, r) => n + r.seats, 0) < min;
+    return active.map((r) => this.clientLine(r.name, { name: r.plan_name, price_paise: below ? r.list_price ?? r.reseller_price_paise : r.reseller_price_paise, currency: r.currency }, r.seats, start, end, undefined, "", below));
   }
 
-  clientLine(client: string, p: { name: string; price_paise: number; currency?: string }, seats: number, start: Date, end: Date, amount?: number, note = ""): Line {
+  clientLine(client: string, p: { name: string; price_paise: number; currency?: string }, seats: number, start: Date, end: Date, amount?: number, note = "", listPrice = false): Line {
     const l = this.planLine(p, seats, start, end, amount, note);
-    return { ...l, description: `Client ${client}: ${l.description.replace(" per month", " per month (reseller price)")}` };
+    return { ...l, description: `Client ${client}: ${l.description.replace(" per month", listPrice ? " per month (list price: below the reseller minimum)" : " per month (reseller price)")}` };
   }
 
   async choose(user: AuthUser, orgId: string, b: { planId: string; seats: number; cycle?: Cycle }, ip: string | null) {
@@ -182,7 +208,7 @@ export class BillingService {
         const months = cycleMonths(cycle);
         const end = (await c.query("SELECT now() + make_interval(months => $1) AS e", [months])).rows[0].e as Date;
         // A reseller starting again brings its clients onto the new period and pays for them with it.
-        const inv = await this.issue(c, orgId, [this.planLine(p, b.seats, now, end, undefined, "", months), ...await this.rollClients(c, orgId, now, end)], { start: now, end });
+        const inv = await this.issue(c, orgId, [this.planLine(p, b.seats, now, end, undefined, "", months), ...await this.addonLines(c, orgId, s.currency, b.seats, now, end, months, true), ...await this.rollClients(c, orgId, now, end)], { start: now, end });
         await c.query(
           `UPDATE subscriptions SET plan_id = $2, seats = $3, status = 'active', trial_ends_at = NULL, current_period_start = now(), current_period_end = $4,
                   cancel_at_period_end = false, pending_plan_id = NULL, pending_seats = NULL, billing_cycle = $5, pending_cycle = NULL, updated_at = now() WHERE org_id = $1`, [orgId, p.id, b.seats, end, cycle]);
@@ -193,9 +219,19 @@ export class BillingService {
       if (s.status !== "active") throw new ConflictException({ error: "overdue", message: "Pay the overdue invoice first; then you can change your plan." });
       const oldPeriod = s.seats * s.price_paise * months, newPeriod = b.seats * p.price_paise * months;
       if (newPeriod > oldPeriod) {
-        // Upgrades and extra seats apply now; the difference is charged for the rest of this period.
+        // Upgrades and extra seats apply now; the difference is charged for the rest of this period. Per-mailbox
+        // add-ons (storage) follow the extra seats.
         const diff = prorate(newPeriod - oldPeriod, s.current_period_start, s.current_period_end, now);
-        const inv = diff > 0 ? await this.issue(c, orgId, [{ ...this.planLine(p, b.seats, now, s.current_period_end, diff, ` (change from ${s.plan_name}, ${s.seats} user${s.seats === 1 ? "" : "s"}, for the rest of the period)`, months) }], { start: now, end: s.current_period_end }) : null;
+        const lines: Line[] = diff > 0 ? [this.planLine(p, b.seats, now, s.current_period_end, diff, ` (change from ${s.plan_name}, ${s.seats} user${s.seats === 1 ? "" : "s"}, for the rest of the period)`, months)] : [];
+        if (b.seats > s.seats) {
+          const perSeat = (await c.query(`SELECT a.quantity, p.name, p.unit, p.per_seat, CASE WHEN $2 = 'USD' THEN p.price_usd_cents ELSE p.price_paise END AS price
+                                            FROM org_addons a JOIN addon_prices p ON p.kind = a.kind WHERE a.org_id = $1 AND a.quantity > 0 AND p.per_seat`, [orgId, s.currency])).rows;
+          for (const a of perSeat) {
+            const extra = prorate(a.quantity * (b.seats - s.seats) * a.price * months, s.current_period_start, s.current_period_end, now);
+            if (extra > 0) lines.push(this.addonLine(a, a.quantity, b.seats - s.seats, now, s.current_period_end, months, s.currency, extra, " (added seats, for the rest of the period)"));
+          }
+        }
+        const inv = lines.length ? await this.issue(c, orgId, lines, { start: now, end: s.current_period_end }) : null;
         await c.query("UPDATE subscriptions SET plan_id = $2, seats = $3, pending_plan_id = NULL, pending_seats = NULL, pending_cycle = $4, cancel_at_period_end = false, updated_at = now() WHERE org_id = $1", [orgId, p.id, b.seats, cycleChange]);
         return { change: "upgraded", invoice: inv };
       }
@@ -295,7 +331,8 @@ export class BillingService {
           const months = cycleMonths(s.next_cycle);
           const end = (await c.query("SELECT $1::timestamptz + make_interval(months => $2) AS e", [start, months])).rows[0].e as Date;
           // A suspended organisation isn't billed for more time until it has paid what it owes.
-          const lines = [...(s.price_paise !== null ? [this.planLine({ name: s.plan_name, price_paise: s.price_paise, currency: s.currency }, seats, start, end, undefined, "", months)] : []), ...await this.rollClients(c, org_id, start, end)];
+          const lines = [...(s.price_paise !== null ? [this.planLine({ name: s.plan_name, price_paise: s.price_paise, currency: s.currency }, seats, start, end, undefined, "", months)] : []),
+            ...await this.addonLines(c, org_id, s.currency, seats, start, end, months, true), ...await this.rollClients(c, org_id, start, end)];
           if (s.status !== "suspended" && lines.length) await this.issue(c, org_id, lines, { start, end });
           await c.query(`UPDATE subscriptions SET plan_id = coalesce(pending_plan_id, plan_id), seats = $2, pending_plan_id = NULL, pending_seats = NULL,
                           billing_cycle = coalesce(pending_cycle, billing_cycle), pending_cycle = NULL,

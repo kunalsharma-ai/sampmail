@@ -13,4 +13,6 @@ export async function useLegacyPrices(db: pg.Client) {
   // The older tests predate per-seat terms (migration 021): one price, a fixed send allowance, no plan AI cap.
   await db.query(`UPDATE plans SET monthly_price_paise = NULL, monthly_price_usd_cents = NULL, sends_per_seat = NULL, ai_actions_per_seat = NULL,
                   min_seats = 1, sso_enforce = true, report_days = NULL`);
+  // …and before the 25-seat reseller minimum (migration 022).
+  await db.query("ALTER TABLE resellers ALTER COLUMN min_seats SET DEFAULT 0");
 }
