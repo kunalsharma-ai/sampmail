@@ -5,7 +5,6 @@ Last updated: 10 December 2026. Maps the master development prompt ("MASTER DEVE
 Status key:
 
 - **Done**: working code, screen, permission checks, tests and documentation, merged to `main`.
-- **Open PR**: built and tested, waiting to merge (PR number given).
 - **Partial**: the core works; the listed parts are missing.
 - **Needs infra**: code is done but can only be proven on real servers, real accounts or GPUs, which this build environment doesn't have.
 - **Not built**.
@@ -40,7 +39,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | Authentication (password, TOTP MFA with recovery codes and audited admin reset, passkeys, OIDC, SAML, SCIM) | Done | src/identity/*; PRs 5, 11, 25, 26, 31, 61; tests api, passkeys, sso, saml, scim, mfa-recovery |
 | Tenant isolation | Done | Every query scoped by org; test/e2e/permissions.test.ts, isolation cases in each e2e file; PR 50 |
 | Database schemas and migrations | Done | services/core-api/migrations (SQL, applied in order) |
-| Secrets management | Done | AES-256-GCM sealing (src/crypto/secretbox.ts) with `SAMPMAIL_SECRET_KEY`; customer-held keys in Open PR 56 |
+| Secrets management | Done | AES-256-GCM sealing (src/crypto/secretbox.ts) with `SAMPMAIL_SECRET_KEY`; customer-held keys (Vault/OpenBao envelope encryption), src/security/keys.ts; PR 56 |
 | Monitoring | Done | src/common/metrics.ts, infrastructure/monitoring; CI `monitoring`; PR 53 |
 | Backups | Done | Ansible `backup` role, tools/dr/drill.mjs; CI `resilience`; PR 50 |
 | Multiple API servers | Done | Redis shared limits; PR 27 |
@@ -56,7 +55,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | Server wizard: SSH checks, Ansible deploy, health, versions, rollback | Done / Needs infra | src/servers; PR 44; tested against a local sshd |
 | IP pools, relay failover, blocklist checks, warm-up | Done | src/servers/pools.ts; PRs 41, 50 |
 | Validate sending and receiving on the internet | Needs infra | Waits for the hosting developer's servers |
-| Security controls on mail | Done | Rspamd, ClamAV, DKIM signing, threat protection (Open PR 56) |
+| Security controls on mail | Done | Rspamd, ClamAV, DKIM signing, threat protection and attachment inspection (PR 56) |
 
 ### Phase 4: Business email and workplace
 
@@ -74,7 +73,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | S/MIME | Done | PR 48 |
 | PGP | Done | src/webmail/pgp.ts; PR 54 |
 | Bookmarks, email to task, commitment tracker, relationship map | Done | PR 52 |
-| Native desktop (Tauri) and mobile (React Native) apps | Partial | In progress in another workstream; PWA covers install and offline today |
+| Native desktop (Tauri) and mobile (React Native) apps | Done / Needs infra | apps/desktop, apps/mobile, CI apps.yml; PR 60. Store publishing needs signing accounts; no push notifications yet |
 
 ### Phase 5: Transactional platform
 
@@ -143,7 +142,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | Delivery prediction, DeliveryGuard, warm-up | Done | src/reports/intelligence.ts; PR 41 |
 | Infrastructure diagnostics (server health, blocklists) | Done | PRs 44, 50 |
 | Digital twin, auto-scaling, multi-cloud, controlled self-healing | Done / Needs infra | src/infra; PR 58; provider APIs tested only against a stand-in |
-| Threat protection, identity firewall, customer-held keys | Open PR 56 | src/security |
+| Threat protection, identity firewall, customer-held keys, backups and ransomware recovery, confidential messages, security copilot | Done | src/security; PR 56 |
 | Other differentiators (section 23) | Partial | See section 3 below |
 
 ### Phase 12: Enterprise production readiness
@@ -180,7 +179,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 
 | Section | Status | Notes |
 | --- | --- | --- |
-| 9 Home dashboard | Partial | Cards and tasks are live; some tiles still use sample data (business-extras workstream) |
+| 9 Home dashboard | Done | Real data and the Setup Passport, src/workspace/home.ts; PR 59 |
 | 10 Navigation, command palette | Done | CommandPalette.tsx |
 | 11 OneCreate | Done | CreateMenu.tsx |
 | 12 Workplace features | Done | Phase 4 above; native apps in progress |
@@ -194,10 +193,10 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | 20 AI employees | Done | |
 | 21 Studio | Done | |
 | 22 Sampledge integrations | Partial | Product-side code still to do |
-| 23 Sixty differentiators | Partial | Built: DeliveryGuard self-healing, forecasts, warm-up, preflight, rendering lab, trace, simulator, replay, SLA, MTA-STS, pools and failover, AI employees, Studio, search by meaning. Merged since: infrastructure automation and digital twin (PR 58), commitment tracker and relationship map (PR 52). Open PR 56: threat protection, customer-held keys. Other workstreams: mailbox backup and ransomware recovery, confidential portal, security copilot, marketplace, wallet, cost intelligence, portability centre, industry workspaces, SMS/WhatsApp. |
-| 24 UX innovations | Partial | Magic Setup, Safe Playground, Business Blueprints, Universal Activity Timeline in the business-extras workstream |
+| 23 Sixty differentiators | Done / Needs infra | DeliveryGuard self-healing, forecasts, warm-up, preflight, rendering lab, trace, simulator, replay, SLA (PR 55), MTA-STS, pools and failover, AI employees, Studio, search by meaning, infrastructure automation and digital twin (PR 58), commitment tracker and relationship map (PR 52), threat protection, customer-held keys, ransomware recovery, confidential portal, security copilot (PR 56), cost intelligence and portability (PR 59), SMS/WhatsApp, wallet and marketplace (PR 62). Provider accounts (SMS, WhatsApp, clouds) still to connect. |
+| 24 UX innovations | Done | Magic Setup, Safe Playground, Business Blueprints, activity timeline, industry workspaces; PR 59 |
 | 25 Delivery intelligence | Done | |
-| 26 Security and privacy | Done | Plus Open PR 56 |
+| 26 Security and privacy | Done | PRs 25, 26, 31, 37, 46, 48, 49, 54, 56, 61 |
 | 27 SaaS and resellers | Done | |
 | 28 Roles | Done | 15 organisation roles, custom roles, scopes, platform team; PR 37 |
 | 32 Performance and accessibility | Partial | Accessibility done (PR 57); Core Web Vitals not yet measured on production hosting |

@@ -61,9 +61,9 @@ Last updated: 10 December 2026. Use this before the first real launch of SampMai
 - Double opt-in sign-up forms for campaign lists.
 - Nominee for a person's account (DPDP section 14).
 - Explicit log retention for Postfix/Dovecot logs in the Ansible roles (the operating system default applies).
-- Native desktop and mobile apps are in progress; the installable web app covers install and offline reading today.
+- Native desktop and mobile apps are built (PR 60) but not yet signed or published in the stores, and have no push notifications.
 - Translations cover sign-in, My Email and Settings; admin screens are in English.
-- Business extras and the remaining differentiators listed in the [traceability matrix](traceability-matrix.md) §3 that are still open in other workstreams.
+- SMS and WhatsApp need real provider accounts; their prices are placeholders.
 - A researched competitor feature-parity table (Phase 0).
 - An external penetration test.
 
