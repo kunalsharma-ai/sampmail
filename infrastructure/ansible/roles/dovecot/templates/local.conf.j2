@@ -89,5 +89,20 @@ service auth {
 }
 protocol lmtp {
   postmaster_address = postmaster@{{ sampmail_hostname }}
-  mail_plugins = $mail_plugins
+  mail_plugins = $mail_plugins{{ ' sieve' if threat_protection else '' }}
 }
+{% if threat_protection %}
+
+# Threat protection (docs/infrastructure/threat-protection.md): before anything else, every message being delivered
+# passes through SampMail's scanner, which returns it stamped (and tagged if risky), or a notice in place of mail it
+# quarantined. If the API can't be reached, the message is delivered as it came.
+plugin {
+  # Mail users have no home directory, so personal Sieve scripts get their own place under /var/vmail.
+  sieve = file:/var/vmail/sieve/%Ld/%Ln;active=/var/vmail/sieve/%Ld/%Ln/.dovecot.sieve
+  sieve_before = /etc/dovecot/sieve/sampmail-scan.sieve
+  sieve_plugins = sieve_extprograms
+  sieve_global_extensions = +vnd.dovecot.filter
+  sieve_filter_bin_dir = /usr/local/lib/sampmail/sieve-filter
+  sieve_filter_exec_timeout = 60s
+}
+{% endif %}

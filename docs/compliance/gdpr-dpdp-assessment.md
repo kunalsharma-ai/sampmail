@@ -38,6 +38,10 @@ Every table that holds personal data, where it lives, and how long it is kept. "
 | AI knowledge and employees | `kb_articles`, `kb_chunks`, `ai_employee_jobs` | Text the organisation uploaded, drafts written for shared inbox mail | Org deletion. |
 | Single sign-on and provisioning | `sso_connections`, `scim_users`, `scim_groups` | Directory user names and emails sent by the customer's identity provider | Until the provider removes them, or org deletion. |
 | Developer tools | `sandbox_messages`, `sandbox_events` | Test mail sent to the sandbox | Sandbox retention (see docs/developer-tools.md). |
+| SMS and WhatsApp | `channel_messages` | Phone number, message text, delivery status | Org deletion. Not yet covered by "Erase a person", which finds people by email address (open item). |
+| Confidential messages | `confidential_messages`, `confidential_recipients`, `confidential_events`, `confidential_replies` | Recipient email, encrypted content, opens | Until the message expires or is withdrawn. |
+| Threat protection | `threat_events`, `quarantine`, `lookalike_domains` | Sender and recipient of suspicious mail, held copies | Quarantine retention set per organisation. |
+| Mailbox backups | `mailbox_snapshots`, `restore_jobs` and snapshot storage | Copies of mailboxes | Backup policy per organisation. |
 | Privacy request log | `privacy_requests` | One-way SHA-256 fingerprint of the address, the kind of request, counts | Kept as proof that requests were handled. |
 | Mail server logs | Postfix and Dovecot logs on each server (systemd journal / syslog) | Sender, recipient, client IP | The operating system's default log rotation. The Ansible roles don't set a period yet (open item). |
 | Backups | Nightly backups made by the Ansible `backup` role | Everything above | `backup_keep_days` (default 14). Erased data drops out of backups when they expire. |
@@ -119,6 +123,7 @@ The DPDP Rules 2025 were notified in November 2025 with a phased start: the Data
 | Mail server log retention: set an explicit period in the Ansible roles and document it | Engineering + operations | Not set |
 | Double opt-in sign-up forms for lists (proof of consent for EU marketing) | Engineering | Not built |
 | Backups: document that erased data lives in backups until they expire | Legal | Mention in privacy notice |
+| "Erase a person" by phone number for SMS/WhatsApp records, and covering confidential-message recipients | Engineering | Not built |
 | Significant Data Fiduciary duties (DPO in India, audits) apply only if the government names SampMail as one | Legal | Watch |
 
 ## Sources

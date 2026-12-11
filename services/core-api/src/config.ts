@@ -26,6 +26,10 @@ export interface Config {
   relayInboundToken: string | null;
   /** Allow webhooks to private/loopback addresses. Only for tests and closed networks. */
   allowPrivateWebhooks: boolean;
+  /** Let organisations point customer-held keys at a key service (Vault/OpenBao) on a private address or plain http. Tests and closed networks only. */
+  allowPrivateKeyService?: boolean;
+  /** Mailbox backups: where encrypted backup data is kept (a directory on durable storage). Unset: backups are off. */
+  backup?: { dir: string } | null;
   /** SMTP relay (the hosting team's Postfix) that takes outgoing mail. Unset: mail stays queued. */
   relay: { host: string; port: number; user?: string; pass?: string; tls: "require" | "opportunistic" | "none" } | null;
   /** Module that sends SampMail's own emails (password resets, invitations), as "<org-slug>/<module-slug>". Unset: no such emails. */
@@ -61,6 +65,8 @@ export interface Config {
   geo?: { header: string | null; dbPath: string | null; defaultCountry: string };
   /** Daily exchange rates for showing prices in local currencies (European Central Bank reference rates). Null: off. */
   fxRatesUrl?: string | null;
+  /** WhatsApp Cloud API base, version included (WHATSAPP_GRAPH_URL). Changeable when Meta retires a version. */
+  whatsappGraphUrl?: string;
   /** Online payment gateway for invoices. Unset: online payment isn't offered (UPI and bank transfer still are). */
   payments?: { gateway: "razorpay"; keyId: string; keySecret: string; webhookSecret: string | null; apiUrl: string } | null;
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
@@ -129,6 +135,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bounceDomain: env.BOUNCE_DOMAIN || null,
     relayInboundToken: env.RELAY_INBOUND_TOKEN ? (env.RELAY_INBOUND_TOKEN.length >= 24 ? env.RELAY_INBOUND_TOKEN : (() => { throw new Error("RELAY_INBOUND_TOKEN must be at least 24 characters."); })()) : null,
     allowPrivateWebhooks: env.WEBHOOK_ALLOW_PRIVATE === "true",
+    allowPrivateKeyService: env.KEY_SERVICE_ALLOW_PRIVATE === "true",
+    backup: env.BACKUP_DIR ? { dir: env.BACKUP_DIR } : null,
     serverRelayTls: ((v) => (v === "require" || v === "opportunistic" || v === "none" ? v : (() => { throw new Error("SERVER_RELAY_TLS must be require, opportunistic or none."); })()))(env.SERVER_RELAY_TLS ?? "require"),
     ssoAllowHttp: env.SSO_ALLOW_HTTP_ISSUERS === "true",
     rspamd: env.RSPAMD_URL ? { url: env.RSPAMD_URL.replace(/\/+$/, ""), password: env.RSPAMD_PASSWORD || null } : null,
@@ -200,6 +208,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       dbPath: env.GEOIP_DB?.trim() || null,
       defaultCountry: (() => { const c = (env.DEFAULT_BILLING_COUNTRY ?? "IN").trim().toUpperCase(); if (!/^[A-Z]{2}$/.test(c)) throw new Error("DEFAULT_BILLING_COUNTRY must be a two-letter country code such as IN or US."); return c; })(),
     },
+    whatsappGraphUrl: (env.WHATSAPP_GRAPH_URL || "https://graph.facebook.com/v23.0").replace(/\/$/, ""),
     fxRatesUrl: env.FX_RATES_URL === "off" ? null : (env.FX_RATES_URL || "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"),
     provisioning: env.MAIL_DB_PASSWORD ? (() => {
       if (!env.RELAY_INBOUND_TOKEN) throw new Error("Deploying mail servers needs RELAY_INBOUND_TOKEN (the servers use it to reach the API).");

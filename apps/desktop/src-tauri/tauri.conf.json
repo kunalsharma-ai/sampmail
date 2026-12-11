@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "SampMail",
+  "version": "0.1.0",
+  "identifier": "com.frequentresearch.sampmail",
+  "build": {
+    "frontendDist": "../launcher"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https: http:; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "publisher": "Frequent Research Fieldwork Solutions Pvt Ltd",
+    "copyright": "© 2026 Frequent Research Fieldwork Solutions Pvt Ltd",
+    "category": "Productivity",
+    "shortDescription": "SampMail: email, calendar and contacts",
+    "longDescription": "SampMail in its own window: My Email with calendar, contacts, tasks and notes, plus your organisation's SampMail workspace. Opens mailto: links.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "linux": { "deb": { "section": "mail" } },
+    "macOS": { "minimumSystemVersion": "11.0" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["mailto", "sampmail"] } }
+  }
+}

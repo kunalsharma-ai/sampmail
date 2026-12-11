@@ -22,8 +22,12 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use(/^\/v1\/(orgs\/[^/]+\/ai\/(documents|apps\/[^/]+\/(test|run))|ai\/apps\/[^/]+\/run)$/, json({ limit: "15mb" }));
   // Writing and translation can carry long emails; AI Studio apps carry their instructions; test suites carry many cases.
   app.use(/^\/v1\/(orgs\/[^/]+\/(ai\/(write|translate|apps(\/[^/]+)?|employees(\/[^/]+)?|suggestions\/[^/]+\/approve))|platform\/ai\/suites(\/[^/]+)?)$/, json({ limit: "1mb" }));
+  // Moving an organisation in from a SampMail export file.
+  app.use(/^\/v1\/orgs\/[^/]+\/import$/, json({ limit: "60mb" }));
+  // Restoring a mailbox folder from an mbox backup file.
+  if (config.webmail) app.use("/v1/webmail/import-mbox", raw({ type: () => true, limit: "60mb" }));
   // Mail for shared inboxes arrives whole, attachments included (25 MB of attachments, base64-encoded).
-  app.use("/v1/relay/shared", raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
+  app.use(["/v1/relay/shared", "/v1/relay/scan"], raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
   // Replies written in a shared inbox can be long threads.
   app.use(/^\/v1\/orgs\/[^/]+\/(conversations\/[^/]+\/(reply|notes)|inboxes\/[^/]+\/conversations)$/, json({ limit: "1mb" }));
   // SAML providers post their signed answer as a form; single sign-on settings can carry a provider's metadata XML.
@@ -37,6 +41,9 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use("/v1/tls-reports", raw({ type: () => true, limit: "5mb" }));
   // Gateway webhooks are signed over the exact bytes sent, so they're kept raw.
   app.use("/v1/payments/razorpay/webhook", raw({ type: () => true, limit: "1mb" }));
+  // WhatsApp delivery updates are signed by Meta over the exact bytes; SMS gateways post JSON or forms.
+  app.use(/^\/v1\/channels\/[^/]+\/whatsapp$/, raw({ type: () => true, limit: "1mb" }));
+  app.use(/^\/v1\/channels\/[^/]+\/status$/, urlencoded({ extended: false, limit: "100kb" }));
   // CardDAV and CalDAV for phones and mail apps (contacts, calendars, tasks). Outside /v1: clients expect plain WebDAV paths.
   app.use(["/dav", "/.well-known/carddav", "/.well-known/caldav"], raw({ type: () => true, limit: "3mb" }), (req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
     app.get(DavServer).handle(req, res).catch(next);
@@ -45,7 +52,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   // Bounce and complaint reports from the relay arrive as raw email.
   app.useBodyParser("raw", { type: ["message/rfc822", "text/plain"], limit: "2mb" });
   if (config.corsOrigins.length) {
-    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session"], maxAge: 600 });
+    app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session", "x-portal-session"], maxAge: 600 });
   }
   app.setGlobalPrefix("v1", { exclude: ["health", "metrics", ".well-known/mta-sts.txt"] });
   app.enableShutdownHooks();

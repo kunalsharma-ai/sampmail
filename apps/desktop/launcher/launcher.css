@@ -1,0 +1,17 @@
+:root { color-scheme: dark; font-family: "Segoe UI", system-ui, -apple-system, "Noto Sans", "Noto Sans Devanagari", sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #080C18; color: #EEF2FF; padding: 16px; }
+.aurora { position: fixed; inset: 0; background: radial-gradient(40% 50% at 15% 10%, rgba(135,92,255,.45), transparent 70%), radial-gradient(45% 50% at 85% 90%, rgba(0,207,232,.35), transparent 70%), radial-gradient(40% 40% at 70% 20%, rgba(49,92,245,.35), transparent 70%); z-index: 0; }
+.card { position: relative; z-index: 1; width: min(460px, 100%); padding: 32px; border-radius: 24px; background: rgba(16,24,44,.72); border: 1px solid rgba(255,255,255,.14); backdrop-filter: blur(24px); box-shadow: 0 30px 80px rgba(0,0,0,.45); display: grid; gap: 14px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 22px; }
+h1 { margin: 6px 0 0; font-size: 26px; }
+p { margin: 0; color: #B8C2E0; font-size: 14px; line-height: 1.5; }
+form { display: grid; gap: 10px; }
+label { font-weight: 600; font-size: 14px; }
+input { height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.2); background: rgba(8,12,24,.6); color: inherit; font-size: 15px; }
+input:focus { outline: 2px solid #00CFE8; outline-offset: 1px; }
+button { height: 46px; border: 0; border-radius: 14px; font-weight: 650; font-size: 15px; cursor: pointer; color: #fff; background: linear-gradient(135deg, #315CF5, #875CFF); }
+button[disabled] { opacity: .6; cursor: progress; }
+button.ghost { background: transparent; border: 1px solid rgba(255,255,255,.2); }
+#problem { color: #FF7185; }
+.foot { font-size: 12px; color: #8A95B8; }

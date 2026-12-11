@@ -2,13 +2,14 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ThemeId } from "@sampmail/fluent-4d";
+import { stashMailto } from "./mailto";
 
 export type Mode = "simple" | "professional" | "expert";
 export type Route =
   | "home" | "inbox" | "create" | "create-email" | "domains" | "help" | "settings"
-  | "site" | "signup" | "accounts" | "transactional" | "campaigns" | "automation" | "ai" | "servers" | "delivery" | "security" | "developer" | "templates" | "billing" | "admin";
+  | "site" | "signup" | "accounts" | "transactional" | "campaigns" | "automation" | "ai" | "servers" | "delivery" | "security" | "developer" | "templates" | "billing" | "admin" | "activity" | "portability" | "setup" | "playground" | "messaging" | "marketplace";
 
-export const ROUTES: Route[] = ["site", "signup", "home", "inbox", "create", "create-email", "domains", "help", "settings", "accounts", "transactional", "campaigns", "automation", "ai", "servers", "delivery", "security", "developer", "templates", "billing", "admin"];
+export const ROUTES: Route[] = ["site", "signup", "home", "inbox", "create", "create-email", "domains", "help", "settings", "accounts", "transactional", "campaigns", "automation", "ai", "servers", "delivery", "security", "developer", "templates", "billing", "admin", "activity", "portability", "setup", "playground", "messaging", "marketplace"];
 
 export interface Prefs {
   theme: ThemeId;
@@ -45,6 +46,7 @@ const Ctx = createContext<Store | null>(null);
 const readRoute = (): Route => {
   if (typeof window === "undefined") return "home";
   const h = window.location.hash.replace(/^#/, "") as Route;
+  if (/^mailto(:|%3A)/i.test(h) && stashMailto(h)) { history.replaceState(null, "", "#inbox"); return "inbox"; }
   return ROUTES.includes(h) ? h : "home";
 };
 

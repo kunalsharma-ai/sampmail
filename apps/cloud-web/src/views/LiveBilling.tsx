@@ -8,6 +8,8 @@ import { api, ApiError, serverMeta, can } from "@/lib/api";
 import { InfoButton } from "@/components/InfoButton";
 import { approx, inr, money, type Currency, type Local, type Pricing } from "@/lib/money";
 import { LiveReseller } from "./LiveReseller";
+import { CostsTab } from "./LiveCosts";
+import { WalletPanel } from "./LiveMessaging";
 import { PayInvoice } from "./PayInvoice";
 
 /** Live billing (SampMail Cloud): plan and usage, GST invoices, billing details. */
@@ -52,7 +54,7 @@ const errText = (e: unknown) => (e as ApiError).message ?? "Something went wrong
 export function LiveBilling() {
   const { orgId, org } = useSession();
   const [enabled, setEnabled] = useState<boolean | null>(null);
-  const [tab, setTab] = useState<"plan" | "invoices" | "details" | "reseller">("plan");
+  const [tab, setTab] = useState<"plan" | "costs" | "wallet" | "invoices" | "details" | "reseller">(typeof window !== "undefined" && window.location.hash.includes("costs") ? "costs" : "plan");
   const [o, setO] = useState<Overview | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function LiveBilling() {
   useEffect(() => { serverMeta().then((m) => setEnabled(m.product === "cloud")).catch(() => setEnabled(false)); }, []);
   useEffect(() => { if (enabled && canBill) void load(); }, [enabled, canBill, load]);
 
-  const tabs: [typeof tab, string][] = [["plan", "Plan and usage"]];
+  const tabs: [typeof tab, string][] = [["plan", "Plan and usage"], ["costs", "Cost intelligence"], ["wallet", "Wallet"]];
   if (!o?.managedBy) tabs.push(["invoices", "Invoices"], ["details", "Billing details"]);
   if (o && !o.managedBy && can(org, "reseller.manage")) tabs.push(["reseller", "Reseller"]);
 
@@ -83,6 +85,8 @@ export function LiveBilling() {
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>
       {o && tab === "plan" && <PlanTab o={o} plans={plans} onChanged={(x) => { setO(x); if (x.invoice) setTab("invoices"); }} goDetails={() => setTab("details")} />}
+      {o && tab === "costs" && <CostsTab />}
+      {o && tab === "wallet" && <WalletPanel />}
       {o && tab === "invoices" && <Invoices o={o} />}
       {o && tab === "details" && <Details o={o} onSaved={setO} />}
       {o && tab === "reseller" && <LiveReseller />}

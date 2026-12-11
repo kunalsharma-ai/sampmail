@@ -76,6 +76,14 @@ import { MfaResetService, OrgMfaResetController, PlatformMfaResetController } fr
 import { AccountPrivacyController, OrgPrivacyController, PrivacyService, PrivacyWorker } from "./privacy/privacy.js";
 import { WorkspaceController, WorkspaceService } from "./dav/workspace.js";
 import { MailProductivityController, MailProductivityService } from "./webmail/productivity.js";
+import { HomeController, HomeService } from "./workspace/home.js";
+import { PortabilityController, PortabilityService } from "./workspace/portability.js";
+import { SetupController, SetupService } from "./workspace/setup.js";
+import { CostController, CostService } from "./billing/costs.js";
+import { MarketplaceController, MarketplaceService } from "./marketplace/marketplace.js";
+import { WalletController, WalletService } from "./messaging/wallet.js";
+import { ChannelsController, ChannelsService, ChannelWorker } from "./messaging/channels.js";
+import { PlaygroundGate } from "./workspace/playground-gate.js";
 import { RecoveryController, RecoveryService } from "./identity/recovery.js";
 import { InvitationsController, InvitationsService } from "./orgs/invitations.js";
 import { InfraController } from "./infra/infra.controller.js";
@@ -88,6 +96,11 @@ import { PreflightService } from "./devtools/preflight.js";
 import { SimulatorService, SimulatorWorker } from "./devtools/simulator.js";
 import { TraceService } from "./devtools/trace.js";
 import { SlaService, SlaWorker } from "./devtools/sla.js";
+import { KeysController, OrgKeys } from "./security/keys.js";
+import { CopilotController, CopilotService } from "./security/copilot.js";
+import { ConfidentialService, ConfidentialWorker, PortalController, WebmailConfidentialController } from "./security/portal.js";
+import { BackupService, BackupsController, BackupWorker, WebmailBackupsController } from "./security/backups.js";
+import { RelayScanController, ThreatService, ThreatsController, ThreatWorker, WebmailQuarantineController } from "./security/threats.js";
 
 @Controller("health")
 class HealthController {
@@ -124,7 +137,7 @@ export class AppModule {
       module: AppModule,
       global: true,
       imports: [DbModule],
-      controllers: [InfraController, MailProductivityController, DevtoolsController, SmimeController, PgpController, ComplianceController, ImportController, NotesController, WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController, MtaStsPolicyController, MtaStsController, PlatformPoolsController, OrgPoolsController, MetricsController, OpenApiController, OrgPrivacyController, AccountPrivacyController, OrgMfaResetController, PlatformMfaResetController],
+      controllers: [CopilotController, WebmailConfidentialController, PortalController, BackupsController, WebmailBackupsController, KeysController, ThreatsController, WebmailQuarantineController, RelayScanController, MarketplaceController, WalletController, ChannelsController, CostController, SetupController, HomeController, PortabilityController, InfraController, MailProductivityController, DevtoolsController, SmimeController, PgpController, ComplianceController, ImportController, NotesController, WorkspaceController, LaterController, HealthController, MetaController, IdentityController, OrgsController, DomainsController, ModulesController, SampledgeController, SendController, InboundController, RecoveryController, InvitationsController, MailboxesController, WebmailController, MailSettingsController, ListsController, CampaignsController, UnsubscribeController, SegmentsController, ContactsController, TrackingController, IntelligenceController, AutomationController, EventsController, ReportsController, DesignsController, InboxesController, ConversationsController, SharedRelayController, BillingController, AddonsController, PricingController, ResellerController, PlatformController, AiController, AiRegistryController, DocumentsController, EvalController, EmployeesController, StudioController, StudioApiController, PasskeyController, SsoController, PaymentsController, ScimController, ScimSettingsController, StaffController, RolesController, PlatformServersController, OrgServersController, ServerRelayController, MtaStsPolicyController, MtaStsController, PlatformPoolsController, OrgPoolsController, MetricsController, OpenApiController, OrgPrivacyController, AccountPrivacyController, OrgMfaResetController, PlatformMfaResetController],
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: DNS_RESOLVER, useValue: resolver },
@@ -133,9 +146,10 @@ export class AppModule {
         { provide: Throttle, useFactory: () => (config.redisUrl ? new RedisThrottle(config.redisUrl) : new MemoryThrottle()) },
         { provide: APP_GUARD, useClass: SessionGuard },
         { provide: APP_INTERCEPTOR, useClass: FeatureGate },
-        CloudsService, CloudWorker, AutoscaleService, AutoscaleWorker, HealingService, HealingWorker, TwinService,
+        CloudsService, CloudWorker, AutoscaleService, AutoscaleWorker, HealingService, HealingWorker, TwinService, { provide: APP_INTERCEPTOR, useClass: PlaygroundGate }, SetupService, CostService, MarketplaceService, WalletService, ChannelsService, ChannelWorker, HomeService, PortabilityService,
         PreflightService, SimulatorService, SimulatorWorker, TraceService, SlaService, SlaWorker, MailProductivityService,
         FeatureSwitches, GeoService, FxRates, Metrics, PrivacyService, PrivacyWorker, MfaResetService, PoolsService, MtaStsService, ServersService, PlatformAccess, StaffService, RolesService,
+        OrgKeys, ThreatService, ThreatWorker, BackupService, BackupWorker, ConfidentialService, ConfidentialWorker, CopilotService,
         LaterService, LaterWorker, DavStore, DavServer, WorkspaceService, NotesService, ImportService, ImportWorker, ComplianceService, RetentionWorker, SmimeService, PgpService, AuditService, IdentityService, AccessService, OrgsService, DomainsService, ModulesService, SampledgeService, SendService, DeliveryWorker, WebhookService, InboundService, SystemMail, RecoveryService, InvitationsService, SmtpSubmission, MailboxesService, WebmailService, MailSettingsService, ListsService, CampaignsService, CampaignWorker, SegmentsService, ContactsService, IntelligenceService, DeliveryGuard, AutomationEnroller, AutomationService, AutomationWorker, DeliveryReportService, DesignsService, InboxesService, SharedInboundService, PlanService, BillingService, BillingWorker, AddonsService, ResellerService, PlatformService, AiService, AiModels, AiRegistryService, DocumentsService, EvalService, EmployeesService, StudioService, AiWorker, PasskeyService, SsoService, SamlService, ScimService, PaymentsService,
       ],
       exports: [CONFIG],

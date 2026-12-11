@@ -19,6 +19,7 @@ import { newToken, sha256 } from "../crypto/tokens.js";
 import { open, seal } from "../crypto/secretbox.js";
 import { SmimeService } from "./smime.js";
 import { PgpService } from "./pgp.js";
+import { explainStamp } from "../security/stamp.js";
 
 const SESSION_HOURS = 12;
 const IDLE_MINUTES = 120;
@@ -166,8 +167,11 @@ export class WebmailService {
         if (!m.flags?.has("\\Seen")) await c.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
         const opened = await this.opened(ctx, m.source);
         const p = await simpleParser(opened.source);
+        const stamp = p.headers.get("x-sampmail-threat");
         return {
           smime: opened.smime, pgp: opened.pgp,
+          // Why SampMail's threat protection warned about this message (only for stamps it signed itself).
+          threat: await explainStamp(this.db.pool, this.config.secretKey, ctx.address, typeof stamp === "string" ? stamp : null),
           uid, folder, subject: p.subject ?? "", date: p.date?.toISOString() ?? null, messageId: p.messageId ?? null, inReplyTo: p.inReplyTo ?? null, references: p.references ?? null,
           from: addrList(p.from), to: addrList(p.to), cc: addrList(p.cc), bcc: addrList(p.bcc), replyTo: addrList(p.replyTo),
           html: typeof p.html === "string" ? p.html : null,

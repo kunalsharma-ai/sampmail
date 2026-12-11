@@ -79,6 +79,10 @@ export class DeliveryWorker implements OnModuleDestroy {
 
   /** Processes one batch. Returns how many messages were handled. Safe to run on several workers at once. */
   async tick(batch = 20): Promise<number> {
+    // Practice organisations (Safe Playground) never send: their mail is captured, with or without a relay.
+    await this.db.query(
+      `UPDATE messages SET status = 'captured', claimed_until = NULL, relay_response = 'Practice organisation: kept in SampMail, not sent'
+        WHERE status IN ('queued', 'deferred') AND org_id IN (SELECT id FROM organisations WHERE playground)`);
     if (this.running || !(await this.anyRelay())) return 0;
     this.running = true;
     try {
@@ -88,7 +92,7 @@ export class DeliveryWorker implements OnModuleDestroy {
             SELECT x.id FROM messages x LEFT JOIN mail_modules md ON md.id = x.module_id
              WHERE (md.id IS NULL OR md.paused_at IS NULL) AND x.next_attempt_at <= now()
                -- Held while the platform team has the organisation suspended.
-               AND NOT EXISTS (SELECT 1 FROM organisations so WHERE so.id = x.org_id AND so.suspended_at IS NOT NULL)
+               AND NOT EXISTS (SELECT 1 FROM organisations so WHERE so.id = x.org_id AND (so.suspended_at IS NOT NULL OR so.playground))
                AND (x.status IN ('queued', 'deferred') OR (x.status = 'sending' AND x.claimed_until < now()))
              ORDER BY x.next_attempt_at LIMIT $1 FOR UPDATE OF x SKIP LOCKED)
           RETURNING id`, [batch])).rows;

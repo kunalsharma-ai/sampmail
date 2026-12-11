@@ -1,1 +1,3 @@
 pop3_enabled: false
+# Pass incoming mail through SampMail's threat protection (lookalike senders, impersonation, attachment checks).
+threat_protection: true

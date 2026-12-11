@@ -9,15 +9,18 @@ import { BookmarksView, PeopleView, PromisesView, TaskFromMail } from "@/views/M
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
+import { BackupList, ConfidentialList, HeldList, ThreatBanner, type Threat } from "@/views/MailSecurity";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
+import { takeMailto } from "@/lib/mailto";
 import { t, msg } from "@/lib/i18n";
+import { saveFile } from "@/lib/native";
 
 interface Addr { name: string; address: string }
 interface Folder { path: string; name: string; specialUse: string | null; total: number; unseen: number }
 interface Row { uid: number; subject: string; date: string | null; from: Addr[]; to: Addr[]; seen: boolean; flagged: boolean; answered: boolean; size: number; attachments: boolean }
-interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[]; smime?: Smime | null; pgp?: Pgp | null }
+interface Msg { uid: number; folder: string; subject: string; date: string | null; messageId: string | null; references: string | string[] | null; inReplyTo: string | null; from: Addr[]; to: Addr[]; cc: Addr[]; bcc: Addr[]; replyTo: Addr[]; html: string | null; text: string; flagged: boolean; attachments: { index: number; filename: string; contentType: string; size: number }[]; smime?: Smime | null; pgp?: Pgp | null; threat?: Threat | null }
 interface Smime { signed: boolean; encrypted: boolean; valid?: boolean; trusted?: boolean; signer?: string | null; problem?: string }
 interface Pgp { signed: boolean; encrypted: boolean; valid?: boolean; signer?: string | null; fingerprint?: string | null; problem?: string }
 interface Sec { has: boolean; sign: boolean; encrypt: boolean; missing: string[] }
@@ -43,7 +46,7 @@ const when = (d: string | null, long = false) => {
 const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 const ICON: Record<string, typeof Inbox> = { "\\Inbox": Inbox, "\\Sent": Send, "\\Trash": Trash2, "\\Drafts": FileText, "\\Archive": Archive };
 /** Not IMAP folders: the list of scheduled messages, and the Snoozed folder shown with when each message returns. */
-const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed";
+const SCHEDULED = "\u0000scheduled", SNOOZED = "Snoozed", HELD = "\u0000held", BACKUPS = "\u0000backups", CONFIDENTIAL = "\u0000confidential";
 const ORDER = ["\\Inbox", "\\Drafts", "\\Sent", "\\Archive", "\\Junk", "\\Trash"];
 
 export function LiveWebmail() {
@@ -115,6 +118,13 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const failed = useCallback((e: ApiError) => { if (e.status === 401) { cb.current.notify(e.message); cb.current.onExpired(); } else setErr(e.message); }, []);
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   useEffect(() => { serverMeta().then(setMeta).catch(() => null); }, []);
+  // A mailto: link opened in SampMail becomes a new message (once mail settings, for the signature, are loaded).
+  useEffect(() => {
+    if (!prefs) return;
+    const open = () => { const m = takeMailto(); if (m) setDraft({ to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, text: m.body + sig("new") }); };
+    open(); window.addEventListener("sampmail:mailto", open);
+    return () => window.removeEventListener("sampmail:mailto", open);
+  }, [prefs]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guard = useCallback(async <T,>(p: Promise<T>): Promise<T | undefined> => {
     try { return await p; } catch (e) {
@@ -127,7 +137,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const loadFolders = useCallback(async () => { const f = await guard(wm<Folder[]>("GET", "/folders")); if (f) setFolders(f); }, [guard]);
   const loadList = useCallback(async () => {
     setErr(null);
-    if (folder === SCHEDULED || folder === SNOOZED) return;
+    if (folder === SCHEDULED || folder === SNOOZED || folder === HELD || folder === BACKUPS || folder === CONFIDENTIAL) return;
     const r = await guard(wm("GET", `/messages?folder=${encodeURIComponent(folder)}&page=${page}${query ? `&q=${encodeURIComponent(query)}` : ""}`));
     if (r) setList(r);
   }, [guard, folder, page, query]);
@@ -172,13 +182,12 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   };
   const remove = async (uid: number) => {
     const r = await guard(wm<{ deleted?: boolean }>("POST", `/messages/${uid}/move`, { folder, to: "trash" }));
-    if (r) { notify(r.deleted ? "Deleted for good." : "Moved to Trash."); setOpen(null); void loadList(); void loadFolders(); }
+    if (r) { notify(r.deleted ? t("Deleted for good.") : t("Moved to Trash.")); setOpen(null); void loadList(); void loadFolders(); }
   };
   const download = async (m: Msg, a: Msg["attachments"][number]) => {
     const blob = await guard(wm<Blob>("GET", `/messages/${m.uid}/attachments/${a.index}?folder=${encodeURIComponent(m.folder)}`, undefined, true));
     if (!blob) return;
-    const u = URL.createObjectURL(blob); const link = document.createElement("a");
-    link.href = u; link.download = a.filename; link.click(); setTimeout(() => URL.revokeObjectURL(u), 10_000);
+    await saveFile(blob, a.filename);
   };
   const quote = (m: Msg) => `\n\nOn ${when(m.date, true)}, ${who(m.from)} wrote:\n${m.text.split("\n").map((l) => `> ${l}`).join("\n")}`;
   const refs = (m: Msg) => [...(Array.isArray(m.references) ? m.references : m.references ? [m.references] : []), ...(m.messageId ? [m.messageId] : [])];
@@ -227,6 +236,12 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             </button>); })}
           {meta?.webmailSchedule && <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === SCHEDULED ? "var(--surface)" : undefined }} aria-current={folder === SCHEDULED} onClick={() => { setFolder(SCHEDULED); setOpen(null); }}>
             <Clock size={16} aria-hidden="true" /><span className="flex-1">{t("Scheduled")}</span></button>}
+          <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === HELD ? "var(--surface)" : undefined }} aria-current={folder === HELD} onClick={() => { setFolder(HELD); setOpen(null); }}>
+            <ShieldAlert size={16} aria-hidden="true" /><span className="flex-1">{t("Held for safety")}</span></button>
+          <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === BACKUPS ? "var(--surface)" : undefined }} aria-current={folder === BACKUPS} onClick={() => { setFolder(BACKUPS); setOpen(null); }}>
+            <Archive size={16} aria-hidden="true" /><span className="flex-1">{t("Backups")}</span></button>
+          <button className="flex items-center gap-2 px-3 py-2 rounded-[12px] text-left cursor-pointer" style={{ background: folder === CONFIDENTIAL ? "var(--surface)" : undefined }} aria-current={folder === CONFIDENTIAL} onClick={() => { setFolder(CONFIDENTIAL); setOpen(null); }}>
+            <Lock size={16} aria-hidden="true" /><span className="flex-1">{t("Confidential")}</span></button>
         </nav>
 
         <section className={`glass p-2 content-start grid gap-2 min-w-0 ${open ? "hidden lg:grid" : ""}`} aria-label={t("Messages")}>
@@ -235,6 +250,9 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
             const m = uid ? await guard(wm<Msg>("GET", `/messages/${uid}?folder=${encodeURIComponent(draftsPath)}`)) : undefined;
             if (m) editDraft(m);
           }} onError={(e) => setErr(e.message)} />
+          : folder === HELD ? <HeldList onError={(e) => setErr(e.message)} />
+          : folder === CONFIDENTIAL ? <ConfidentialList onError={(e) => setErr(e.message)} />
+          : folder === BACKUPS ? <BackupList onError={(e) => setErr(e.message)} onRestored={() => { notify(t("Restoring. Your mail will appear in a new folder.")); setTimeout(() => void loadFolders(), 5000); }} />
           : folder === SNOOZED ? <SnoozedList onReturned={() => { notify(t("Returned to the inbox.")); void loadFolders(); }} onError={(e) => setErr(e.message)} /> : <>
           <form role="search" className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(q.trim()); }}>
             <label htmlFor="wm-q" className="sr-only">{t("Search this folder")}</label>
@@ -321,6 +339,7 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
           {m.smime && <SmimeBadge s={m.smime} />}
           {m.pgp && <PgpBadge s={m.pgp} />}
         </div></div>
+      {m.threat && <ThreatBanner t={m.threat} />}
       {m.attachments.length > 0 && (
         <div className="flex gap-2 flex-wrap">{m.attachments.map((a) => (
           <button key={a.index} className="chip cursor-pointer" onClick={() => onDownload(a)} aria-label={`Download ${a.filename}`}><Paperclip size={12} /> {a.filename} · {size(a.size)}</button>))}</div>)}
@@ -385,10 +404,18 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
     include: d.kept && kept.length ? { folder: d.kept.from.folder, uid: d.kept.from.uid, indexes: kept.map((k) => k.index) } : undefined,
     draftUid: d.draftUid,
   });
+  const [conf, setConf] = useState({ on: false, days: 7, verify: "email_code" as "email_code" | "passcode" | "link", passcode: "", allowReply: true, allowDownload: true });
   const fail = (x: unknown) => { const a = x as ApiError; if (a.status === 401) onExpired(); else setErr(a); };
   const send = async (e: FormEvent) => {
     e.preventDefault(); setBusy("send"); setErr(null);
-    try { const r = await wm<{ savedToSent: boolean }>("POST", "/send", payload()); onSent(r.savedToSent); }
+    try {
+      if (conf.on) {
+        const p = payload();
+        const r = await wm<{ savedToSent: boolean }>("POST", "/confidential", { to: p.to, cc: [...p.cc, ...p.bcc], subject: p.subject, text: p.text, attachments: p.attachments, expiresDays: conf.days, verify: conf.verify, passcode: conf.verify === "passcode" ? conf.passcode : undefined, allowReply: conf.allowReply, allowDownload: conf.allowDownload });
+        onSent(r.savedToSent); return;
+      }
+      const r = await wm<{ savedToSent: boolean }>("POST", "/send", payload()); onSent(r.savedToSent);
+    }
     catch (x) { fail(x); } finally { setBusy(null); }
   };
   const schedule = async (sendAt: string) => {
@@ -444,7 +471,23 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
             </ul>)}
           {fileErr && <span role="alert" className="text-[13px] tone-danger">{fileErr}</span>}
         </div>
-        {(secs.smime.has || secs.pgp.has) && <div className="flex gap-4 flex-wrap items-center text-[14px]" role="group" aria-label={t("Signing and encryption")}>
+        <div className="grid gap-2 p-3 rounded-[12px]" style={{ background: conf.on ? "rgba(135,92,255,0.12)" : "var(--surface)" }} role="group" aria-label={t("Confidential")}>
+          <label className="flex items-center gap-2 cursor-pointer text-[14px]"><input type="checkbox" checked={conf.on} onChange={(e) => setConf({ ...conf, on: e.target.checked })} /> <Lock size={14} style={{ color: "#875CFF" }} /> <b>{t("Send confidentially")}</b></label>
+          {conf.on && <>
+            <span className="text-[13px] muted">{t("The message stays on SampMail, encrypted. Recipients get a link, prove it's them, and read it in the browser. You can see who opened it and withdraw it.")}</span>
+            <div className="grid sm:grid-cols-3 gap-2">
+              <div className="field"><label htmlFor="cf-days">{t("Can be opened for")}</label><select id="cf-days" className="input" value={conf.days} onChange={(e) => setConf({ ...conf, days: Number(e.target.value) })}>{[1, 3, 7, 14, 30, 90].map((n) => <option key={n} value={n}>{t("{n} days", { n: String(n) })}</option>)}</select></div>
+              <div className="field"><label htmlFor="cf-verify">{t("Recipients prove it's them with")}</label><select id="cf-verify" className="input" value={conf.verify} onChange={(e) => setConf({ ...conf, verify: e.target.value as typeof conf.verify })}><option value="email_code">{t("A code emailed to them")}</option><option value="passcode">{t("A passcode I give them")}</option><option value="link">{t("Just the link")}</option></select></div>
+              {conf.verify === "passcode" && <div className="field"><label htmlFor="cf-pass">{t("Passcode")}</label><input id="cf-pass" className="input" value={conf.passcode} onChange={(e) => setConf({ ...conf, passcode: e.target.value })} autoComplete="off" />{fieldErr("passcode") && <span className="text-[13px] tone-danger">{fieldErr("passcode")}</span>}</div>}
+            </div>
+            <div className="flex gap-4 flex-wrap text-[14px]">
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={conf.allowReply} onChange={(e) => setConf({ ...conf, allowReply: e.target.checked })} /> {t("Allow replies")}</label>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={conf.allowDownload} onChange={(e) => setConf({ ...conf, allowDownload: e.target.checked })} /> {t("Allow downloads")}</label>
+            </div>
+            {kept.length > 0 && <span className="text-[13px] tone-warn">{t("Forwarded files can't be sent confidentially. Remove them or attach them again.")}</span>}
+          </>}
+        </div>
+        {!conf.on && (secs.smime.has || secs.pgp.has) && <div className="flex gap-4 flex-wrap items-center text-[14px]" role="group" aria-label={t("Signing and encryption")}>
           {secs.smime.has && secs.pgp.has
             ? <select className="input w-auto h-9 py-0" aria-label={t("Protect with")} value={kind} onChange={(e) => setKind(e.target.value as "smime" | "pgp")}><option value="smime">S/MIME</option><option value="pgp">PGP</option></select>
             : <span className="chip">{kind === "pgp" ? "PGP" : "S/MIME"}</span>}
@@ -455,8 +498,8 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
             : t("No certificate yet for {people}: they need to send you a signed message first.", { people: sm.missing.join(", ") })}</span>}
         </div>}
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
-        <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy || (sm.encrypt && sm.missing.length > 0)}><Send size={14} /> {busy === "send" ? t("Sending…") : t("Send")}</button>
-          {canSchedule && !(sm.sign || sm.encrypt) && <button type="button" className="btn" onClick={() => setLater(!later)} disabled={!!busy} aria-expanded={later}><Clock size={14} /> {t("Send later")}</button>}
+        <div className="flex gap-2 flex-wrap"><button className="btn btn-primary" type="submit" disabled={!!busy || (!conf.on && sm.encrypt && sm.missing.length > 0) || (conf.on && kept.length > 0)}>{conf.on ? <Lock size={14} /> : <Send size={14} />} {busy === "send" ? t("Sending…") : conf.on ? t("Send confidentially") : t("Send")}</button>
+          {canSchedule && !conf.on && !(sm.sign || sm.encrypt) && <button type="button" className="btn" onClick={() => setLater(!later)} disabled={!!busy} aria-expanded={later}><Clock size={14} /> {t("Send later")}</button>}
           <button type="button" className="btn" onClick={() => void save()} disabled={!!busy}><Save size={14} /> {busy === "save" ? t("Saving…") : t("Save draft")}</button>
           <button type="button" className="btn" onClick={onClose}>{d.draftUid ? t("Close") : t("Discard")}</button></div>
         {later && <WhenPicker title={t("Send at")} laterToday onClose={() => setLater(false)} onPick={(iso) => void schedule(iso)} busy={!!busy} />}

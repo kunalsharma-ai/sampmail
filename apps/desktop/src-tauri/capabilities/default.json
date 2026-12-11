@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "launcher",
+  "description": "The bundled server picker may call the app's own commands. The SampMail server's pages get no app commands.",
+  "windows": ["main"],
+  "local": true,
+  "permissions": ["core:default"]
+}
