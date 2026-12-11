@@ -16,6 +16,13 @@ export function LiveSecurity() {
   const [code, setCode] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [newCodesFor, setNewCodesFor] = useState(false);
+  const makeCodes = async (e: FormEvent) => {
+    e.preventDefault(); setErr(null);
+    try { const r = await api<{ recoveryCodes: string[] }>("POST", "/auth/mfa/recovery-codes", { code: code.replace(/\s/g, "") }); setCodes(r.recoveryCodes); setCode(""); setNewCodesFor(false); await refresh(); notify("New recovery codes made. The old ones no longer work."); }
+    catch (x) { const a = x as ApiError; setErr(a.field("code") ?? a.message); }
+  };
 
   const loadSessions = useCallback(async () => { try { setSessions(await api<Session[]>("GET", "/auth/sessions")); } catch { /* shown as empty */ } }, []);
   useEffect(() => { void loadSessions(); }, [loadSessions]);
@@ -30,7 +37,7 @@ export function LiveSecurity() {
 
   const enable = async (e: FormEvent) => {
     e.preventDefault(); setErr(null);
-    try { await api("POST", "/auth/mfa/enable", { code: code.replace(/\s/g, "") }); setSetup(null); setCode(""); await refresh(); notify("MFA is on. You'll be asked for a code when you sign in."); }
+    try { const r = await api<{ recoveryCodes: string[] }>("POST", "/auth/mfa/enable", { code: code.replace(/\s/g, "") }); setSetup(null); setCode(""); setCodes(r.recoveryCodes); await refresh(); notify("MFA is on. Save your recovery codes now."); }
     catch (x) { const a = x as ApiError; setErr(a.field("code") ?? a.message); }
   };
 
@@ -44,7 +51,23 @@ export function LiveSecurity() {
       <div className="glass p-5 grid gap-3 content-start">
         <h2 className="text-[20px] font-bold flex items-center gap-2"><ShieldCheck size={20} /> Two-step sign-in (MFA)</h2>
         {me?.mfaEnabled ? (
-          <p className="m-0 text-[14px]"><span className="chip tone-ok mr-2">On</span>You enter a code from your authenticator app when you sign in.</p>
+          <>
+            <p className="m-0 text-[14px]"><span className="chip tone-ok mr-2">On</span>You enter a code from your authenticator app when you sign in.</p>
+            {codes ? <RecoveryCodes codes={codes} onDone={() => setCodes(null)} /> : (
+              <div className="grid gap-2">
+                <p className="m-0 text-[14px] muted">Recovery codes left: <b className={(me.recoveryCodesLeft ?? 0) <= 2 ? "tone-warn" : ""}>{me.recoveryCodesLeft ?? 0}</b> of 10. Each one signs you in once if you lose your phone.</p>
+                {newCodesFor ? (
+                  <form className="flex gap-2 items-end flex-wrap" onSubmit={makeCodes}>
+                    <div className="field"><label htmlFor="rc-code">Code from your authenticator app</label>
+                      <input id="rc-code" className="input w-[160px]" inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code} onChange={(e) => setCode(e.target.value)} aria-invalid={!!err} aria-describedby={err ? "rc-err" : undefined} /></div>
+                    <button className="btn btn-primary" type="submit">Make new codes</button>
+                    <button className="btn" type="button" onClick={() => { setNewCodesFor(false); setErr(null); }}>Cancel</button>
+                    {err && <span id="rc-err" className="text-[13px] tone-danger w-full">{err}</span>}
+                  </form>
+                ) : <button className="btn btn-sm justify-self-start" onClick={() => setNewCodesFor(true)}>Make new recovery codes</button>}
+              </div>
+            )}
+          </>
         ) : setup ? (
           <form className="grid gap-3" onSubmit={enable}>
             <ol className="text-[14px] m-0 pl-5 grid gap-1" style={{ listStyle: "decimal" }}>
@@ -127,6 +150,29 @@ function Passkeys() {
         </form>
       ) : <p className="m-0 text-[13px] faint">This browser or address can't use passkeys. Open SampMail by its web address in a current browser.</p>}
       {err && <div role="alert" className="tone-danger text-[14px]">{err}</div>}
+    </div>
+  );
+}
+
+/** Shown once, right after the codes are made: they can't be seen again. */
+function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+  const { notify } = useStore();
+  const text = `SampMail recovery codes\nEach code works once. Keep them somewhere safe, away from your phone.\n\n${codes.join("\n")}\n`;
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+    const a = document.createElement("a"); a.href = url; a.download = "sampmail-recovery-codes.txt"; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  return (
+    <div className="grid gap-3 p-4 rounded-[12px]" style={{ background: "var(--surface)", borderLeft: "3px solid var(--warn, #E7C58B)" }} role="region" aria-label="Your recovery codes">
+      <p className="m-0 text-[14px] font-semibold">Save these recovery codes now. You won&rsquo;t see them again.</p>
+      <p className="m-0 text-[13px] muted">If you lose your phone, each code signs you in once in place of an authenticator code. Keep them in a password manager or printed somewhere safe.</p>
+      <ul className="list-none m-0 p-0 grid grid-cols-2 gap-1 mono text-[15px]">{codes.map((c) => <li key={c}>{c}</li>)}</ul>
+      <div className="flex gap-2 flex-wrap">
+        <button className="btn btn-sm" onClick={() => { void navigator.clipboard?.writeText(text).then(() => notify("Recovery codes copied.")); }}>Copy</button>
+        <button className="btn btn-sm" onClick={download}>Download</button>
+        <button className="btn btn-sm btn-primary" onClick={onDone}>I&rsquo;ve saved them</button>
+      </div>
     </div>
   );
 }

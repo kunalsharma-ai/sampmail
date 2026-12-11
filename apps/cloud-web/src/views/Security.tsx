@@ -70,7 +70,7 @@ function LiveSecurityPage() {
   return (
     <div className="max-w-[1240px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap"><h1 className="text-[32px] font-extrabold">Security</h1><InfoButton id="security" /></div>
-      <p className="muted mt-1 max-w-[780px]">Lookalike and impersonation protection, attachment checks and held mail, who holds your encryption key, and retention, legal holds and eDiscovery. Two-step sign-in, sessions, single sign-on and provisioning are in Settings.</p>
+      <p className="muted mt-1 max-w-[780px]">Lookalike and impersonation protection, attachment checks and held mail, who holds your encryption key, and retention, legal holds, eDiscovery and privacy requests. Two-step sign-in, sessions, single sign-on and provisioning are in Settings.</p>
       <div className="tabs mt-5 scroll-x" role="tablist" aria-label="Security sections">
         {LIVE_TABS.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className="tab" onClick={() => setTab(k)}>{l}</button>)}
       </div>

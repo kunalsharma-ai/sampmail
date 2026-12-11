@@ -198,6 +198,9 @@
       "name": "pricing"
     },
     {
+      "name": "privacy"
+    },
+    {
       "name": "relay"
     },
     {
@@ -478,7 +481,7 @@
                 "properties": {
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
                   }
                 },
                 "required": [
@@ -615,6 +618,53 @@
         }
       }
     },
+    "/v1/auth/mfa/recovery-codes": {
+      "post": {
+        "operationId": "Identity_recoveryCodes",
+        "summary": "Recovery codes · auth › mfa › recovery-codes",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/auth/mfa/setup": {
       "post": {
         "operationId": "Identity_setup",
@@ -656,7 +706,7 @@
                 "properties": {
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
                   }
                 },
                 "required": [
@@ -1009,7 +1059,7 @@
                   },
                   "code": {
                     "type": "string",
-                    "pattern": "^\\d{6}$"
+                    "pattern": "^(\\d{6}|[A-Za-z2-9]{5}-?[A-Za-z2-9]{5})$"
                   }
                 },
                 "required": [
@@ -1608,6 +1658,81 @@
       "get": {
         "operationId": "Identity_me",
         "summary": "Me · me",
+        "tags": [
+          "me"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/me/delete": {
+      "post": {
+        "operationId": "AccountPrivacy_deleteAccount",
+        "summary": "Delete account · me › delete",
+        "tags": [
+          "me"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmEmail": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "confirmEmail"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/me/export": {
+      "get": {
+        "operationId": "AccountPrivacy_exportAccount",
+        "summary": "Export account · me › export",
         "tags": [
           "me"
         ],
@@ -12904,6 +13029,49 @@
         }
       }
     },
+    "/v1/orgs/{orgId}/members/{userId}/mfa-reset": {
+      "post": {
+        "operationId": "OrgMfaReset_reset",
+        "summary": "Reset · members › mfa-reset",
+        "tags": [
+          "members"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/orgs/{orgId}/members/{userId}/scopes": {
       "get": {
         "operationId": "Roles_scopes",
@@ -14794,6 +14962,228 @@
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/privacy": {
+      "get": {
+        "operationId": "OrgPrivacy_settings",
+        "summary": "Settings · privacy",
+        "tags": [
+          "privacy"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/privacy/erase": {
+      "post": {
+        "operationId": "OrgPrivacy_erasePerson",
+        "summary": "Erase person · privacy › erase",
+        "tags": [
+          "privacy"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "confirm": {
+                    "type": "string",
+                    "const": "ERASE"
+                  }
+                },
+                "required": [
+                  "email",
+                  "confirm"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/privacy/export": {
+      "post": {
+        "operationId": "OrgPrivacy_exportPerson",
+        "summary": "Export person · privacy › export",
+        "tags": [
+          "privacy"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/privacy/retention": {
+      "put": {
+        "operationId": "OrgPrivacy_retention",
+        "summary": "Retention · privacy › retention",
+        "tags": [
+          "privacy"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "messageBodyDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 3650
+                  },
+                  "messageRecordDays": {
+                    "type": "integer",
+                    "minimum": 30,
+                    "maximum": 3650
+                  }
+                },
+                "required": [
+                  "messageBodyDays",
+                  "messageRecordDays"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -22939,6 +23329,41 @@
           },
           "400": {
             "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/users/{id}/mfa-reset": {
+      "post": {
+        "operationId": "PlatformMfaReset_reset",
+        "summary": "Reset · platform › users › mfa-reset",
+        "tags": [
+          "platform users"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"

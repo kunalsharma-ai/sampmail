@@ -13,6 +13,7 @@ import { AutomationWorker } from "./automation/automation.js";
 import { AiWorker } from "./ai/worker.js";
 import { DeliveryGuard } from "./reports/intelligence.js";
 import { LaterWorker } from "./webmail/later.js";
+import { PrivacyWorker } from "./privacy/privacy.js";
 import { ImportWorker } from "./webmail/import.js";
 import { RetentionWorker } from "./compliance/compliance.js";
 import { SimulatorWorker } from "./devtools/simulator.js";
@@ -40,6 +41,7 @@ if (process.env.RUN_DELIVERY_WORKER !== "false") {
   app.get(ServersService).startHealthChecks();
   app.get(PoolsService).startBlocklistChecks();
   app.get(LaterWorker).start();
+  app.get(PrivacyWorker).start();
   app.get(ImportWorker).start();
   app.get(RetentionWorker).start();
   app.get(SimulatorWorker).start();

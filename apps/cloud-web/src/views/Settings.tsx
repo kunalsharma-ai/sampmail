@@ -9,6 +9,7 @@ import { LiveSecurity } from "./LiveSecurity";
 import { LiveSso } from "./LiveSso";
 import { LiveScim } from "./LiveScim";
 import { LiveTeam } from "./LiveTeam";
+import { AccountData } from "./LivePrivacy";
 import { LanguagePicker } from "@/components/LanguagePicker";
 import { t, msg } from "@/lib/i18n";
 import { useEffect, useState } from "react";
@@ -32,6 +33,7 @@ export function Settings() {
       {LIVE && <LiveSecurity />}
       {LIVE && <LiveSso />}
       {LIVE && <LiveScim />}
+      {LIVE && <AccountData />}
 
       <section className="mt-7 glass p-5 grid gap-2 max-w-[560px]">
         <label htmlFor="sm-lang" className="text-[20px] font-bold">{t("Language")}</label>

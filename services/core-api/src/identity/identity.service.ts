@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from "@nestjs/common";
-import { Db } from "../db/db.service.js";
+import { randomInt } from "node:crypto";
+import { Db, type Queryable } from "../db/db.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
 import { hashPassword, verifyPassword } from "../crypto/password.js";
@@ -18,6 +19,24 @@ const MFA_PENDING_MINUTES = 5;
 const MAX_FAILURES = 10;
 const FAILURE_WINDOW_MS = 15 * 60_000;
 const MAX_FAILURES_PER_IP = 100;
+
+/** Recovery codes: 10 characters from an alphabet without look-alikes, shown as XXXXX-XXXXX. */
+const RC_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export const RECOVERY_CODE_COUNT = 10;
+export const normaliseRecoveryCode = (code: string) => code.toUpperCase().replace(/[\s-]/g, "");
+export const isRecoveryCodeShape = (code: string) => /^[A-Z2-9]{10}$/.test(normaliseRecoveryCode(code));
+export function newRecoveryCode() {
+  let s = ""; for (let i = 0; i < 10; i++) s += RC_ALPHABET[randomInt(RC_ALPHABET.length)];
+  return `${s.slice(0, 5)}-${s.slice(5)}`;
+}
+
+/** Replaces a person's recovery codes with a new set and returns them (the only time they are readable). */
+export async function issueRecoveryCodes(q: Queryable, userId: string): Promise<string[]> {
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, newRecoveryCode);
+  await q.query("DELETE FROM mfa_recovery_codes WHERE user_id = $1", [userId]);
+  await q.query("INSERT INTO mfa_recovery_codes (user_id, code_hash) SELECT $1, unnest($2::bytea[])", [userId, codes.map((c) => sha256(normaliseRecoveryCode(c)))]);
+  return codes;
+}
 
 @Injectable()
 export class IdentityService {
@@ -80,6 +99,7 @@ export class IdentityService {
 
   /** Checks a TOTP code and records the step so the same code can't be used twice. */
   async checkCode(userId: string, code: string): Promise<boolean> {
+    if (isRecoveryCodeShape(code)) return this.useRecoveryCode(userId, code);
     return this.db.tx(async (c) => {
       const u = (await c.query("SELECT totp_secret_enc, totp_last_step FROM users WHERE id = $1 FOR UPDATE", [userId])).rows[0];
       if (!u?.totp_secret_enc) return false;
@@ -88,6 +108,31 @@ export class IdentityService {
       if (step === null) return false;
       await c.query("UPDATE users SET totp_last_step = $2 WHERE id = $1", [userId, step]);
       return true;
+    });
+  }
+
+  /** A recovery code works once, in place of an authenticator code. */
+  async useRecoveryCode(userId: string, code: string): Promise<boolean> {
+    return this.db.tx(async (c) => {
+      const r = (await c.query(
+        `UPDATE mfa_recovery_codes SET used_at = now() WHERE id = (
+           SELECT id FROM mfa_recovery_codes WHERE user_id = $1 AND code_hash = $2 AND used_at IS NULL LIMIT 1 FOR UPDATE)
+         RETURNING (SELECT count(*)::int - 1 FROM mfa_recovery_codes WHERE user_id = $1 AND used_at IS NULL) AS left`,
+        [userId, sha256(normaliseRecoveryCode(code))])).rows[0];
+      if (!r) return false;
+      await this.audit.record({ actorId: userId, action: "auth.recovery_code_used", detail: { left: r.left } }, c);
+      return true;
+    });
+  }
+
+  /** New recovery codes; the old ones stop working. Needs a current code so a stolen session alone can't take them. */
+  async regenerateRecoveryCodes(user: AuthUser, code: string, ctx: Ctx) {
+    if (!user.hasTotp) throw new ConflictException({ error: "mfa_off", message: "Turn on two-step sign-in first." });
+    if (!(await this.checkCode(user.id, code))) throw new UnauthorizedException({ error: "bad_code", message: "That code didn't work. Enter the newest code from your authenticator app." });
+    return this.db.tx(async (c) => {
+      const recoveryCodes = await issueRecoveryCodes(c, user.id);
+      await this.audit.record({ actorId: user.id, action: "auth.recovery_codes_created", target: user.email, ip: ctx.ip }, c);
+      return { recoveryCodes };
     });
   }
 
@@ -112,9 +157,12 @@ export class IdentityService {
   async enableMfa(user: AuthUser, code: string, ctx: Ctx) {
     if (user.hasTotp) throw new ConflictException({ error: "mfa_already_on", message: "MFA is already on for this account." });
     if (!(await this.checkCode(user.id, code))) throw new UnauthorizedException({ error: "bad_code", message: "That code didn't work. Scan the QR code again and enter the newest code." });
-    await this.db.query("UPDATE users SET totp_enabled = true WHERE id = $1", [user.id]);
-    await this.audit.record({ actorId: user.id, action: "auth.mfa_enabled", target: user.email, ip: ctx.ip });
-    return { ok: true };
+    return this.db.tx(async (c) => {
+      await c.query("UPDATE users SET totp_enabled = true WHERE id = $1", [user.id]);
+      const recoveryCodes = await issueRecoveryCodes(c, user.id);
+      await this.audit.record({ actorId: user.id, action: "auth.mfa_enabled", target: user.email, ip: ctx.ip }, c);
+      return { ok: true, recoveryCodes };
+    });
   }
 
   async logout(user: AuthUser) {
@@ -148,8 +196,8 @@ export class IdentityService {
        ORDER BY 2`, [user.id]);
     const organisations = orgs.rows.map(({ custom_role_name, custom_permissions, ...o }) => ({ ...o, roleLabel: roleLabel(o.role, custom_role_name), permissions: permissionsOf(o.role, custom_permissions) }));
     const platform = await this.staff.roleOf(user);
-    const flags = await this.db.one("SELECT u.totp_enabled, (SELECT count(*)::int FROM passkeys p WHERE p.user_id = u.id) AS passkeys FROM users u WHERE u.id = $1", [user.id]);
-    return { id: user.id, email: user.email, name: user.name, mfaEnabled: flags!.totp_enabled as boolean, passkeys: flags!.passkeys as number, signedInWith: user.authMethod ?? "password", organisations, platformAdmin: !!platform,
+    const flags = await this.db.one("SELECT u.totp_enabled, (SELECT count(*)::int FROM passkeys p WHERE p.user_id = u.id) AS passkeys, (SELECT count(*)::int FROM mfa_recovery_codes r WHERE r.user_id = u.id AND r.used_at IS NULL) AS recovery_left FROM users u WHERE u.id = $1", [user.id]);
+    return { id: user.id, email: user.email, name: user.name, mfaEnabled: flags!.totp_enabled as boolean, passkeys: flags!.passkeys as number, recoveryCodesLeft: flags!.recovery_left as number, signedInWith: user.authMethod ?? "password", organisations, platformAdmin: !!platform,
       platformRole: platform?.role ?? null, platformPermissions: platform ? PLATFORM_ROLES[platform.role].permissions : [] };
   }
 }
