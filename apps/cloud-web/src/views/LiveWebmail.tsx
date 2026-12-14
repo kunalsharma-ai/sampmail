@@ -11,6 +11,8 @@ import { store, wm } from "@/lib/webmail";
 import { MailSettings, type MailPrefs } from "@/views/MailSettings";
 import { BackupList, ConfidentialList, HeldList, ThreatBanner, type Threat } from "@/views/MailSecurity";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
+import { cleanHtml, htmlForSending, htmlToPlain, isBlank, quoteBlock, textToHtml, withDefaultFont } from "@/lib/html-edit";
+import { HtmlEditor } from "@/components/HtmlEditor";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { takeMailto } from "@/lib/mailto";
@@ -27,7 +29,7 @@ interface Sec { has: boolean; sign: boolean; encrypt: boolean; missing: string[]
 interface NewFile { id: string; filename: string; contentType: string; size: number; content: string }
 /** Attachments kept from a stored message (forwarding, or a saved draft), by their index in that message. */
 interface Kept { from: { folder: string; uid: number }; items: { index: number; filename: string; size: number }[] }
-interface Draft { to: string; cc: string; bcc: string; subject: string; text: string; inReplyTo?: string; references?: string[]; files?: NewFile[]; kept?: Kept; draftUid?: number }
+interface Draft { to: string; cc: string; bcc: string; subject: string; text: string; html?: string; inReplyTo?: string; references?: string[]; files?: NewFile[]; kept?: Kept; draftUid?: number }
 
 const readFile = (f: File) => new Promise<NewFile>((res, rej) => {
   const r = new FileReader();
@@ -121,7 +123,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   // A mailto: link opened in SampMail becomes a new message (once mail settings, for the signature, are loaded).
   useEffect(() => {
     if (!prefs) return;
-    const open = () => { const m = takeMailto(); if (m) setDraft({ to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, text: m.body + sig("new") }); };
+    const open = () => { const m = takeMailto(); if (m) setDraft({ to: m.to, cc: m.cc, bcc: m.bcc, subject: m.subject, text: m.body, html: textToHtml(m.body) + sig("new") }); };
     open(); window.addEventListener("sampmail:mailto", open);
     return () => window.removeEventListener("sampmail:mailto", open);
   }, [prefs]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -143,11 +145,14 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   }, [guard, folder, page, query]);
   useEffect(() => { void loadFolders(); }, [loadFolders]);
   useEffect(() => { void guard(wm<MailPrefs>("GET", "/settings")).then((p) => p && setPrefs(p)); }, [guard]);
-  /** The signature block, when it's switched on for this kind of message. */
+  /** The signature (as HTML), whatever kind of message. */
+  const sigHtml = () => { const s = prefs?.signature; return s?.html?.trim() ? s.html : s?.text.trim() ? textToHtml(s.text.trim()) : ""; };
+  /** An empty page with the signature under it, when it's switched on for this kind of message. */
   const sig = (kind: "new" | "reply") => {
-    const s = prefs?.signature;
-    return s && s.text.trim() && (kind === "new" ? s.onNew : s.onReplies) ? `\n\n-- \n${s.text.trim()}` : "";
+    const s = prefs?.signature, html = sigHtml();
+    return `<div><br></div>${html && s && (kind === "new" ? s.onNew : s.onReplies) ? `<div><br></div><div data-sm-signature="">${html}</div>` : ""}`;
   };
+  const blank = (to = ""): Draft => ({ to, cc: "", bcc: "", subject: "", text: "", html: sig("new") });
   useEffect(() => { setList(null); void loadList(); }, [loadList]);
 
   const sorted = useMemo(() => [...folders].sort((a, b) => {
@@ -189,16 +194,17 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     if (!blob) return;
     await saveFile(blob, a.filename);
   };
-  const quote = (m: Msg) => `\n\nOn ${when(m.date, true)}, ${who(m.from)} wrote:\n${m.text.split("\n").map((l) => `> ${l}`).join("\n")}`;
+  // Replies and forwards keep the original underneath, formatted, with its From / Sent / To / Subject (pictures load only once sent).
+  const quote = (m: Msg) => quoteBlock(m, when(m.date, true), { parkRemote: true });
   const refs = (m: Msg) => [...(Array.isArray(m.references) ? m.references : m.references ? [m.references] : []), ...(m.messageId ? [m.messageId] : [])];
   const reply = (m: Msg, all: boolean) => {
     const to = (m.replyTo.length ? m.replyTo : m.from).map((x) => x.address);
     const cc = all ? [...m.to, ...m.cc].map((x) => x.address).filter((x) => x.toLowerCase() !== me.address && !to.includes(x)) : [];
-    setDraft({ to: to.join(", "), cc: cc.join(", "), bcc: "", subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, text: sig("reply") + quote(m), inReplyTo: m.messageId ?? undefined, references: refs(m) });
+    setDraft({ to: to.join(", "), cc: cc.join(", "), bcc: "", subject: /^re:/i.test(m.subject) ? m.subject : `Re: ${m.subject}`, text: "", html: sig("reply") + quote(m), inReplyTo: m.messageId ?? undefined, references: refs(m) });
   };
-  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: `${sig("reply")}\n\n---------- Forwarded message ----------\nFrom: ${full(m.from)}\nDate: ${when(m.date, true)}\nSubject: ${m.subject}\nTo: ${full(m.to)}\n\n${m.text}`,
+  const forward = (m: Msg) => setDraft({ to: "", cc: "", bcc: "", subject: /^fwd?:/i.test(m.subject) ? m.subject : `Fwd: ${m.subject}`, text: "", html: sig("reply") + quote(m),
     kept: m.attachments.length ? { from: { folder: m.folder, uid: m.uid }, items: m.attachments.map((a) => ({ index: a.index, filename: a.filename, size: a.size })) } : undefined });
-  const editDraft = (m: Msg) => setDraft({ to: m.to.map((x) => x.address).join(", "), cc: m.cc.map((x) => x.address).join(", "), bcc: m.bcc.map((x) => x.address).join(", "), subject: m.subject, text: m.text,
+  const editDraft = (m: Msg) => setDraft({ to: m.to.map((x) => x.address).join(", "), cc: m.cc.map((x) => x.address).join(", "), bcc: m.bcc.map((x) => x.address).join(", "), subject: m.subject, text: m.text, html: m.html ? cleanHtml(m.html, { parkRemote: true }) : textToHtml(m.text),
     inReplyTo: m.inReplyTo ?? undefined, references: Array.isArray(m.references) ? m.references : m.references ? [m.references] : undefined, draftUid: m.uid,
     kept: m.attachments.length ? { from: { folder: m.folder, uid: m.uid }, items: m.attachments.map((a) => ({ index: a.index, filename: a.filename, size: a.size })) } : undefined });
 
@@ -207,7 +213,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
     <div className="max-w-[1400px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-[28px] font-extrabold flex-1 basis-full sm:basis-auto m-0">{t("My Email")}{" "}<span className="text-[14px] muted font-normal break-all">{me.address}</span></h1>
-        <button className="btn btn-primary" onClick={() => setDraft({ to: "", cc: "", bcc: "", subject: "", text: sig("new") })}><PenSquare size={16} /> {t("Write")}</button>
+        <button className="btn btn-primary" onClick={() => setDraft(blank())}><PenSquare size={16} /> {t("Write")}</button>
         <button className="btn" onClick={() => { void loadFolders(); void loadList(); }} aria-label={t("Check for new mail")}><RefreshCw size={16} /></button>
         <button className="btn" onClick={() => setSettings(!settings)} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> {t("Mail settings")}</button>
         <button className="btn" onClick={onSignOut}><LogOut size={16} /> {t("Close mailbox")}</button>
@@ -217,13 +223,13 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
           <button key={k} role="tab" aria-selected={view === k} className={`btn btn-sm ${view === k ? "btn-primary" : ""}`} onClick={() => { setView(k); setErr(null); }}>{l}</button>))}
       </div>
       {err && <div role="alert" className="glass p-3 mt-3 tone-danger text-[14px]">{err}</div>}
-      {view === "contacts" && <ContactsView me={me.address} onFail={failed} onWrite={(to) => setDraft({ to, cc: "", bcc: "", subject: "", text: sig("new") })} />}
+      {view === "contacts" && <ContactsView me={me.address} onFail={failed} onWrite={(to) => setDraft(blank(to))} />}
       {view === "calendar" && <CalendarView me={me.address} onFail={failed} />}
       {view === "tasks" && <TasksView me={me.address} onFail={failed} />}
       {view === "notes" && <NotesView onFail={failed} />}
       {view === "bookmarks" && <BookmarksView onFail={failed} onOpen={openAt} />}
       {view === "promises" && <PromisesView onFail={failed} onOpen={openAt} />}
-      {view === "people" && <PeopleView onFail={failed} onWrite={(to) => setDraft({ to, cc: "", bcc: "", subject: "", text: sig("new") })} />}
+      {view === "people" && <PeopleView onFail={failed} onWrite={(to) => setDraft(blank(to))} />}
       {view === "mail" && <>
       {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">{t("Automatic reply is on")}{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>{t("Change")}</button></div>}
       {settings && prefs ? <MailSettings address={me.address} name={me.name} prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
@@ -290,7 +296,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       </div>)}
       </>}
 
-      {draft && <Compose draft={draft} from={me} onClose={() => setDraft(null)} onExpired={onExpired} canSchedule={!!meta?.webmailSchedule}
+      {draft && <Compose draft={draft} from={me} signature={sigHtml()} onClose={() => setDraft(null)} onExpired={onExpired} canSchedule={!!meta?.webmailSchedule}
         onScheduled={(iso) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(t("Scheduled for {when}.", { when: fmt(iso) })); if (wasDraft) { setOpen(null); void loadList(); void loadFolders(); } }}
         onSent={(saved) => { const wasDraft = !!draft.draftUid; setDraft(null); notify(saved ? "Sent." : "Sent, but a copy couldn't be saved in Sent."); void loadFolders(); if (open || wasDraft) { if (wasDraft && folder === draftsPath) setOpen(null); void loadList(); } }}
         onSaved={() => { notify(t("Draft saved.")); void loadFolders(); if (folder === draftsPath) { setOpen(null); void loadList(); } }} />}
@@ -351,9 +357,10 @@ function Reader({ m, onBack, onReply, onReplyAll, onForward, onFlag, onUnread, o
   );
 }
 
-function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled, canSchedule }: { draft: Draft; from: { address: string; name: string }; onClose: () => void; onSent: (savedToSent: boolean) => void; onSaved: () => void; onExpired: () => void; onScheduled: (iso: string) => void; canSchedule: boolean }) {
+function Compose({ draft, from, signature, onClose, onSent, onSaved, onExpired, onScheduled, canSchedule }: { draft: Draft; from: { address: string; name: string }; signature: string; onClose: () => void; onSent: (savedToSent: boolean) => void; onSaved: () => void; onExpired: () => void; onScheduled: (iso: string) => void; canSchedule: boolean }) {
   const [later, setLater] = useState(false);
-  const [d, setD] = useState(draft);
+  const [d, setD] = useState<Draft>(() => ({ ...draft, html: draft.html ?? textToHtml(draft.text) }));
+  const setHtml = useCallback((html: string) => setD((x) => ({ ...x, html })), []);
   const [sugs, setSugs] = useState<{ name: string; address: string; source: string }[]>([]);
   const lastToken = (v: string) => v.split(/[,;]/).pop()!.trim();
   useEffect(() => {
@@ -399,7 +406,9 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
   }, [rcpts, sm.has, sm.encrypt, kind]);
   const payload = () => ({
     [kind]: sm.has && (sm.sign || sm.encrypt) ? { sign: sm.sign, encrypt: sm.encrypt } : undefined,
-    to: split(d.to), cc: split(d.cc), bcc: split(d.bcc), subject: d.subject, text: d.text, inReplyTo: d.inReplyTo, references: d.references,
+    to: split(d.to), cc: split(d.cc), bcc: split(d.bcc), subject: d.subject,
+    // HTML in the default font; the server makes the plain-text part from it.
+    ...(isBlank(d.html ?? "") ? { text: "" } : { text: "", html: withDefaultFont(htmlForSending(d.html ?? "")) }), inReplyTo: d.inReplyTo, references: d.references,
     attachments: files.map((f) => ({ filename: f.filename, contentType: f.contentType, content: f.content })),
     include: d.kept && kept.length ? { folder: d.kept.from.folder, uid: d.kept.from.uid, indexes: kept.map((k) => k.index) } : undefined,
     draftUid: d.draftUid,
@@ -411,7 +420,7 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
     try {
       if (conf.on) {
         const p = payload();
-        const r = await wm<{ savedToSent: boolean }>("POST", "/confidential", { to: p.to, cc: [...p.cc, ...p.bcc], subject: p.subject, text: p.text, attachments: p.attachments, expiresDays: conf.days, verify: conf.verify, passcode: conf.verify === "passcode" ? conf.passcode : undefined, allowReply: conf.allowReply, allowDownload: conf.allowDownload });
+        const r = await wm<{ savedToSent: boolean }>("POST", "/confidential", { to: p.to, cc: [...p.cc, ...p.bcc], subject: p.subject, text: htmlToPlain(d.html ?? ""), attachments: p.attachments, expiresDays: conf.days, verify: conf.verify, passcode: conf.verify === "passcode" ? conf.passcode : undefined, allowReply: conf.allowReply, allowDownload: conf.allowDownload });
         onSent(r.savedToSent); return;
       }
       const r = await wm<{ savedToSent: boolean }>("POST", "/send", payload()); onSent(r.savedToSent);
@@ -446,7 +455,7 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
   const fieldErr = (k: string) => err?.fields.find((f) => f.field === k || f.field.startsWith(`${k}.`))?.problem;
   return (
     <div className="fixed inset-0 z-50 grid place-items-end sm:place-items-center p-0 sm:p-4" style={{ background: "rgba(8,12,24,.55)" }} role="dialog" aria-modal="true" aria-label={t("Write a message")}>
-      <form onSubmit={send} className="glass glass-panel w-full sm:max-w-[760px] p-4 grid gap-2 max-h-[100dvh] overflow-auto" noValidate>
+      <form onSubmit={send} className="glass glass-panel w-full sm:max-w-[920px] p-4 grid gap-2 max-h-[100dvh] overflow-auto" noValidate>
         <div className="flex items-center"><b className="flex-1">{d.draftUid ? t("Draft") : d.inReplyTo ? t("Reply") : t("New message")}</b><button type="button" className="icon-btn" aria-label={t("Close without sending")} onClick={onClose}><X size={16} /></button></div>
         <span className="text-[13px] muted">{t("From")} {from.name} &lt;{from.address}&gt;</span>
         <div className="field"><label htmlFor="c-to">{t("To")}</label><input id="c-to" className="input" value={d.to} onChange={(e) => setD({ ...d, to: e.target.value })} placeholder={t("name@example.com, …")} autoFocus={!d.to} autoComplete="off" role="combobox" aria-expanded={sugs.length > 0} aria-controls="c-to-sugs" />
@@ -457,12 +466,12 @@ function Compose({ draft, from, onClose, onSent, onSaved, onExpired, onScheduled
             <div className="field"><label htmlFor="c-bcc">{t("Bcc")}</label><input id="c-bcc" className="input" value={d.bcc} onChange={(e) => setD({ ...d, bcc: e.target.value })} />{fieldErr("bcc") && <span className="text-[13px] tone-danger">{fieldErr("bcc")}</span>}</div>
           </div>)}
         <div className="field"><label htmlFor="c-subject">{t("Subject")}</label><input id="c-subject" className="input" value={d.subject} onChange={(e) => setD({ ...d, subject: e.target.value })} /></div>
-        <div className="field"><label htmlFor="c-body">{t("Message")}</label><textarea id="c-body" className="input min-h-[240px]" value={d.text} onChange={(e) => setD({ ...d, text: e.target.value })} autoFocus={!!d.to} /></div>
+        <div className="field"><label htmlFor="c-body" onClick={() => document.getElementById("c-body")?.focus()}>{t("Message")}</label><HtmlEditor id="c-body" label={t("Message")} value={d.html ?? ""} onChange={setHtml} autoFocus={!!d.to} signature={signature || null} /></div>
         <div className="grid gap-2">
           <div className="flex items-center gap-2 flex-wrap">
             <input ref={fileInput} id="c-files" type="file" multiple className="sr-only" onChange={(e) => void addFiles(e.target.files)} />
             <label htmlFor="c-files" className="btn btn-sm cursor-pointer"><Paperclip size={14} /> {t("Attach files")}</label>
-            <span className="text-[12px] faint">{total ? `${size(total)}${limit ? ` of ${size(limit)}` : ""}` : `Plain text${limit ? `. Attachments up to ${size(limit)}` : ""}.`}</span>
+            <span className="text-[12px] faint">{total ? `${size(total)}${limit ? ` of ${size(limit)}` : ""}` : limit ? t("Attachments up to {size}.", { size: size(limit) }) : ""}</span>
           </div>
           {(files.length > 0 || kept.length > 0) && (
             <ul className="list-none m-0 p-0 flex gap-2 flex-wrap" aria-label={t("Attachments")}>

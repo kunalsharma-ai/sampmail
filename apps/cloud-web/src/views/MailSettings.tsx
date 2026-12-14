@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { HtmlEditor } from "@/components/HtmlEditor";
+import { htmlForSending, isBlank, textToHtml } from "@/lib/html-edit";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2, X } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { wm } from "@/lib/webmail";
@@ -19,7 +21,7 @@ type ActionType = "move" | "copy" | "markRead" | "flag" | "forward" | "delete" |
 interface Action { type: ActionType; folder?: string; to?: string; keepCopy?: boolean }
 interface Rule { id?: string; name: string; enabled: boolean; match: "all" | "any"; conditions: Condition[]; actions: Action[] }
 interface Vacation { enabled: boolean; subject: string; text: string; start: string | null; end: string | null; days: number }
-export interface MailPrefs { signature: { text: string; onNew: boolean; onReplies: boolean }; rules: Rule[]; vacation: Vacation; rulesAvailable: boolean; savedToServerAt: string | null; addresses: string[] }
+export interface MailPrefs { signature: { text: string; html?: string | null; onNew: boolean; onReplies: boolean }; rules: Rule[]; vacation: Vacation; rulesAvailable: boolean; savedToServerAt: string | null; addresses: string[] }
 
 const FIELDS: { v: Field; label: string }[] = [{ v: "from", label: msg("From") }, { v: "to", label: msg("To or Cc") }, { v: "subject", label: msg("Subject") }, { v: "header", label: msg("Another header") }, { v: "size", label: msg("Size") }];
 const OPS: { v: Op; label: string }[] = [{ v: "contains", label: msg("contains") }, { v: "is", label: msg("is exactly") }, { v: "starts", label: msg("starts with") }, { v: "ends", label: msg("ends with") }];
@@ -81,12 +83,18 @@ function Row({ label, children, hint }: { label: string; children: ReactNode; hi
 
 function SignatureTab({ prefs, onChange, onExpired }: { prefs: MailPrefs; onChange: (p: MailPrefs) => void; onExpired: () => void }) {
   const [s, setS] = useState(prefs.signature);
+  const [html, setHtml] = useState(() => prefs.signature.html ?? textToHtml(prefs.signature.text));
   const { busy, run, Errors } = useSave(onExpired);
-  const save = async () => { const r = await run(() => wm<MailPrefs["signature"]>("PUT", "/settings/signature", s), msg("Signature saved.")); if (r) onChange({ ...prefs, signature: r }); };
+  // Saved as HTML (with your fonts, colours, logo and links); the server keeps a plain-text copy for text-only mail.
+  const save = async () => {
+    const body = isBlank(html) ? { text: "", html: null } : { text: "", html: htmlForSending(html) };
+    const r = await run(() => wm<MailPrefs["signature"]>("PUT", "/settings/signature", { ...body, onNew: s.onNew, onReplies: s.onReplies }), msg("Signature saved."));
+    if (r) { setS(r); onChange({ ...prefs, signature: r }); }
+  };
   return (
     <div className="grid gap-3">
-      <p className="muted m-0 text-[14px]">{t("Added below what you write, after a “-- ” line, so mail apps recognise it as a signature.")}</p>
-      <div className="field"><label htmlFor="sig-text">{t("Signature")}</label><textarea id="sig-text" className="input min-h-[140px]" value={s.text} onChange={(e) => setS({ ...s, text: e.target.value })} placeholder={t("Anita Rao\nResearch Lead, Frequent Research\n+91 …")} /></div>
+      <p className="muted m-0 text-[14px]">{t("Added below what you write. Use the ribbon for fonts, colours, a logo or links.")}</p>
+      <div className="field"><label htmlFor="sig-text" onClick={() => document.getElementById("sig-text")?.focus()}>{t("Signature")}</label><HtmlEditor id="sig-text" label={t("Signature")} value={html} onChange={setHtml} minHeight={140} compact /></div>
       <Row label={t("Add it to new messages")}><Toggle on={s.onNew} onChange={(v) => setS({ ...s, onNew: v })} label={t("Add the signature to new messages")} /></Row>
       <Row label={t("Add it to replies and forwards")}><Toggle on={s.onReplies} onChange={(v) => setS({ ...s, onReplies: v })} label={t("Add the signature to replies and forwards")} /></Row>
       <Errors />

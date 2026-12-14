@@ -89,13 +89,13 @@ await shot("s4-filed");
 
 // Signature: in new messages, not in replies (switched off above).
 await p.click("role=button[name=Write]"); await p.waitForSelector("#c-body");
-const body = await p.inputValue("#c-body");
-if (!body.includes("-- \nAnita Rao\nResearch Lead, Frequent Research")) fail("signature missing from a new message: " + JSON.stringify(body));
+const body = await p.innerText("#c-body");
+if (!/Anita Rao\s*\n\s*Research Lead, Frequent Research/.test(body)) fail("signature missing from a new message: " + JSON.stringify(body));
 await shot("s5-compose-signature");
 await p.click("role=button[name='Close without sending']");
 await p.click("role=navigation[name=Folders] >> text=Inbox");
 await p.click("role=button[name=/Lunch on Friday/]"); await p.click("role=region[name=Message] >> role=button[name=Reply]");
-if ((await p.inputValue("#c-body")).includes("Research Lead")) fail("signature should be off for replies");
+if ((await p.innerText("#c-body")).includes("Research Lead")) fail("signature should be off for replies");
 await p.click("role=button[name='Close without sending']");
 
 // Phone layout of the settings.
