@@ -27942,8 +27942,20 @@
                 "type": "object",
                 "properties": {
                   "text": {
+                    "default": "",
                     "type": "string",
                     "maxLength": 5000
+                  },
+                  "html": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 300000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "onNew": {
                     "default": true,
@@ -27953,10 +27965,7 @@
                     "default": true,
                     "type": "boolean"
                   }
-                },
-                "required": [
-                  "text"
-                ]
+                }
               }
             }
           }

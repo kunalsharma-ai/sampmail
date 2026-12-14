@@ -103,7 +103,9 @@ await p.waitForSelector("role=dialog[name='Write a message']");
 if ((await p.inputValue("#c-to")) !== "meera@partner.example") fail("reply-all To " + await p.inputValue("#c-to"));
 if ((await p.inputValue("#c-cc")) !== "ops@partner.example") fail("reply-all Cc " + await p.inputValue("#c-cc"));
 if ((await p.inputValue("#c-subject")) !== "Re: Invoice 4471 for November") fail("reply subject");
-await p.fill("#c-body", "Thanks Meera, paying this week.\n\n" + await p.inputValue("#c-body"));
+// The original sits under the reply, Outlook-style; type above it.
+if (!/From:.*Meera Shah[\s\S]*Subject: Invoice 4471 for November/.test(await p.innerText("#c-body"))) fail("reply should quote the original under a From/Subject block: " + await p.innerText("#c-body"));
+await p.click("#c-body"); await p.keyboard.press("Control+Home"); await p.keyboard.type("Thanks Meera, paying this week.");
 await p.setInputFiles("#c-files", { name: "quote.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 quote for Meera") });
 await p.waitForSelector("role=button[name='Remove quote.pdf']");
 await shot("w4-reply");

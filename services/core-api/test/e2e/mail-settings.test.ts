@@ -103,12 +103,18 @@ test("set up a mailbox and open it", { skip: !hasDovecot && "Dovecot not install
 
 test("signature: saved per mailbox", { skip: !hasDovecot && "Dovecot not installed" }, async () => {
   const g = (await call("GET", "/webmail/settings", { webmail: S.W })).body;
-  assert.deepEqual(g.signature, { text: "", onNew: true, onReplies: true });
+  assert.deepEqual(g.signature, { text: "", html: null, onNew: true, onReplies: true });
   assert.equal(g.rulesAvailable, true); assert.deepEqual(g.rules, []); assert.equal(g.vacation.enabled, false);
   assert.deepEqual(g.addresses, [ANITA, "sales@frequentresearch.example"]);
   const p = await call("PUT", "/webmail/settings/signature", { webmail: S.W, body: { text: "Anita Rao\nFrequent Research", onNew: true, onReplies: false } });
   assert.equal(p.status, 200);
-  assert.deepEqual((await call("GET", "/webmail/settings", { webmail: S.W })).body.signature, { text: "Anita Rao\nFrequent Research", onNew: true, onReplies: false });
+  assert.deepEqual((await call("GET", "/webmail/settings", { webmail: S.W })).body.signature, { text: "Anita Rao\nFrequent Research", html: null, onNew: true, onReplies: false });
+  // An HTML signature: cleaned, and given a text copy for plain-text mail.
+  const h = await call("PUT", "/webmail/settings/signature", { webmail: S.W, body: { html: `<b>Anita Rao</b><div onclick="x()">Frequent <span style="color:#315cf5">Research</span></div><script>alert(1)</script>`, onNew: true, onReplies: true } });
+  assert.equal(h.status, 200, JSON.stringify(h.body));
+  assert.equal(h.body.html, `<b>Anita Rao</b><div>Frequent <span style="color:#315cf5">Research</span></div>`);
+  assert.match(h.body.text, /ANITA RAO|Anita Rao/); assert.match(h.body.text, /Frequent Research/);
+  assert.equal((await call("GET", "/webmail/settings", { webmail: S.W })).body.signature.html, h.body.html);
   assert.equal((await call("PUT", "/webmail/settings/signature", { body: { text: "x" } })).status, 401, "needs the mailbox session");
 });
 

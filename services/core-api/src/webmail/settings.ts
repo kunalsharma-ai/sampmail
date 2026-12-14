@@ -7,6 +7,7 @@ import { Zod } from "../common/zod.js";
 import { Public } from "../common/auth.js";
 import { WebmailService, type Ctx } from "./webmail.js";
 import { buildScript, ManageSieve, SCRIPT_NAME, SieveError, type Rule, type Vacation } from "./sieve.js";
+import { cleanMailHtml, textFromHtml } from "./html.js";
 
 const DEFAULT_VACATION: Vacation = { enabled: false, subject: "Away from the office", text: "", start: null, end: null, days: 1 };
 
@@ -30,7 +31,7 @@ export class MailSettingsService {
   async get(ctx: Ctx) {
     const s = await this.row(ctx.mailboxId);
     return {
-      signature: { text: s?.signature ?? "", onNew: s?.signature_new ?? true, onReplies: s?.signature_replies ?? true },
+      signature: { text: s?.signature ?? "", html: s?.signature_html ?? null, onNew: s?.signature_new ?? true, onReplies: s?.signature_replies ?? true },
       rules: (s?.rules ?? []) as Rule[],
       vacation: (s?.vacation ?? DEFAULT_VACATION) as Vacation,
       rulesAvailable: this.rulesAvailable,
@@ -39,12 +40,15 @@ export class MailSettingsService {
     };
   }
 
-  async setSignature(ctx: Ctx, b: { text: string; onNew: boolean; onReplies: boolean }) {
+  async setSignature(ctx: Ctx, b: { text: string; html?: string | null; onNew: boolean; onReplies: boolean }) {
+    // An HTML signature also gets a text version, used in plain-text mail.
+    const html = b.html?.trim() ? cleanMailHtml(b.html) : null;
+    const text = html && !b.text.trim() ? textFromHtml(html).slice(0, 5000) : b.text;
     await this.db.query(
-      `INSERT INTO mailbox_settings (mailbox_id, signature, signature_new, signature_replies) VALUES ($1,$2,$3,$4)
-       ON CONFLICT (mailbox_id) DO UPDATE SET signature = $2, signature_new = $3, signature_replies = $4, updated_at = now()`,
-      [ctx.mailboxId, b.text, b.onNew, b.onReplies]);
-    return { text: b.text, onNew: b.onNew, onReplies: b.onReplies };
+      `INSERT INTO mailbox_settings (mailbox_id, signature, signature_html, signature_new, signature_replies) VALUES ($1,$2,$3,$4,$5)
+       ON CONFLICT (mailbox_id) DO UPDATE SET signature = $2, signature_html = $3, signature_new = $4, signature_replies = $5, updated_at = now()`,
+      [ctx.mailboxId, text, html, b.onNew, b.onReplies]);
+    return { text, html, onNew: b.onNew, onReplies: b.onReplies };
   }
 
   /** Writes the script to the mail server first; only what the server accepted is saved here. */
@@ -111,7 +115,7 @@ const VacationBody = z.object({
   enabled: z.boolean(), subject: z.string().trim().min(1, "Enter a subject.").max(200).transform((s) => s.replace(/[\r\n]+/g, " ")),
   text: z.string().max(5000), start: day, end: day, days: z.number().int().min(1).max(30).default(1),
 }).refine((v) => !v.enabled || v.text.trim().length > 0, { message: "Write the reply people will get.", path: ["text"] });
-const SignatureBody = z.object({ text: z.string().max(5000, "Keep the signature under 5,000 characters."), onNew: z.boolean().default(true), onReplies: z.boolean().default(true) });
+const SignatureBody = z.object({ text: z.string().max(5000, "Keep the signature under 5,000 characters.").default(""), html: z.string().max(300_000, "Keep the signature under 300 KB (use smaller pictures).").nullish(), onNew: z.boolean().default(true), onReplies: z.boolean().default(true) });
 
 @Controller("webmail/settings")
 export class MailSettingsController {

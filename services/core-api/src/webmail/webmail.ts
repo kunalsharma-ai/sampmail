@@ -7,6 +7,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ImapFlow, type ListResponse } from "imapflow";
 import { simpleParser, type AddressObject } from "mailparser";
 import { convert as htmlToText } from "html-to-text";
+import { cleanMailHtml, inlineImages, textFromHtml } from "./html.js";
 import nodemailer from "nodemailer";
 import MailComposer from "nodemailer/lib/mail-composer/index.js";
 import { z } from "zod";
@@ -255,15 +256,18 @@ export class WebmailService {
         files.push(a);
       }
     }
-    const total = files.reduce((n, f) => n + f.content.length, 0);
+    // HTML from the editor: cleaned, its pictures turned into inline attachments, and a text part made from it when none was given.
+    const domain = ctx.address.split("@")[1];
+    const body = b.html?.trim() ? inlineImages(cleanMailHtml(b.html), domain) : null;
+    const text = body && !b.text.trim() ? textFromHtml(body.html) : b.text;
+    const total = files.reduce((n, f) => n + f.content.length, 0) + (body?.images.reduce((n, f) => n + f.content.length, 0) ?? 0);
     const limit = cfg.maxAttachmentBytes ?? DEFAULT_ATTACHMENT_BYTES;
     if (total > limit) {
-      throw new HttpException({ error: "attachments_too_large", message: `Attachments come to ${mb(total)}; the limit is ${mb(limit)} per message.` }, HttpStatus.PAYLOAD_TOO_LARGE);
+      throw new HttpException({ error: "attachments_too_large", message: `Attachments and pictures come to ${mb(total)}; the limit is ${mb(limit)} per message.` }, HttpStatus.PAYLOAD_TOO_LARGE);
     }
-    const domain = ctx.address.split("@")[1];
     const mail = new MailComposer({
-      from: { name: ctx.name, address: ctx.address }, to: b.to, cc: b.cc, bcc: b.bcc, subject: b.subject, text: b.text, html: b.html,
-      inReplyTo: b.inReplyTo, references: b.references, messageId: `<${randomUUID()}@${domain}>`, date: new Date(), attachments: files,
+      from: { name: ctx.name, address: ctx.address }, to: b.to, cc: b.cc, bcc: b.bcc, subject: b.subject, text, html: body?.html,
+      inReplyTo: b.inReplyTo, references: b.references, messageId: `<${randomUUID()}@${domain}>`, date: new Date(), attachments: [...files, ...(body?.images ?? [])],
     });
     const compiled = mail.compile();
     if (keepBcc) compiled.keepBcc = true;
