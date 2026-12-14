@@ -237,3 +237,83 @@ test("mail servers fetch DKIM keys with the relay token, and learn their own out
   assert.equal(k.body.keys.length, 1); assert.equal(k.body.keys[0].domain, "acme.example"); assert.match(k.body.keys[0].privateKey, /BEGIN PRIVATE KEY/);
   assert.deepEqual((await call("GET", "/servers/whoami")).body, { ip: "127.0.0.1" });
 });
+
+test("hosting providers: the platform team defines each provider's inputs, and the wizard asks for and checks them", async () => {
+  // Everyone who is signed in sees the active catalogue (the wizard needs it); the starting catalogue is there.
+  const cat = await call("GET", "/hosting-providers", S.other);
+  assert.equal(cat.status, 200);
+  const hetzner = cat.body.find((p: any) => p.slug === "hetzner");
+  assert.ok(hetzner.regions.some((r: any) => r.label === "Falkenstein"));
+  assert.deepEqual(hetzner.fields.filter((f: any) => ["region", "additional_ipv4", "ptr", "mx"].includes(f.key)).map((f: any) => f.key), ["region", "additional_ipv4", "ptr", "mx"]);
+
+  const def = (over: Record<string, unknown> = {}) => ({
+    slug: "test-cloud", name: "Test Cloud", port25: "on_request", ptrHelp: "Panel → Network → Reverse DNS.", notes: "Ask support to open port 25.",
+    regions: [{ code: "bom1", label: "Mumbai" }, { code: "del1", label: "Delhi" }],
+    fields: [
+      { key: "region", label: "Region", type: "select", required: true },
+      { key: "additional_ipv4", label: "Floating IPs", type: "ipv4_list" },
+      { key: "ptr", label: "Reverse DNS name", type: "hostname", required: true },
+      { key: "mx", label: "MX host", type: "hostname" },
+      { key: "project", label: "Project", type: "text", required: true },
+      { key: "tier", label: "Network tier", type: "select", options: ["standard", "premium"] },
+    ], ...over,
+  });
+  assert.equal((await call("POST", "/platform/hosting-providers", S.other, def())).status, 403, "only the platform team");
+  const wrong = await call("POST", "/platform/hosting-providers", S.root, def({
+    regions: [], fields: [{ key: "region", label: "Region", type: "select" }, { key: "ptr", label: "PTR", type: "text" }, { key: "x", label: "Dup", type: "text" }, { key: "tier", label: "Tier", type: "select" }, { key: "tier", label: "Tier 2", type: "text" }],
+  }));
+  assert.equal(wrong.status, 400);
+  for (const k of ["regions", "fields.1.type", "fields.3.options", "fields.4.key"]) assert.ok(wrong.body.fields.some((f: any) => f.field === k), `problem reported for ${k}`);
+  const made = await call("POST", "/platform/hosting-providers", S.root, def());
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  S.provider = made.body.id;
+  assert.equal((await call("POST", "/platform/hosting-providers", S.root, def())).body.error, "slug_taken");
+
+  // The wizard: every missing or wrong input is reported against its own box.
+  const ask = (inputs: Record<string, unknown>, over: Record<string, unknown> = {}) => answers({ hosting: "", region: "", providerId: S.provider, providerInputs: inputs, hostname: "mx2.servers.example", ...over });
+  const missing = await call("POST", "/platform/servers/plan", S.root, ask({ region: "lon1", additional_ipv4: "127.0.0.1, nope", tier: "gold", colour: "blue" }));
+  assert.equal(missing.status, 400);
+  assert.deepEqual(missing.body.fields.map((f: any) => f.field).sort(),
+    ["providerInputs.additional_ipv4", "providerInputs.colour", "providerInputs.project", "providerInputs.ptr", "providerInputs.region", "providerInputs.tier"]);
+  assert.equal((await call("POST", "/platform/servers/plan", S.root, answers({ hosting: "", hostname: "mx2.servers.example" }))).body.fields[0].field, "hosting", "without a provider, its name is needed");
+
+  const good = { region: "bom1", additional_ipv4: "127.0.0.9", ptr: "mail.servers.example", mx: "in.servers.example", project: "panel-mail", tier: "premium" };
+  const plan = await call("POST", "/platform/servers/plan", S.root, ask(good));
+  assert.equal(plan.status, 200, JSON.stringify(plan.body));
+  const rows = plan.body.dns.map((d: any) => `${d.type} ${d.host} ${d.value}`);
+  for (const r of ["PTR 127.0.0.1 mail.servers.example", "PTR 127.0.0.9 mail.servers.example", "A mail.servers.example 127.0.0.1", "A in.servers.example 127.0.0.1"]) assert.ok(rows.includes(r), `${r} in ${rows.join(" | ")}`);
+  assert.match(plan.body.dns.find((d: any) => d.type === "PTR").where, /Test Cloud: Panel → Network → Reverse DNS/);
+  assert.ok(plan.body.notes.some((n: string) => /Test Cloud opens outgoing port 25 only on request/.test(n)));
+
+  const s = await call("POST", "/platform/servers", S.root, ask(good));
+  assert.equal(s.status, 201, JSON.stringify(s.body));
+  assert.equal(s.body.hosting, "Test Cloud"); assert.equal(s.body.region, "Mumbai (bom1)");
+  assert.deepEqual(s.body.extra_ipv4, ["127.0.0.9"]); assert.equal(s.body.ptr_host, "mail.servers.example"); assert.equal(s.body.mx_host, "in.servers.example");
+  assert.deepEqual(s.body.provider_inputs, { project: "panel-mail", tier: "premium", region: "bom1" });
+
+  // The checks look at the extra address and both names too.
+  dns.a.set("mx2.servers.example", ["127.0.0.1"]);
+  dns.a.set("in.servers.example", ["127.0.0.1"]);
+  dns.ptr.set("127.0.0.1", ["mail.servers.example."]);
+  const run = (await call("POST", `/platform/servers/${s.body.id}/validate`, S.root)).body;
+  const r = await waitRun(`/platform/servers/${s.body.id}`, run.id);
+  const by = Object.fromEntries(r.checks.map((c: any) => [c.id, c]));
+  assert.equal(by.ptr.status, "pass", "127.0.0.1 points back to the reverse DNS name");
+  assert.equal(by.ptr_forward.status, "fail"); assert.match(by.ptr_forward.fix, /mail\.servers\.example → 127\.0\.0\.1/);
+  assert.equal(by["ptr_127.0.0.9"].status, "fail"); assert.match(by["ptr_127.0.0.9"].fix, /127\.0\.0\.9 to mail\.servers\.example/);
+  assert.equal(by.mx_host.status, "pass");
+  assert.equal(by["dnsbl_bl.test.example_127.0.0.9"].status, "pass");
+  dns.ptr.set("127.0.0.1", ["mx1.servers.example."]);
+
+  // Providers in use can't be deleted, only switched off; switched-off ones can't be chosen.
+  const list = (await call("GET", "/platform/hosting-providers", S.root)).body;
+  assert.equal(list.find((p: any) => p.id === S.provider).servers, 1);
+  assert.equal((await call("DELETE", `/platform/hosting-providers/${S.provider}`, S.root)).body.error, "in_use");
+  assert.equal((await call("PUT", `/platform/hosting-providers/${S.provider}`, S.root, def({ active: false }))).status, 200);
+  assert.ok(!(await call("GET", "/hosting-providers", S.other)).body.some((p: any) => p.id === S.provider));
+  assert.equal((await call("POST", "/platform/servers/plan", S.root, ask(good, { hostname: "mx3.servers.example" }))).body.fields[0].field, "providerId");
+  const spare = await call("POST", "/platform/hosting-providers", S.root, def({ slug: "spare", name: "Spare" }));
+  assert.equal((await call("DELETE", `/platform/hosting-providers/${spare.body.id}`, S.root)).status, 200);
+  const audit = (await db.query("SELECT action FROM audit_events WHERE action LIKE 'platform.provider_%' ORDER BY id")).rows.map((x) => x.action);
+  assert.deepEqual(audit, ["platform.provider_created", "platform.provider_changed", "platform.provider_created", "platform.provider_deleted"]);
+});

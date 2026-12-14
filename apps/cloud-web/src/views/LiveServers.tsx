@@ -8,6 +8,7 @@ import { api, ApiError, can } from "@/lib/api";
 import { Toggle } from "./LiveAdmin";
 import { OrgPools, PlatformPools } from "./LivePools";
 import { PlatformInfra } from "./LiveInfra";
+import { PORT25, type HostingProvider } from "./LiveProviders";
 
 type Status = "draft" | "validating" | "validated" | "invalid" | "deploying" | "deployed" | "failed" | "degraded";
 interface RunCheck { id: string; title: string; status: "pass" | "warn" | "fail"; message: string; fix?: string }
@@ -17,6 +18,7 @@ interface Size { cpu: number; ramGb: number; diskGb: number }
 interface Recommendation { minimum: Size; recommended: Size; dns: { type: string; host: string; value: string; where: string }[]; warmup: { day: number; maxPerDay: number }[] | null; notes: string[] }
 interface MailServer {
   id: string; name: string; kind: string; hosting: string; region: string; purpose: string; hostname: string; ipv4: string; ipv6: string | null;
+  extra_ipv4: string[]; ptr_host: string | null; mx_host: string | null; provider_id: string | null; provider_inputs: Record<string, unknown>;
   ssh_port: number; ssh_user: string; ssh_host_fingerprint: string | null; status: Status; config_version: number; deployed_version: number | null;
   sizing: { users: number; emailsPerDay: number; storageGb: number }; domains: string[]; security: Security;
   config: { recommendation: Recommendation }; last_validation: RunCheck[] | null; validated_at: string | null;
@@ -106,7 +108,12 @@ function Wizard({ base, onClose, onCreated }: { base: string; onClose: () => voi
   const [f, setF] = useState({
     name: "", kind: "customer_vps", hosting: "", region: "", purpose: "all", users: 50, emailsPerDay: 20000, storageGb: 10, domains: [] as string[],
     security: { clamav: true, pop3: false, mtaSts: "enforce", dnsblChecks: true, backupKeepDays: 14 } as Security, hostname: "", ipv4: "", ipv6: "", sshPort: 22, sshUser: "root",
+    providerId: "" as string, providerInputs: {} as Record<string, string>,
   });
+  const [providers, setProviders] = useState<HostingProvider[]>([]);
+  useEffect(() => { void api<HostingProvider[]>("GET", "/hosting-providers").then((ps) => { setProviders(ps); if (ps.length) setF((x) => (x.providerId || x.hosting ? x : { ...x, providerId: ps[0].id })); }).catch(() => {}); }, []);
+  const provider = providers.find((p) => p.id === f.providerId) ?? null;
+  const inp = (k: string, v: string) => setF((x) => ({ ...x, providerInputs: { ...x.providerInputs, [k]: v } }));
   const [domains, setDomains] = useState<{ name: string; verified: boolean }[]>([]);
   const [plan, setPlan] = useState<Recommendation | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
@@ -114,13 +121,30 @@ function Wizard({ base, onClose, onCreated }: { base: string; onClose: () => voi
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const sec = (p: Partial<Security>) => set({ security: { ...f.security, ...p } });
   useEffect(() => { if (base.startsWith("/orgs/")) void api<{ name: string; verified: boolean }[]>("GET", `/orgs/${orgId}/domains`).then(setDomains).catch(() => {}); }, [base, orgId]);
-  const body = () => ({ ...f, ipv6: f.ipv6 || null, name: f.name || f.hostname.split(".")[0] });
+  const body = () => {
+    const { providerId, providerInputs, ...rest } = f;
+    const base = { ...rest, name: f.name || f.hostname.split(".")[0] };
+    if (!provider) return { ...base, ipv6: f.ipv6 || null, providerId: null };
+    // Only the provider's own inputs go with it; an empty reverse DNS name means the host name.
+    const inputs: Record<string, unknown> = {};
+    for (const fd of provider.fields) {
+      const v = (providerInputs[fd.key] ?? "").trim();
+      if (fd.key === "ptr" && !v) { if (f.hostname) inputs.ptr = f.hostname; continue; }
+      if (v) inputs[fd.key] = fd.type === "number" ? Number(v) : v;
+    }
+    return { ...base, hosting: "", region: "", ipv6: null, providerId, providerInputs: inputs };
+  };
 
   const next = async () => {
     setErr(null);
     if (s === 7) { // to Review: ask the API for the plan (also validates every answer)
       setBusy(true);
-      try { setPlan(await api<Recommendation>("POST", `${base}/plan`, body())); setS(8); } catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
+      try { setPlan(await api<Recommendation>("POST", `${base}/plan`, body())); setS(8); }
+      catch (x) {
+        const e = x as ApiError; setErr(e);
+        // A problem with the hosting answers is shown next to the input on step 2.
+        if (e.fields?.some((fe) => /^(hosting|region|hostname|ipv4|ipv6|sshPort|sshUser|providerId|providerInputs\.)/.test(fe.field))) setS(1);
+      } finally { setBusy(false); }
       return;
     }
     if (s === 8) {
@@ -155,14 +179,39 @@ function Wizard({ base, onClose, onCreated }: { base: string; onClose: () => voi
           {s === 0 && <div role="radiogroup" aria-label="Server type" className="grid sm:grid-cols-2 gap-3">{KINDS.map(([k, t, d]) => <Opt key={k} on={f.kind === k} onClick={() => set({ kind: k })} title={t} desc={d} />)}</div>}
           {s === 1 && (
             <div className="grid sm:grid-cols-2 gap-3">
-              <label className="grid gap-1"><b>Hosting provider</b><input id="sv-hosting" className="input" placeholder="Hetzner, AWS, our office…" value={f.hosting} onChange={(e) => set({ hosting: e.target.value })} />{fieldErr("hosting")}</label>
-              <label className="grid gap-1"><b>Region</b><input id="sv-region" className="input" placeholder="Mumbai" value={f.region} onChange={(e) => set({ region: e.target.value })} /></label>
+              <label className="grid gap-1"><b>Hosting provider</b>
+                <select id="sv-provider" className="input" value={f.providerId || "other"} onChange={(e) => set({ providerId: e.target.value === "other" ? "" : e.target.value, providerInputs: {} })}>
+                  {providers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  <option value="other">Other (type its name)</option>
+                </select>{fieldErr("providerId")}</label>
+              {provider ? <span className="hidden sm:block" /> : (
+                <label className="grid gap-1"><b>Provider name</b><input id="sv-hosting" className="input" placeholder="Our office, Linode…" value={f.hosting} onChange={(e) => set({ hosting: e.target.value })} />{fieldErr("hosting")}</label>
+              )}
+              {provider && (provider.port25 !== "unknown" || provider.notes || provider.ptrHelp) && (
+                <div className="sm:col-span-2 p-3 rounded-[12px] text-[13px] grid gap-1" style={{ background: "var(--surface)", borderLeft: `3px solid ${PORT25[provider.port25].colour}` }}>
+                  <span><b className={PORT25[provider.port25].tone}>Port 25: {PORT25[provider.port25].label}.</b> {provider.notes}</span>
+                  {provider.ptrHelp && <span className="muted">Reverse DNS at {provider.name}: {provider.ptrHelp}</span>}
+                </div>
+              )}
+              {!provider && <label className="grid gap-1"><b>Region</b><input id="sv-region" className="input" placeholder="Mumbai" value={f.region} onChange={(e) => set({ region: e.target.value })} /></label>}
               <label className="grid gap-1"><b>Host name</b><input id="sv-hostname" className="input mono" placeholder="mx1.yourcompany.com" value={f.hostname} onChange={(e) => set({ hostname: e.target.value.trim() })} />{fieldErr("hostname")}</label>
               <label className="grid gap-1"><b>Name in SampMail</b><input id="sv-name" className="input" placeholder={f.hostname.split(".")[0] || "mx1"} value={f.name} onChange={(e) => set({ name: e.target.value })} /></label>
               <label className="grid gap-1"><b>Public IPv4 address</b><input id="sv-ipv4" className="input mono" placeholder="203.0.113.10" value={f.ipv4} onChange={(e) => set({ ipv4: e.target.value.trim() })} />{fieldErr("ipv4")}</label>
-              <label className="grid gap-1"><b>IPv6 address (optional)</b><input id="sv-ipv6" className="input mono" value={f.ipv6} onChange={(e) => set({ ipv6: e.target.value.trim() })} />{fieldErr("ipv6")}</label>
+              {!provider && <label className="grid gap-1"><b>IPv6 address (optional)</b><input id="sv-ipv6" className="input mono" value={f.ipv6} onChange={(e) => set({ ipv6: e.target.value.trim() })} />{fieldErr("ipv6")}</label>}
               <label className="grid gap-1"><b>SSH port</b><input id="sv-port" type="number" className="input" value={f.sshPort} onChange={(e) => set({ sshPort: Number(e.target.value) })} /></label>
               <label className="grid gap-1"><b>SSH user</b><input id="sv-user" className="input mono" value={f.sshUser} onChange={(e) => set({ sshUser: e.target.value.trim() })} /><span className="text-[13px] muted">root, or a user with password-less sudo.</span>{fieldErr("sshUser")}</label>
+              {provider && provider.fields.map((fd) => {
+                const id = `sv-p-${fd.key}`;
+                const v = f.providerInputs[fd.key] ?? "";
+                const label = <b>{fd.label}{!fd.required && <span className="muted font-normal"> (optional)</span>}</b>;
+                const hint = fd.key === "ptr" ? (fd.help ?? "") + (f.hostname ? ` Empty means ${f.hostname}.` : "") : fd.key === "mx" ? (fd.help ?? "") + (f.hostname ? ` Empty means ${f.hostname}.` : "") : fd.type === "ipv4_list" ? `${fd.help ?? ""} Separate addresses with commas or spaces.` : fd.help;
+                const control = fd.type === "select"
+                  ? <select id={id} className="input" value={v} onChange={(e) => inp(fd.key, e.target.value)}><option value="">Choose…</option>{(fd.key === "region" ? provider.regions.map((r) => [r.code, `${r.label} (${r.code})`] as const) : (fd.options ?? []).map((o) => [o, o] as const)).map(([val, l]) => <option key={val} value={val}>{l}</option>)}</select>
+                  : <input id={id} className={`input${["ipv4_list", "ipv6", "hostname", "ipv4"].includes(fd.type) ? " mono" : ""}`} inputMode={fd.type === "number" ? "numeric" : undefined}
+                      placeholder={fd.placeholder ?? (fd.type === "hostname" ? f.hostname || "mail.yourcompany.com" : fd.type === "ipv4_list" ? "203.0.113.11, 203.0.113.12" : fd.type === "ipv6" ? "2001:db8::10" : "")}
+                      value={v} onChange={(e) => inp(fd.key, e.target.value)} />;
+                return <label key={fd.key} className={`grid gap-1${fd.type === "ipv4_list" ? " sm:col-span-2" : ""}`} htmlFor={id}>{label}{control}{hint && <span className="text-[13px] muted">{hint.trim()}</span>}{fieldErr(`providerInputs.${fd.key}`)}</label>;
+              })}
               <p className="sm:col-span-2 text-[13px] muted m-0">Use a fresh Ubuntu 22.04/24.04 or Debian 12/13 machine. SampMail makes its own SSH key for it in the last step; nothing is installed until you deploy.</p>
             </div>
           )}
@@ -208,7 +257,7 @@ function Wizard({ base, onClose, onCreated }: { base: string; onClose: () => voi
             </div>
           )}
           {err && !err.fields.length && <div role="alert" className="p-3 rounded-[12px] border tone-danger" style={{ borderColor: "currentColor" }}>{err.message}</div>}
-          {err && err.fields.length > 0 && <div role="alert" className="p-3 rounded-[12px] border tone-danger" style={{ borderColor: "currentColor" }}>{err.fields.map((x) => `${x.field}: ${x.problem}`).join(" · ")}</div>}
+          {err && err.fields.length > 0 && <div role="alert" className="p-3 rounded-[12px] border tone-danger" style={{ borderColor: "currentColor" }}>{s === 1 ? "Please fix the highlighted answers." : err.fields.map((x) => `${x.field}: ${x.problem}`).join(" · ")}</div>}
         </div>
         <footer className="p-4 flex items-center gap-2 border-t" style={{ borderColor: "var(--border)" }}>
           <button className="btn" disabled={s === 0 || busy} onClick={() => setS(s - 1)}><ChevronLeft size={16} /> Back</button>
@@ -230,6 +279,8 @@ function Detail({ base, id, onClose }: { base: string; id: string; onClose: () =
   const [run, setRun] = useState<RunRow | null>(null);
   const [err, setErr] = useState<ApiError | null>(null);
   const logRef = useRef<HTMLPreElement>(null);
+  const [labels, setLabels] = useState<Record<string, string>>({});
+  useEffect(() => { void api<HostingProvider[]>("GET", "/hosting-providers").then((ps) => setLabels(Object.fromEntries(ps.flatMap((p) => p.fields.map((f) => [`${p.id}:${f.key}`, f.label]))))).catch(() => {}); }, []);
   const load = useCallback(async () => { try { setS(await api<MailServer>("GET", `${base}/${id}`)); } catch (x) { setErr(x as ApiError); } }, [base, id]);
   useEffect(() => { void load(); }, [load]);
   // Follow the open run until it finishes.
@@ -277,6 +328,13 @@ function Detail({ base, id, onClose }: { base: string; id: string; onClose: () =
               <div className="flex gap-2 items-start"><code className="mono text-[12px] break-all flex-1 p-2 rounded-[10px]" style={{ background: "var(--surface-2)" }} data-testid="ssh-key">{s.setup.authorizedKey}</code><button className="btn" onClick={() => copy(s.setup.authorizedKey)}><Copy size={14} /> Copy</button></div>
               {s.setup.sudoLine && <p className="text-[13px] muted m-0">And in /etc/sudoers.d/sampmail: <span className="mono">{s.setup.sudoLine}</span></p>}
               {s.ssh_host_fingerprint && <p className="text-[13px] muted m-0">Server key pinned: <span className="mono">{s.ssh_host_fingerprint}</span></p>}
+            </section>
+            <section className="glass p-4 grid gap-1 text-[14px]" aria-label="Hosting">
+              <h3 className="font-bold">Hosting</h3>
+              <div>{s.hosting}{s.region ? ` · ${s.region}` : ""}</div>
+              <div className="mono text-[13px]">{s.ipv4}{s.extra_ipv4?.length ? ` + ${s.extra_ipv4.join(", ")}` : ""}{s.ipv6 ? ` · ${s.ipv6}` : ""}</div>
+              <div className="text-[13px] muted">Reverse DNS: <span className="mono">{s.ptr_host ?? s.hostname}</span> · MX host: <span className="mono">{s.mx_host ?? s.hostname}</span></div>
+              {Object.entries(s.provider_inputs ?? {}).filter(([k]) => k !== "region").map(([k, v]) => <div key={k} className="text-[13px] muted">{labels[`${s.provider_id}:${k}`] ?? k.replace(/_/g, " ")}: <span className="mono">{String(v)}</span></div>)}
             </section>
             <section className="glass p-4 grid gap-3">
               <div className="flex items-center gap-2 flex-wrap">

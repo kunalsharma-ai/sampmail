@@ -9,13 +9,39 @@ the Ansible playbook in [`infrastructure/ansible`](../../infrastructure/ansible)
 ## The ten steps
 
 1. **Server type**: dedicated, shared, your VPS, private cloud, on premises, hybrid, module server.
-2. **Hosting and address**: provider, region, host name (e.g. `mx1.mail.example.com`), public IPv4 (+ IPv6), SSH port and user (root, or a user with password-less sudo).
+2. **Hosting and address**: the hosting provider (from the list the platform team keeps, see below, or **Other** with its name and region typed in), host name (e.g. `mx1.mail.example.com`), public IPv4, SSH port and user (root, or a user with password-less sudo), then the provider's own inputs: usually region, additional IPv4 addresses, IPv6, reverse DNS (PTR) name and MX host name, plus anything the provider needs (an AWS Elastic IP allocation ID, a Hetzner server ID). The step shows the provider's outgoing port 25 policy and where to set reverse DNS there. Problems with these answers bring you back to this step with the message next to the input.
 3. **Purpose**: mailboxes, app emails, campaigns or everything.
 4. **Users**, 5. **Volume** (emails a day), 6. **Storage** per mailbox.
 7. **Domains** the server handles (organisation servers: that organisation's domains only).
 8. **Security**: ClamAV, POP3, MTA-STS mode, blocklist checks, backup retention.
 9. **Review**: the API's sizing (minimum and recommended CPU/RAM/disk), the DNS records to add (A, PTR, AAAA, and MX/SPF for mailbox servers) and, for busy sending servers, an IP warm-up plan.
 10. **Create**: SampMail makes an SSH key just for this server (the private half is encrypted with `SAMPMAIL_SECRET_KEY`) and shows the public half to put in `authorized_keys`.
+
+## Hosting providers
+
+**Super Admin → Hosting providers** (view: `platform.view`; add, edit, switch off and delete: `platform.infrastructure`)
+lists the providers offered in step 2. Each has a name, short id, the regions offered, its outgoing port 25 policy
+(open, opened on request, blocked by default, unknown), where to set reverse DNS, notes shown in the wizard, and the
+inputs the wizard asks for, in order, each with a label, key, type (text, number, choice, IPv4 address, list of IPv4
+addresses, IPv6 address, host name), help text, example and whether it is required.
+
+Five keys mean something to SampMail and keep their type: `region` (a choice of the regions above, or text when there is
+no region list), `additional_ipv4` (up to 32 extra public addresses, not the main one), `ipv6`, `ptr` (the reverse DNS
+name every address must point back to; empty in the wizard means the host name) and `mx` (the name used in MX records;
+empty means the host name). Any other key is the provider's own detail and is kept with the server (shown under
+**Hosting** on the server). A provider used by servers can't be deleted; switch it off instead, and the wizard stops
+offering it. Changes are audit-logged (`platform.provider_created/changed/deleted`).
+
+SampMail starts with Hetzner, DigitalOcean, Vultr, AWS (EC2), OVHcloud, E2E Networks and "Own hardware or data
+centre". Their regions and port 25 policies are starting values only: check them against each provider's own pages before
+launch and from time to time, since providers change them.
+
+How the answers are used: the plan's DNS rows put the PTR name on every address (main and additional) and add an A record
+for the PTR and MX names when they differ from the host name; the review adds notes for a provider that blocks or
+opens port 25 on request, and for additional addresses (add them to an IP pool and warm them up). **Run checks** then
+checks reverse DNS for each address, that the PTR name points back to the main address, that the MX name resolves,
+each address on the blocklists, and that each additional address is on one of the server's network interfaces (a
+warning on AWS, where Elastic IPs sit behind NAT).
 
 ## Checks before deploy
 

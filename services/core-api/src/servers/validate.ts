@@ -14,6 +14,8 @@ export interface Check { id: string; title: string; status: Status; message: str
 export interface ServerUnderTest {
   hostname: string; ipv4: string; ipv6: string | null; sshPort: number; sshUser: string; privateKey: string; publicKey: string;
   pinnedHostKey: string | null; minimum: Size; recommended: Size;
+  /** From the hosting provider's inputs: extra sending addresses, the reverse DNS name (default: the host name) and the MX name. */
+  extraIpv4?: string[]; ptrHost?: string | null; mxHost?: string | null;
 }
 export interface CheckDeps { dns: DnsResolver; remote: Remote; apiUrl: string | null; port25Hosts: string[]; dnsbl: string[]; probePort?: (p: number) => number }
 
@@ -35,12 +37,29 @@ export async function validateServer(s: ServerUnderTest, d: CheckDeps, log: (lin
   } catch (e) {
     add({ id: "dns_a", title: "Host name", status: "fail", message: gone(e) ? `${host} has no A record.` : `DNS lookup failed (${dnsCode(e) || (e as Error).message}).`, fix: `Add an A record: ${host} → ${s.ipv4}.` });
   }
-  try {
-    const ptr = (await d.dns.reverse!(s.ipv4)).map((x) => x.toLowerCase().replace(/\.$/, ""));
-    add(ptr.includes(host) ? { id: "ptr", title: "Reverse DNS", status: "pass", message: `${s.ipv4} points back to ${host}.` }
-      : { id: "ptr", title: "Reverse DNS", status: "fail", message: `${s.ipv4} points back to ${ptr.join(", ") || "nothing"}, not ${host}. Gmail and Outlook refuse or junk mail from such servers.`, fix: `In your server provider's panel, set reverse DNS (PTR) of ${s.ipv4} to ${host}.` });
-  } catch (e) {
-    add({ id: "ptr", title: "Reverse DNS", status: "fail", message: gone(e) ? `${s.ipv4} has no reverse DNS.` : `Reverse lookup failed (${dnsCode(e)}).`, fix: `In your server provider's panel, set reverse DNS (PTR) of ${s.ipv4} to ${host}.` });
+  const ptrName = (s.ptrHost || host).toLowerCase().replace(/\.$/, "");
+  const ptrCheck = async (ip: string, id: string, title: string) => {
+    try {
+      const ptr = (await d.dns.reverse!(ip)).map((x) => x.toLowerCase().replace(/\.$/, ""));
+      add(ptr.includes(ptrName) ? { id, title, status: "pass", message: `${ip} points back to ${ptrName}.` }
+        : { id, title, status: "fail", message: `${ip} points back to ${ptr.join(", ") || "nothing"}, not ${ptrName}. Gmail and Outlook refuse or junk mail from such servers.`, fix: `In your server provider's panel, set reverse DNS (PTR) of ${ip} to ${ptrName}.` });
+    } catch (e) {
+      add({ id, title, status: "fail", message: gone(e) ? `${ip} has no reverse DNS.` : `Reverse lookup failed (${dnsCode(e)}).`, fix: `In your server provider's panel, set reverse DNS (PTR) of ${ip} to ${ptrName}.` });
+    }
+  };
+  await ptrCheck(s.ipv4, "ptr", "Reverse DNS");
+  // A reverse DNS name other than the host name must itself point to the address (forward-confirmed reverse DNS).
+  if (ptrName !== host) {
+    const a = await d.dns.resolve4!(ptrName).catch(() => [] as string[]);
+    add(a.includes(s.ipv4) ? { id: "ptr_forward", title: "Reverse DNS name", status: "pass", message: `${ptrName} points to ${s.ipv4}.` }
+      : { id: "ptr_forward", title: "Reverse DNS name", status: "fail", message: `${ptrName} doesn't point to ${s.ipv4}${a.length ? ` (it points to ${a.join(", ")})` : ""}.`, fix: `Add an A record: ${ptrName} → ${s.ipv4}.` });
+  }
+  for (const ip of s.extraIpv4 ?? []) await ptrCheck(ip, `ptr_${ip}`, `Reverse DNS of ${ip}`);
+  const mxName = (s.mxHost || "").toLowerCase().replace(/\.$/, "");
+  if (mxName && mxName !== host) {
+    const a = await d.dns.resolve4!(mxName).catch(() => [] as string[]);
+    add(a.includes(s.ipv4) ? { id: "mx_host", title: "MX host name", status: "pass", message: `${mxName} points to ${s.ipv4}.` }
+      : { id: "mx_host", title: "MX host name", status: "fail", message: `${mxName} doesn't point to ${s.ipv4}, so mail sent to your domains wouldn't arrive here.`, fix: `Add an A record: ${mxName} → ${s.ipv4}.` });
   }
   if (s.ipv6) {
     try {
@@ -52,16 +71,17 @@ export async function validateServer(s: ServerUnderTest, d: CheckDeps, log: (lin
   }
 
   // Blocklists: a listed address can't deliver to most providers.
-  for (const zone of d.dnsbl) {
-    const name = `${s.ipv4.split(".").reverse().join(".")}.${zone}`;
+  for (const ip of [s.ipv4, ...(s.extraIpv4 ?? [])]) for (const zone of d.dnsbl) {
+    const id = ip === s.ipv4 ? `dnsbl_${zone}` : `dnsbl_${zone}_${ip}`, title = ip === s.ipv4 ? `Blocklist ${zone}` : `Blocklist ${zone} (${ip})`;
+    const name = `${ip.split(".").reverse().join(".")}.${zone}`;
     try {
       const r = await d.dns.resolve4!(name);
       // Spamhaus answers 127.255.255.x when it refuses the query (public resolvers): that's not a listing.
-      if (r.every((x) => x.startsWith("127.255.255."))) add({ id: `dnsbl_${zone}`, title: `Blocklist ${zone}`, status: "warn", message: `${zone} refused to answer this DNS resolver, so the address couldn't be checked there.` });
-      else add({ id: `dnsbl_${zone}`, title: `Blocklist ${zone}`, status: "fail", message: `${s.ipv4} is listed on ${zone} (${r.join(", ")}).`, fix: `Ask ${zone} to delist the address, or use another address.` });
+      if (r.every((x) => x.startsWith("127.255.255."))) add({ id, title, status: "warn", message: `${zone} refused to answer this DNS resolver, so the address couldn't be checked there.` });
+      else add({ id, title, status: "fail", message: `${ip} is listed on ${zone} (${r.join(", ")}).`, fix: `Ask ${zone} to delist the address, or use another address.` });
     } catch (e) {
-      add(gone(e) ? { id: `dnsbl_${zone}`, title: `Blocklist ${zone}`, status: "pass", message: `Not listed on ${zone}.` }
-        : { id: `dnsbl_${zone}`, title: `Blocklist ${zone}`, status: "warn", message: `Couldn't ask ${zone} (${dnsCode(e)}).` });
+      add(gone(e) ? { id, title, status: "pass", message: `Not listed on ${zone}.` }
+        : { id, title, status: "warn", message: `Couldn't ask ${zone} (${dnsCode(e)}).` });
     }
   }
 
@@ -98,6 +118,7 @@ export async function validateServer(s: ServerUnderTest, d: CheckDeps, log: (lin
     "echo \"ram_kb=$(awk '/MemTotal/{print $2}' /proc/meminfo)\"",
     "echo \"disk_kb=$(df -Pk / | awk 'NR==2{print $4}')\"",
     `echo "has_ip=$(ip -o addr show 2>/dev/null | grep -cw ${q(s.ipv4)})"`,
+    ...(s.extraIpv4 ?? []).map((ip) => `echo "extra_ip ${ip}=$(ip -o addr show 2>/dev/null | grep -cw ${q(ip)})"`),
     `S=$([ "$(id -u)" = 0 ] || echo "sudo -n")`,
     `echo "listen25=$($S ss -ltnpH 'sport = :25' 2>/dev/null | grep -o 'users:(("[^"]*' | head -1 | cut -d'"' -f2)"`,
     // Hosts may carry a port ("host:2525") for testing; real checks use 25.
@@ -120,6 +141,12 @@ export async function validateServer(s: ServerUnderTest, d: CheckDeps, log: (lin
   }
   add(ownedOk ? { id: "ip", title: "IP address belongs to this server", status: "pass", message: ownedMsg }
     : { id: "ip", title: "IP address belongs to this server", status: "fail", message: `${s.ipv4} isn't on this server, and its outgoing address is different.`, fix: "Use the server's own public address, or ask your provider to assign this address to it." });
+
+  for (const ip of s.extraIpv4 ?? []) {
+    const on = Number(f[`extra_ip ${ip}`]) > 0;
+    add(on ? { id: `ip_${ip}`, title: `Additional address ${ip}`, status: "pass", message: `${ip} is on one of the server's network interfaces.` }
+      : { id: `ip_${ip}`, title: `Additional address ${ip}`, status: "warn", message: `${ip} isn't on any of the server's network interfaces, so Postfix can't send from it yet. (Providers that translate addresses, like AWS, show only the private one.)`, fix: `Add ${ip} to the server's network configuration (your provider's guide for additional or floating IPs), then run the checks again.` });
+  }
 
   const cpu = Number(f.cpu), ramGb = Math.round(Number(f.ram_kb) / 1024 / 1024 * 10) / 10, diskGb = Math.round(Number(f.disk_kb) / 1024 / 1024);
   const short = [cpu < s.minimum.cpu && `${cpu} CPU (needs ${s.minimum.cpu})`, ramGb + 0.3 < s.minimum.ramGb && `${ramGb} GB memory (needs ${s.minimum.ramGb})`, diskGb < s.minimum.diskGb && `${diskGb} GB free disk (needs ${s.minimum.diskGb})`].filter(Boolean);

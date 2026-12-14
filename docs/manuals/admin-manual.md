@@ -143,7 +143,7 @@ Campaigns are described in the user manual. Admins should know:
 
 ## 9. Your own mail servers and IP pools
 
-(Expert mode, Infrastructure Admin.) **Mail Servers → Create a mail server** runs a ten-step wizard: server type, hosting and address, purpose, users, volume, storage, domains, security options, review and create.
+(Expert mode, Infrastructure Admin.) **Mail Servers → Create a mail server** runs a ten-step wizard: server type, hosting and address, purpose, users, volume, storage, domains, security options, review and create. In **hosting and address**, pick the provider: the wizard then asks for that provider's inputs (region, additional IPs, IPv6, reverse DNS name, MX host name and anything the provider needs) and shows its port 25 policy and where to set reverse DNS. For a provider not in the list, choose **Other** and type its name and region.
 
 1. SampMail makes an SSH key for this server. Put the public half in the server's `authorized_keys`.
 2. **Checks** test SSH, sudo, the operating system, outbound port 25, reverse DNS (PTR), DNS records and blocklists. Fix anything red.
@@ -209,6 +209,7 @@ Accounts listed in `PLATFORM_ADMIN_EMAILS` are super admins. **Super Admin → P
 - **Features**: switch features on and off for the platform and per plan with the coloured toggles.
 - **Plans and prices** (Cloud): set prices for each plan and add-on (US$ and ₹). Changes apply to new invoices.
 - **Payments to confirm**: confirm bank transfers and UPI payments. **Unpaid invoices** lists what is owed.
+- **Hosting providers**: the providers offered in **Create a mail server**, with their regions, port 25 policy, reverse DNS help and the inputs the wizard asks for (add your own, such as a server ID; mark them required). Switch a provider off to stop offering it; one with servers can't be deleted. Details: [server-wizard.md](../infrastructure/server-wizard.md#hosting-providers).
 - **Resellers**, **AI models** (section 16) and **Platform team** (section 14).
 
 ## 16. AI models

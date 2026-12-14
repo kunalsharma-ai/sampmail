@@ -53,6 +53,7 @@ Test names refer to `services/core-api/test/e2e/*.test.ts` (API, run against rea
 | MTA-STS and TLS-RPT | Done | src/domains/mta-sts.ts; PR 49 |
 | Account provisioning (mailboxes, aliases, quotas) | Done | src/mailboxes; PR 13 |
 | Server wizard: SSH checks, Ansible deploy, health, versions, rollback | Done / Needs infra | src/servers; PR 44; tested against a local sshd |
+| Hosting providers with their own wizard inputs (region, additional IPs, IPv6, PTR, MX, own fields), Super Admin config page | Done | src/servers/providers.ts, migration 073; e2e servers.test, e2e/live-providers.mjs |
 | IP pools, relay failover, blocklist checks, warm-up | Done | src/servers/pools.ts; PRs 41, 50 |
 | Validate sending and receiving on the internet | Needs infra | Waits for the hosting developer's servers |
 | Security controls on mail | Done | Rspamd, ClamAV, DKIM signing, threat protection and attachment inspection (PR 56) |

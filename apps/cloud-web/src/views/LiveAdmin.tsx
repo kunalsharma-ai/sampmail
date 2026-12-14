@@ -8,10 +8,11 @@ import { api, ApiError } from "@/lib/api";
 import { inr, money } from "@/lib/money";
 import { InfoButton } from "@/components/InfoButton";
 import { AiModelsTab } from "./LiveAdminAi";
+import { PlatformProviders } from "./LiveProviders";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
 
-type Tab = "overview" | "orgs" | "people" | "features" | "ai" | "prices" | "payments" | "invoices" | "resellers" | "staff";
+type Tab = "overview" | "orgs" | "people" | "features" | "ai" | "prices" | "payments" | "invoices" | "resellers" | "providers" | "staff";
 interface Overview {
   product: "cloud" | "core";
   counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
@@ -56,6 +57,7 @@ export function LiveAdmin() {
   if (has("platform.features")) tabs.push(["features", "Features"]);
   if (has("platform.infrastructure")) tabs.push(["ai", "AI models"]);
   if (cloud && has("platform.billing")) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
+  tabs.push(["providers", "Hosting providers"]);
   tabs.push(["staff", "Platform team"]);
   return (
     <div className="max-w-[1280px] mx-auto">
@@ -77,6 +79,7 @@ export function LiveAdmin() {
         {tab === "payments" && <Payments />}
         {tab === "invoices" && <Invoices />}
         {tab === "resellers" && <Resellers onChange={load} />}
+        {tab === "providers" && <PlatformProviders canEdit={has("platform.infrastructure")} />}
         {tab === "staff" && <Staff canEdit={has("platform.staff")} />}
       </>}
     </div>
