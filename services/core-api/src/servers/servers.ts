@@ -20,6 +20,7 @@ import { validateServer, type Check } from "./validate.js";
 import { PoolsService } from "./pools.js";
 import { AnsibleRunner } from "./provision.js";
 import { imapsGreeting, smtpTls } from "./probes.js";
+import { applyProvider, ProvidersService } from "./providers.js";
 
 export const REMOTE = Symbol("REMOTE");
 
@@ -29,7 +30,7 @@ type Row = Record<string, any>;
 const VALIDATION_HOURS = 24;
 
 const COLS = `id, org_id, name, kind, hosting, region, purpose, hostname::text AS hostname, host(ipv4) AS ipv4, host(ipv6) AS ipv6, ssh_port, ssh_user, ssh_public_key,
-  ssh_host_key, relay_port, sizing, domains, security, config, config_version, deployed_version, status, last_validation, validated_at, last_health, last_health_at, created_at, deployed_at`;
+  ssh_host_key, relay_port, provider_id, provider_inputs, ARRAY(SELECT host(x) FROM unnest(extra_ipv4) x) AS extra_ipv4, ptr_host::text AS ptr_host, mx_host::text AS mx_host, sizing, domains, security, config, config_version, deployed_version, status, last_validation, validated_at, last_health, last_health_at, created_at, deployed_at`;
 
 @Injectable()
 export class ServersService implements OnModuleInit, OnModuleDestroy {
@@ -38,7 +39,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private active = new Set<Promise<unknown>>();
 
-  constructor(private db: Db, private audit: AuditService, private access: AccessService, private platform: PlatformAccess, private pools: PoolsService,
+  constructor(private db: Db, private audit: AuditService, private access: AccessService, private platform: PlatformAccess, private pools: PoolsService, private providers: ProvidersService,
     @Inject(CONFIG) private config: Config, @Inject(DNS_RESOLVER) private dns: DnsResolver, @Inject(REMOTE) private remote: Remote) {
     this.runner = config.provisioning ? new AnsibleRunner(config.provisioning, remote) : null;
   }
@@ -86,9 +87,22 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     return null;
   }
 
+  /** Fills the server's region, addresses and names from the chosen hosting provider's inputs. */
+  private async withProvider(a: WizardAnswers): Promise<WizardAnswers> {
+    if (!a.providerId) {
+      if (!a.hosting || a.hosting.length < 2) throw new BadRequestException({ error: "invalid_request", message: "Choose a hosting provider, or type its name.", fields: [{ field: "hosting", problem: "Choose or type a provider." }] });
+      return { ...a, providerInputs: {}, extraIpv4: [], ptrHost: null, mxHost: null, provider: null };
+    }
+    const p = await this.providers.find(a.providerId);
+    const r = applyProvider(p, a.providerInputs ?? {}, { ipv4: a.ipv4, hostname: a.hostname, allowPrivate: this.config.allowPrivateWebhooks });
+    return { ...a, hosting: r.hosting, region: r.region, ipv6: r.ipv6, extraIpv4: r.extraIpv4, ptrHost: r.ptrHost, mxHost: r.mxHost, providerInputs: r.inputs,
+      provider: { name: p.name, ptrHelp: p.ptrHelp, port25: p.port25, notes: p.notes } };
+  }
+
   /** The wizard's "Review recommended configuration" step: nothing is saved. */
-  async plan(user: AuthUser, scope: Scope, a: WizardAnswers) {
+  async plan(user: AuthUser, scope: Scope, given: WizardAnswers) {
     await this.guard(user, scope);
+    const a = await this.withProvider(given);
     await this.checkDomains(scope, a.domains);
     return recommend(a, { spfInclude: this.config.mail.spfInclude });
   }
@@ -111,8 +125,9 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
    * Adds a server from the wizard's answers. `user` null: SampMail itself (a machine it created in a cloud account),
    * which brings the key pair the machine was created with.
    */
-  async create(user: AuthUser | null, scope: Scope, a: WizardAnswers, ip: string | null, opts: { keys?: { publicKey: string; privateKey: string }; cloudMachineId?: string } = {}) {
+  async create(user: AuthUser | null, scope: Scope, given: WizardAnswers, ip: string | null, opts: { keys?: { publicKey: string; privateKey: string }; cloudMachineId?: string } = {}) {
     if (user) await this.guard(user, scope);
+    const a = await this.withProvider(given);
     await this.checkDomains(scope, a.domains);
     const rec = recommend(a, { spfInclude: this.config.mail.spfInclude });
     const keys = opts.keys ?? await this.remote.newKeyPair(`sampmail-${a.hostname}`);
@@ -120,10 +135,12 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     try {
       const s = await this.db.tx(async (c) => {
         const row = (await c.query(
-          `INSERT INTO mail_servers (org_id, name, kind, hosting, region, purpose, hostname, ipv4, ipv6, ssh_port, ssh_user, ssh_public_key, ssh_private_enc, sizing, domains, security, config, created_by, cloud_machine_id)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$14,$15,$16,$17,$18) RETURNING id`,
+          `INSERT INTO mail_servers (org_id, name, kind, hosting, region, purpose, hostname, ipv4, ipv6, ssh_port, ssh_user, ssh_public_key, ssh_private_enc, sizing, domains, security, config, created_by, cloud_machine_id,
+                                     provider_id, provider_inputs, extra_ipv4, ptr_host, mx_host)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13,$14,$15,$16,$17,$18,$19,$20,$21::inet[],$22,$23) RETURNING id`,
           [scope.orgId, a.name, a.kind, a.hosting, a.region, a.purpose, a.hostname, a.ipv4, a.ipv6 ?? null, a.sshPort, a.sshUser, keys.publicKey,
-            { users: a.users, emailsPerDay: a.emailsPerDay, storageGb: a.storageGb }, a.domains, a.security, config, user?.id ?? null, opts.cloudMachineId ?? null])).rows[0];
+            { users: a.users, emailsPerDay: a.emailsPerDay, storageGb: a.storageGb }, a.domains, a.security, config, user?.id ?? null, opts.cloudMachineId ?? null,
+            a.providerId ?? null, a.providerInputs ?? {}, a.extraIpv4 ?? [], a.ptrHost ?? null, a.mxHost ?? null])).rows[0];
         await c.query("UPDATE mail_servers SET ssh_private_enc = $2 WHERE id = $1", [row.id, seal(this.config.secretKey, keys.privateKey, `server-ssh:${row.id}`)]);
         await c.query("INSERT INTO server_config_versions (server_id, version, config, note, created_by) VALUES ($1, 1, $2, $3, $4)", [row.id, config, opts.cloudMachineId ? "Created in a cloud account by SampMail" : "Created with the server wizard", user?.id ?? null]);
         await this.audit.record({ orgId: scope.orgId, actorId: user?.id ?? null, action: "server.created", target: a.hostname, detail: { kind: a.kind, purpose: a.purpose, ipv4: a.ipv4, cloudMachine: opts.cloudMachineId ?? null }, ip }, c);
@@ -217,7 +234,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     return this.startRun(s, "validate", user, s.config_version, async (out) => {
       out(`Checking ${s.hostname} (${s.ipv4}) before deploying.`);
       const { checks, hostKey } = await validateServer({ hostname: s.hostname, ipv4: s.ipv4, ipv6: s.ipv6, sshPort: s.ssh_port, sshUser: s.ssh_user, publicKey: s.ssh_public_key,
-        privateKey: open(this.config.secretKey, s.ssh_private_enc, `server-ssh:${s.id}`), pinnedHostKey: s.ssh_host_key, minimum: rec.minimum, recommended: rec.recommended }, {
+        privateKey: open(this.config.secretKey, s.ssh_private_enc, `server-ssh:${s.id}`), pinnedHostKey: s.ssh_host_key, minimum: rec.minimum, recommended: rec.recommended, extraIpv4: s.extra_ipv4 ?? [], ptrHost: s.ptr_host, mxHost: s.mx_host }, {
         dns: this.dns, remote: this.remote, apiUrl: this.config.provisioning?.apiUrl ?? this.config.publicApiUrl ?? null,
         port25Hosts: this.config.serverChecks?.port25Hosts ?? [], dnsbl: this.config.serverChecks?.dnsbl ?? [], probePort: (p) => this.config.serverChecks?.probePorts?.[p] ?? p,
       }, out);
@@ -347,7 +364,9 @@ const publicIp = (v: string) => !/^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9
 const Answers = z.object({
   name: z.string().trim().min(2).max(80),
   kind: z.enum(["shared", "dedicated", "customer_vps", "private", "on_premise", "hybrid", "module"]),
-  hosting: z.string().trim().min(2).max(80),
+  hosting: z.string().trim().max(80).default(""),
+  providerId: z.uuid("Choose a hosting provider.").nullish(),
+  providerInputs: z.record(z.string(), z.unknown()).default({}),
   region: z.string().trim().max(80).default(""),
   purpose: z.enum(["mailboxes", "transactional", "marketing", "all"]),
   users: z.number().int().min(0).max(1_000_000),

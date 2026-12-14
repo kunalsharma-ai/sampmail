@@ -78,6 +78,9 @@
       "name": "home"
     },
     {
+      "name": "hosting-providers"
+    },
+    {
       "name": "import"
     },
     {
@@ -145,6 +148,9 @@
     },
     {
       "name": "platform features"
+    },
+    {
+      "name": "platform hosting-providers"
     },
     {
       "name": "platform infra"
@@ -1523,6 +1529,31 @@
           }
         },
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/hosting-providers": {
+      "get": {
+        "operationId": "HostingProviders_list",
+        "summary": "List · hosting-providers",
+        "tags": [
+          "hosting-providers"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
       }
     },
     "/v1/invitations/accept": {
@@ -20476,6 +20507,400 @@
           },
           "400": {
             "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/hosting-providers": {
+      "get": {
+        "operationId": "PlatformProviders_all",
+        "summary": "All · platform › hosting-providers",
+        "tags": [
+          "platform hosting-providers"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "post": {
+        "operationId": "PlatformProviders_create",
+        "summary": "Create · platform › hosting-providers",
+        "tags": [
+          "platform hosting-providers"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 80
+                  },
+                  "active": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "sort": {
+                    "default": 100,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "regions": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "label"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "default": [],
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{1,39}$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "number",
+                            "select",
+                            "ipv4",
+                            "ipv4_list",
+                            "ipv6",
+                            "hostname"
+                          ]
+                        },
+                        "required": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "help": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "placeholder": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "options": {
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          }
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "label",
+                        "type"
+                      ]
+                    }
+                  },
+                  "port25": {
+                    "default": "unknown",
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "on_request",
+                      "blocked",
+                      "unknown"
+                    ]
+                  },
+                  "ptrHelp": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "notes": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 600
+                  }
+                },
+                "required": [
+                  "slug",
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/hosting-providers/{id}": {
+      "put": {
+        "operationId": "PlatformProviders_update",
+        "summary": "Update · platform › hosting-providers",
+        "tags": [
+          "platform hosting-providers"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9-]{1,39}$"
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 80
+                  },
+                  "active": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "sort": {
+                    "default": 100,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 10000
+                  },
+                  "regions": {
+                    "default": [],
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 80
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "label"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "default": [],
+                    "maxItems": 30,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9_]{1,39}$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 60
+                        },
+                        "type": {
+                          "type": "string",
+                          "enum": [
+                            "text",
+                            "number",
+                            "select",
+                            "ipv4",
+                            "ipv4_list",
+                            "ipv6",
+                            "hostname"
+                          ]
+                        },
+                        "required": {
+                          "default": false,
+                          "type": "boolean"
+                        },
+                        "help": {
+                          "type": "string",
+                          "maxLength": 200
+                        },
+                        "placeholder": {
+                          "type": "string",
+                          "maxLength": 100
+                        },
+                        "options": {
+                          "maxItems": 50,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 80
+                          }
+                        }
+                      },
+                      "required": [
+                        "key",
+                        "label",
+                        "type"
+                      ]
+                    }
+                  },
+                  "port25": {
+                    "default": "unknown",
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "on_request",
+                      "blocked",
+                      "unknown"
+                    ]
+                  },
+                  "ptrHelp": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "notes": {
+                    "default": "",
+                    "type": "string",
+                    "maxLength": 600
+                  }
+                },
+                "required": [
+                  "slug",
+                  "name"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "PlatformProviders_remove",
+        "summary": "Remove · platform › hosting-providers",
+        "tags": [
+          "platform hosting-providers"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"

@@ -28,7 +28,8 @@ await p.fill("#org", `Frequent Research ${RUN}`); await p.click("button[type=sub
 await p.goto(base + "#servers"); await p.waitForSelector("text=No mail servers yet");
 await p.click("text=Create mail server"); await p.waitForSelector("text=Step 1 of 10");
 await p.click("text=Your VPS"); await p.click("button:has-text('Next')");
-await p.fill("#sv-hosting", "Hetzner"); await p.fill("#sv-region", "Falkenstein");
+await p.selectOption("#sv-provider", "other"); // a provider not in the list: its name and region typed in
+await p.fill("#sv-hosting", "Our rack"); await p.fill("#sv-region", "Falkenstein");
 await p.fill("#sv-hostname", "mx1.servers.example"); await p.fill("#sv-ipv4", "127.0.0.1");
 await shot("s1-wizard-address");
 for (let i = 0; i < 6; i++) await p.click("button:has-text('Next')");
