@@ -91,7 +91,7 @@ jobs:
       - name: Start the stack
         run: |
           docker network create publicweb
-          sed -i -e 's/^WEB_HOST=.*/WEB_HOST=mail.ci.test/' -e 's/^SAMPMAIL_PRODUCT=.*/SAMPMAIL_PRODUCT=core/' \
+          sed -i -e 's/^WEB_HOST=.*/WEB_HOST=mail.ci.test/' \
             -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" -e "s|^SAMPMAIL_SECRET_KEY=.*|SAMPMAIL_SECRET_KEY=$(openssl rand -base64 32)|" \
             -e 's/^MAIL_HOST=.*/MAIL_HOST=smtp.ci.test/' -e 's/^SMTP_RELAY_USER=.*/SMTP_RELAY_USER=relay@ci.test/' -e 's/^SMTP_RELAY_PASS=.*/SMTP_RELAY_PASS=ci-only/' .env
           docker compose up -d --build --wait --wait-timeout 180

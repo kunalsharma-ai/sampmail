@@ -21,7 +21,7 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
 1. **Point one host name at the server** in DNS, for example `mail.yourdomain.com` (`WEB_HOST`). The web app and the API
    share it. Don't use one that NGINX Proxy Manager already serves something else on.
 
-2. **Get the code and fill in the settings.** Compose stops and names the setting if a required one is empty.
+2. **Get the code and fill in the settings.** Compose stops and names the setting if one it can't start without is empty.
    ```bash
    git clone https://github.com/kunalsharma-ai/sampmail.git && cd sampmail
    cp .env.example .env && chmod 600 .env
@@ -71,8 +71,9 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
    client_max_body_size 64m;
    ```
 
-7. **Check it.** `https://WEB_HOST/health` answers `"ok":true`, and `https://WEB_HOST` opens SampMail. Create the first
-   account there, add a domain, publish the DNS records it shows, and send a test email.
+7. **Check it.** `https://WEB_HOST/health` answers `"ok":true`, and `https://WEB_HOST` opens SampMail. Create the
+   `PLATFORM_ADMIN_EMAILS` accounts there straight away, before you share the address, and turn on two-step sign-in in
+   them: whoever registers with those emails can open Super Admin. Then add a domain, publish the DNS records it shows, and send a test email.
 
 ## One address for the web app and the API
 
@@ -100,6 +101,21 @@ SampMail shows each domain the records to publish. It works them out from `MAIL_
 Set `MAIL_SPF_INCLUDE` if Stalwart sends from an address other than the ones `MAIL_HOST` has in DNS, or if you add more
 sending servers later. A report mailbox on another domain also needs that domain's permission in DNS
 (`customer.com._report._dmarc.yourdomain.com`, TXT `v=DMARC1`), or most receivers send no reports.
+
+## Other settings
+
+`.env` asks only for what the server can't work out itself. Add one of these only to change its default:
+
+| Setting | Default | When to change it |
+|---|---|---|
+| `SAMPMAIL_PRODUCT` | `core` | `cloud` for the paid product, with plans and billing |
+| `SMTP_RELAY_PORT` | `465` (TLS) | `587` for STARTTLS |
+| `STALWART_UPSTREAM` | `samp-email-stalwart` | Stalwart has another name on the `samp-email` network |
+| `MAIL_PROXY_PROTOCOL` | `off` | See "Mail apps" below |
+| `MAIL_CERTS_DIR` | `./certs` | The certificate folder NGINX Proxy Manager and Stalwart share |
+
+Optional features (webmail, payments, AI and so on) are listed in
+[`services/core-api/.env.example`](../../services/core-api/.env.example).
 
 ## Certificates
 

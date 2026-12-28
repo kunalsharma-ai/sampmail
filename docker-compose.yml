@@ -65,7 +65,7 @@ services:
       MIGRATE_ON_START: "true"
       PORT: "4000"
       SAMPMAIL_SECRET_KEY: ${SAMPMAIL_SECRET_KEY:?Set SAMPMAIL_SECRET_KEY in .env}
-      SAMPMAIL_PRODUCT: ${SAMPMAIL_PRODUCT:?Set SAMPMAIL_PRODUCT in .env to core or cloud}
+      SAMPMAIL_PRODUCT: ${SAMPMAIL_PRODUCT:-core}
       WEB_APP_URL: https://${WEB_HOST:?Set WEB_HOST in .env}
       CORS_ORIGINS: https://${WEB_HOST}
       PUBLIC_API_URL: https://${WEB_HOST}
