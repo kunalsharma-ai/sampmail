@@ -92,15 +92,15 @@ The address is built into the web app, so run `docker compose up -d --build` aft
 
 SampMail shows each domain the records to publish. It works them out from `MAIL_HOST`, so `.env` doesn't need them:
 
-| Record | Value | To change it, add to `.env` |
+| Record | Value | To change it |
 |---|---|---|
-| MX | `MAIL_HOST` | `MAIL_MX_HOSTS`, comma-separated |
-| SPF | `v=spf1 a:MAIL_HOST ~all`: the addresses `MAIL_HOST` has in public DNS may send | `MAIL_SPF_INCLUDE`: a domain to include, or a term such as `ip4:192.0.2.1` |
-| DMARC | No report address, as that must be a mailbox that exists | `MAIL_DMARC_REPORT_TO` |
+| MX | `MAIL_HOST` | Add `MAIL_MX_HOSTS` to `.env`, comma-separated |
+| SPF | `v=spf1 a:MAIL_HOST ~all`: the addresses `MAIL_HOST` has in public DNS may send | Add `MAIL_SPF_INCLUDE` to `.env`: a domain to include, or a term such as `ip4:192.0.2.1` |
+| DMARC | Asks for no reports | Set a report mailbox per domain in Super Admin → Organisations → the organisation → Domains |
 
 Set `MAIL_SPF_INCLUDE` if Stalwart sends from an address other than the ones `MAIL_HOST` has in DNS, or if you add more
-sending servers later. A report mailbox on another domain also needs that domain's permission in DNS
-(`customer.com._report._dmarc.yourdomain.com`, TXT `v=DMARC1`), or most receivers send no reports.
+sending servers later. If a report mailbox is on another
+domain, that domain must allow it in DNS; Super Admin shows the record.
 
 ## Other settings
 

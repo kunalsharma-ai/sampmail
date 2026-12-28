@@ -26,7 +26,7 @@ before(async () => {
   stub = await startAiStub("qwen2.5-14b-instruct");
   config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 9), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" },
     bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, publicApiUrl: "http://127.0.0.1:1",
     seller: { legalName: "Frequent Research Fieldwork Solutions Pvt Ltd", gstin: "07AAACB5343E1Z3", address: "New Delhi 110001", stateCode: "07", email: "billing@sampmail.example", invoicePrefix: "SM" },
@@ -58,7 +58,7 @@ const write = (b: object, token = S.owner, root = base) => call("POST", `/orgs/$
 const last = () => stub.requests[stub.requests.length - 1];
 
 test("only SampMail's own model servers: hosted AI addresses are refused at start-up", () => {
-  const env = { SAMPMAIL_SECRET_KEY: Buffer.alloc(32, 1).toString("base64"), DATABASE_URL: "postgres://x", MAIL_SPF_INCLUDE: "a", MAIL_MX_HOSTS: "b", MAIL_DMARC_REPORT_TO: "c", AI_MODEL: "m" };
+  const env = { SAMPMAIL_SECRET_KEY: Buffer.alloc(32, 1).toString("base64"), DATABASE_URL: "postgres://x", MAIL_SPF_INCLUDE: "a", MAIL_MX_HOSTS: "b", AI_MODEL: "m" };
   for (const u of ["https://api.openai.com/v1", "https://api.anthropic.com/v1", "https://generativelanguage.googleapis.com/v1", "https://x.openai.azure.com/v1", "https://api.groq.com/openai/v1"]) {
     assert.throws(() => loadConfig({ ...env, AI_BASE_URL: u }), /own model server/, u);
   }

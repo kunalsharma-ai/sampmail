@@ -41,7 +41,7 @@ before(async () => {
   for (const [k, s] of Object.entries(sinks)) { await new Promise<void>((r) => s.listen(0, "127.0.0.1", r)); ports[k] = (s.server.address() as AddressInfo).port; }
   const config: Config = {
     databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: ports.env, tls: "none" }, serverRelayTls: "none",
     bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: true, platformAdmins: ["ops@sampmail.example"],
     serverChecks: { port25Hosts: [], dnsbl: ["bl.test.example"], healthMinutes: 0 },

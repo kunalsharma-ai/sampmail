@@ -27,7 +27,7 @@ before(async () => {
   await migrate(url);
   const config: Config = {
     databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
     mailClient: { imapHost: "imap.mail.example.com", smtpHost: "smtp.mail.example.com" },
   };

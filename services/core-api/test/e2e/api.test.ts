@@ -17,7 +17,7 @@ if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway PostgreSQL datab
 
 const config: Config = {
   databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: ["https://app.sampmail.example"], relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
-  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
 };
 const dns = new FakeDns();
 let base = "";

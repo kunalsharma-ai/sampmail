@@ -69,7 +69,7 @@ before(async () => {
   await migrate(url);
   const config: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 6), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: "bounces.mail.example.com", relayInboundToken: TOKEN, allowPrivateWebhooks: true, platformAdmins: ["root@sampmail.example"],
     provisioning: { playbookDir: dir, ansibleBin: join(dir, "ansible-playbook"), db: { host: "db.internal", port: 5432, name: "sampmail_core", user: "sampmail_mail", password: "pw" },
       apiUrl: "http://placeholder", apiNetworks: ["10.0.0.0/24"], tlsMode: "selfsigned", letsencryptEmail: null, monitoringNetworks: [] },

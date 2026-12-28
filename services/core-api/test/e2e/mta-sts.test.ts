@@ -18,7 +18,7 @@ const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway PostgreSQL database to run the e2e tests.");
 const config: Config = {
   databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [], relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
-  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com", "mx2.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com",
+  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com", "mx2.mail.example.com"],
     mtaStsHost: "mta-sts.mail.example.com", tlsRptRua: "https://api.mail.example.com/v1/tls-reports" },
 };
 const dns = new FakeDns();

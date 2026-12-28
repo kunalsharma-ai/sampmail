@@ -27,7 +27,7 @@ before(async () => {
   // The API's public address is only known once it listens; the callback URL is built from it.
   const config: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 4), port: 0, product: "core", sessionHours: 12, corsOrigins: [APP],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, publicApiUrl: "http://127.0.0.1:1", ssoAllowHttp: true,
   };
   const app = await createApp(config, new FakeDns());

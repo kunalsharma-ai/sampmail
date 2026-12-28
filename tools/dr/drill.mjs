@@ -100,7 +100,7 @@ try {
     cwd: resolve("services/core-api"),
     env: { PATH: env.PATH, NODE_ENV: "production", DATABASE_URL: RESTORE, SAMPMAIL_SECRET_KEY: env.SAMPMAIL_SECRET_KEY, PORT: String(PORT),
       SAMPMAIL_PRODUCT: env.SAMPMAIL_PRODUCT ?? "core", MAIL_SPF_INCLUDE: env.MAIL_SPF_INCLUDE ?? "_spf.drill.invalid",
-      MAIL_MX_HOSTS: env.MAIL_MX_HOSTS ?? "mx.drill.invalid", MAIL_DMARC_REPORT_TO: env.MAIL_DMARC_REPORT_TO ?? "dmarc@drill.invalid",
+      MAIL_MX_HOSTS: env.MAIL_MX_HOSTS ?? "mx.drill.invalid",
       // No workers: a restored database holds queued mail and server addresses, and a drill must never send anything.
       RELAY_INBOUND_TOKEN: token, RUN_DELIVERY_WORKER: "false" },
     stdio: ["ignore", "ignore", "pipe"],

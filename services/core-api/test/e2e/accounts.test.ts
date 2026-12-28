@@ -32,7 +32,7 @@ let base = "", bare = "", closers: (() => Promise<void>)[] = [], db: pg.Client, 
 
 const cfg = (port: number, extra: Partial<Config>): Config => ({
   databaseUrl: url, secretKey: KEY, port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
   relay: { host: "127.0.0.1", port, tls: "none" }, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, ...extra,
 });
 const KEY = randomBytes(32);

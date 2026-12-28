@@ -28,7 +28,7 @@ before(async () => {
   await new Promise<void>((r) => smtp.listen(0, "127.0.0.1", r));
   const config: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 9), port: 0, product: "cloud", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" },
     bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, publicApiUrl: "http://127.0.0.1:1",
     seller: { legalName: "Frequent Research Fieldwork Solutions Pvt Ltd", gstin: "07AAACB5343E1Z3", address: "New Delhi 110001", stateCode: "07", email: "billing@sampmail.example", invoicePrefix: "SM" },
@@ -124,6 +124,24 @@ test("suspending an organisation stops its sending until it's restored", async (
   assert.equal((await db.query("SELECT count(*)::int n FROM mail_sender_logins WHERE login = 'kunal@acme.example'")).rows[0].n, 1);
   const actions = (await db.query("SELECT action FROM audit_events WHERE org_id = $1 AND action LIKE 'platform.%' ORDER BY id", [S.org])).rows.map((r) => r.action);
   assert.deepEqual(actions, ["platform.org_suspended", "platform.org_restored"]);
+});
+
+test("the DMARC report mailbox is set per domain", async () => {
+  const path = `/platform/orgs/${S.org}/domains/${S.domain}/dmarc-reports`;
+  const record = async () => (await call("GET", `/orgs/${S.org}/domains/${S.domain}`, S.owner)).body.records.find((r: any) => r.purpose === "dmarc").value;
+  assert.equal(await record(), "v=DMARC1; p=quarantine; adkim=r; aspf=r");
+  assert.equal((await call("PUT", path, S.owner, { reportTo: "x@acme.example" })).status, 403);
+  assert.equal((await call("PUT", path, S.ops, { reportTo: "not an address" })).status, 400);
+  const other = await call("PUT", path, S.ops, { reportTo: "DMARC@sampmail.example" });
+  assert.equal(other.status, 200, JSON.stringify(other.body));
+  assert.equal(other.body.domains[0].dmarc_report_to, "dmarc@sampmail.example");
+  assert.equal(other.body.domains[0].dmarc_report_permission.host, "acme.example._report._dmarc.sampmail.example");
+  assert.equal(await record(), "v=DMARC1; p=quarantine; rua=mailto:dmarc@sampmail.example; adkim=r; aspf=r");
+  assert.equal((await call("PUT", path, S.ops, { reportTo: "dmarc@acme.example" })).body.domains[0].dmarc_report_permission, null);
+  assert.equal((await call("PUT", path, S.ops, { reportTo: null })).status, 200);
+  assert.equal(await record(), "v=DMARC1; p=quarantine; adkim=r; aspf=r");
+  const zeta = (await call("GET", "/platform/orgs?q=Zeta", S.ops)).body.rows[0].id;
+  assert.equal((await call("PUT", `/platform/orgs/${zeta}/domains/${S.domain}/dmarc-reports`, S.ops, { reportTo: null })).status, 404, "another organisation's domain");
 });
 
 test("longer trials and plans by agreement", async () => {

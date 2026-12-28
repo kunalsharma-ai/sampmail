@@ -9,7 +9,7 @@ export async function openApiDocs() {
   const config: Config = {
     databaseUrl: "postgres://docs@127.0.0.1:1/docs", secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
-    mail: { spfInclude: "_spf.example.com", mxHosts: ["mx.example.com"], dmarcReportTo: "dmarc@example.com" },
+    mail: { spfInclude: "_spf.example.com", mxHosts: ["mx.example.com"] },
   };
   const app = await createApp(config);
   try {

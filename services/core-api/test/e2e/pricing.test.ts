@@ -28,7 +28,7 @@ before(async () => {
   await new Promise<void>((r) => rates.listen(0, "127.0.0.1", r));
   const config: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 3), port: 0, product: "cloud", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
     seller: { legalName: "Frequent Research Fieldwork Solutions Pvt Ltd", gstin: "07AAACB5343E1Z3", address: "New Delhi 110001", stateCode: "07", email: "billing@sampmail.example", invoicePrefix: "SM", upiId: "frequentresearch@icici", bankDetails: "Account 123", lut: "AD0703250012345" },
     geo: { header: "cf-ipcountry", dbPath: null, defaultCountry: "IN" },

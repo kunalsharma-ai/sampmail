@@ -16,7 +16,7 @@ if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway PostgreSQL datab
 const TOKEN = "metrics-test-token-" + randomBytes(8).toString("hex");
 const config = (metricsToken: string | null): Config => ({
   databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [], relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
-  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" }, metricsToken,
+  mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] }, metricsToken,
 });
 let on = "", off = "", closers: (() => Promise<void>)[] = [];
 

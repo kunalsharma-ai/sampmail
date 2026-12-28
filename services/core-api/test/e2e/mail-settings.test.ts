@@ -39,7 +39,7 @@ before(async () => {
   if (hasDovecot) dovecot = await startDovecot(url, { submissionPort: (smtp.server.address() as AddressInfo).port });
   const cfg = (sieve: boolean): Config => ({
     databaseUrl: url, secretKey: KEY, port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
     webmail: { imap: { host: "127.0.0.1", port: dovecot?.port ?? 1, tls: "none" }, smtp: { host: "127.0.0.1", port: 1, tls: "none" }, rejectUnauthorized: true,
       sieve: sieve ? { host: "127.0.0.1", port: dovecot?.sievePort ?? 1, tls: "none" } : null },
