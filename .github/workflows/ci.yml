@@ -106,7 +106,7 @@ jobs:
           # A stand-in for Stalwart answers on 993; the gateway must pass the connection through.
           docker run -d --name stalwart --network samp-email --network-alias samp-email-stalwart alpine:3.21 sh -c 'while true; do echo "* OK stand-in" | nc -l -p 993; done'
           sleep 3
-          docker run --rm --network publicweb alpine:3.21 sh -c 'nc -w 5 samp-email 993 </dev/null' | grep -q "OK stand-in"
+          docker run --rm --network publicweb alpine:3.21 sh -c 'sleep 2 | nc -w 5 samp-email 993' | grep -q "OK stand-in"
       - name: Logs on failure
         if: failure()
         run: docker compose ps -a; docker compose logs --tail 80
