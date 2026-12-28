@@ -21,14 +21,21 @@ export interface DomainDnsSpec {
   verificationToken: string;
   dkimSelector: string;
   dkimPublicKey: string;
+  /** A domain to include ("_spf.example.com"), or a whole SPF term ("a:mail.example.com", "ip4:192.0.2.1"). */
   spfInclude: string;
   mxHosts: string[];
-  dmarcReportTo: string;
+  /** Mailbox for DMARC reports. Null: the record asks for none (rua is optional). */
+  dmarcReportTo: string | null;
   /** MTA-STS for mail to this domain: the policy id and the host serving the policy (unset: not offered). */
   mtaSts?: { id: string; host: string } | null;
   /** TLS-RPT report address (unset: not offered). */
   tlsRptRua?: string | null;
 }
+
+/** The SPF term that allows SampMail to send. A value with a colon is already a term. */
+export const spfTerm = (spfInclude: string) => (spfInclude.includes(":") ? spfInclude : `include:${spfInclude}`);
+
+const dmarcRua = (to: string | null) => (to ? `; rua=mailto:${to}` : "");
 
 /** DNS answers that mean "no such record" rather than "lookup broke". */
 const EMPTY = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
@@ -48,9 +55,9 @@ const lookupFailed = (id: CheckResult["id"], name: string): CheckResult => ({
 export function recordsFor(s: DomainDnsSpec): DnsRecord[] {
   return [
     { purpose: "ownership", type: "TXT", host: `_sampmail.${s.domain}`, value: `sampmail-verification=${s.verificationToken}` },
-    { purpose: "spf", type: "TXT", host: s.domain, value: `v=spf1 include:${s.spfInclude} ~all` },
+    { purpose: "spf", type: "TXT", host: s.domain, value: `v=spf1 ${spfTerm(s.spfInclude)} ~all` },
     { purpose: "dkim", type: "TXT", host: `${s.dkimSelector}._domainkey.${s.domain}`, value: `v=DKIM1; k=rsa; p=${s.dkimPublicKey}` },
-    { purpose: "dmarc", type: "TXT", host: `_dmarc.${s.domain}`, value: `v=DMARC1; p=quarantine; rua=mailto:${s.dmarcReportTo}; adkim=r; aspf=r` },
+    { purpose: "dmarc", type: "TXT", host: `_dmarc.${s.domain}`, value: `v=DMARC1; p=quarantine${dmarcRua(s.dmarcReportTo)}; adkim=r; aspf=r` },
     ...s.mxHosts.map((h, i) => ({ purpose: "mx" as const, type: "MX" as const, host: s.domain, value: h, priority: 10 * (i + 1) })),
     ...(s.mtaSts ? [
       { purpose: "mta_sts" as const, type: "TXT" as const, host: `_mta-sts.${s.domain}`, value: `v=STSv1; id=${s.mtaSts.id}` },
@@ -73,12 +80,12 @@ export async function checkSpf(r: DnsResolver, s: DomainDnsSpec): Promise<CheckR
   const rec = await txt(r, s.domain);
   if (rec === "error") return lookupFailed("spf", s.domain);
   const spf = rec.filter((t) => /^v=spf1(\s|$)/i.test(t));
-  const include = `include:${s.spfInclude}`.toLowerCase();
-  if (spf.length === 0) return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: `Add a TXT record at ${s.domain}: v=spf1 include:${s.spfInclude} ~all` };
-  if (spf.length > 1) return { id: "spf", status: "fail", found: spf, message: "There are several SPF records. Receivers treat that as an error and may reject your mail.", fix: `Merge them into one record that contains ${include}.` };
+  const term = spfTerm(s.spfInclude).toLowerCase();
+  if (spf.length === 0) return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: `Add a TXT record at ${s.domain}: v=spf1 ${term} ~all` };
+  if (spf.length > 1) return { id: "spf", status: "fail", found: spf, message: "There are several SPF records. Receivers treat that as an error and may reject your mail.", fix: `Merge them into one record that contains ${term}.` };
   const terms = spf[0].toLowerCase().split(/\s+/);
   if (terms.includes("+all") || terms.includes("all")) return { id: "spf", status: "fail", found: spf, message: "Your SPF record ends with +all, which lets anyone send as your domain.", fix: "Change +all to ~all or -all." };
-  if (!terms.includes(include)) return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: `Add ${include} before the final all in your existing SPF record.` };
+  if (!terms.includes(term)) return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: `Add ${term} before the final all in your existing SPF record.` };
   if (terms.includes("?all")) return { id: "spf", status: "warn", found: spf, message: "SPF includes SampMail, but ?all gives no protection against spoofing.", fix: "Change ?all to ~all or -all." };
   return { id: "spf", status: "pass", found: spf, message: "SPF allows SampMail to send for this domain." };
 }
@@ -99,7 +106,7 @@ export async function checkDmarc(r: DnsResolver, s: DomainDnsSpec): Promise<Chec
   const rec = await txt(r, name);
   if (rec === "error") return lookupFailed("dmarc", name);
   const d = rec.filter((t) => /^v=DMARC1/i.test(t));
-  if (d.length === 0) return { id: "dmarc", status: "fail", found: [], message: "No DMARC policy. Gmail and Yahoo require one for bulk senders, and it protects you from spoofing.", fix: `Add a TXT record at ${name}: v=DMARC1; p=quarantine; rua=mailto:${s.dmarcReportTo}` };
+  if (d.length === 0) return { id: "dmarc", status: "fail", found: [], message: "No DMARC policy. Gmail and Yahoo require one for bulk senders, and it protects you from spoofing.", fix: `Add a TXT record at ${name}: v=DMARC1; p=quarantine${dmarcRua(s.dmarcReportTo)}` };
   if (d.length > 1) return { id: "dmarc", status: "fail", found: d, message: "There are several DMARC records, so receivers ignore all of them.", fix: "Keep exactly one." };
   const p = /(?:^|;)\s*p=\s*(\w+)/i.exec(d[0])?.[1]?.toLowerCase();
   if (p === "quarantine" || p === "reject") return { id: "dmarc", status: "pass", found: d, message: `DMARC is enforced (p=${p}).` };

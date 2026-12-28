@@ -10,7 +10,7 @@ export interface Config {
   /** Product this deployment serves. Core and Cloud run as separate deployments. */
   product: "core" | "cloud";
   /** DNS values customers must publish. Set by whoever operates the mail servers. */
-  mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string;
+  mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string | null;
     /** MTA-STS: the host that serves https://mta-sts.<domain>/.well-known/mta-sts.txt; customers CNAME to it. */
     mtaStsHost?: string | null;
     /** TLS-RPT: where receivers send TLS reports (https://…/v1/tls-reports or mailto:…). */
@@ -118,9 +118,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.PORT ?? 4000),
     product,
     mail: {
-      spfInclude: need("MAIL_SPF_INCLUDE"),
+      spfInclude: need("MAIL_SPF_INCLUDE").trim(),
       mxHosts: need("MAIL_MX_HOSTS").split(",").map((s) => s.trim()).filter(Boolean),
-      dmarcReportTo: need("MAIL_DMARC_REPORT_TO"),
+      dmarcReportTo: env.MAIL_DMARC_REPORT_TO?.trim() || null,
       mtaStsHost: env.MTA_STS_HOST?.trim().toLowerCase() || null,
       tlsRptRua: env.TLSRPT_RUA?.trim() || (env.PUBLIC_API_URL ? `${env.PUBLIC_API_URL.replace(/\/+$/, "")}/v1/tls-reports` : null),
     },

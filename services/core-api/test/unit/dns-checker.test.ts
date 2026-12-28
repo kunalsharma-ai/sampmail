@@ -76,3 +76,16 @@ test("MX: mixed providers warn", async () => {
   assert.equal(r.status, "warn");
   assert.match(r.message, /some elsewhere/);
 });
+
+test("SPF can name the sending server, and DMARC needs no report address", async () => {
+  const direct: DomainDnsSpec = { ...spec, spfInclude: "a:mail.example.com", dmarcReportTo: null };
+  const value = (purpose: string) => recordsFor(direct).find((r) => r.purpose === purpose)!.value;
+  assert.equal(value("spf"), "v=spf1 a:mail.example.com ~all");
+  assert.equal(value("dmarc"), "v=DMARC1; p=quarantine; adkim=r; aspf=r");
+  const dns = new FakeDns();
+  assert.match((await checkDmarc(dns, direct)).fix!, /p=quarantine$/);
+  dns.txt.set("example.in", [["v=spf1 include:_spf.google.com ~all"]]);
+  assert.match((await checkSpf(dns, direct)).fix!, /^Add a:mail\.example\.com before/);
+  dns.txt.set("example.in", [["v=spf1 include:_spf.google.com A:Mail.Example.com ~all"]]);
+  assert.equal((await checkSpf(dns, direct)).status, "pass");
+});

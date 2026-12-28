@@ -44,6 +44,7 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
 
 4. **Start SampMail.** This creates the `samp-email` network. `publicweb` must already exist.
    ```bash
+   mkdir -p mailbox && sudo chown 1000:1000 mailbox   # backups folder; the API runs as user 1000
    docker compose up -d --build
    docker compose ps            # all four become healthy
    ```
@@ -85,6 +86,20 @@ The address is built into the web app, so run `docker compose up -d --build` aft
    single sign-on and SCIM providers, phones syncing contacts.
 4. If you've already sent campaigns, their unsubscribe links use the old address. Add a Redirection Host for it in NGINX
    Proxy Manager: forward to `WEB_HOST`, preserve path, code 308.
+
+## DNS records for your domains
+
+SampMail shows each domain the records to publish. It works them out from `MAIL_HOST`, so `.env` doesn't need them:
+
+| Record | Value | To change it, add to `.env` |
+|---|---|---|
+| MX | `MAIL_HOST` | `MAIL_MX_HOSTS`, comma-separated |
+| SPF | `v=spf1 a:MAIL_HOST ~all`: the addresses `MAIL_HOST` has in public DNS may send | `MAIL_SPF_INCLUDE`: a domain to include, or a term such as `ip4:192.0.2.1` |
+| DMARC | No report address, as that must be a mailbox that exists | `MAIL_DMARC_REPORT_TO` |
+
+Set `MAIL_SPF_INCLUDE` if Stalwart sends from an address other than the ones `MAIL_HOST` has in DNS, or if you add more
+sending servers later. A report mailbox on another domain also needs that domain's permission in DNS
+(`customer.com._report._dmarc.yourdomain.com`, TXT `v=DMARC1`), or most receivers send no reports.
 
 ## Certificates
 
@@ -130,5 +145,5 @@ docker compose exec -T postgres pg_dump -U sampmail -Fc sampmail_core > sampmail
 docker compose down                                                                       # stop; data is kept
 ```
 
-Never run `docker compose down -v`: it deletes the database. `docker compose down` can't remove the network while
+The database is in `./db` and SampMail's backups are in `./mailbox`: never delete or commit them. `docker compose down` can't remove the network while
 Stalwart is on it, which is harmless.

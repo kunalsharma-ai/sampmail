@@ -9,3 +9,6 @@ out/
 preview/
 next-env.d.ts
 dump.rdb
+# Data folders of the root docker-compose.yml
+/db/
+/mailbox/
