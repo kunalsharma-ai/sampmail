@@ -43,7 +43,7 @@ Minimum settings:
 ```
 DATABASE_URL=postgres://…   SAMPMAIL_SECRET_KEY=…   SAMPMAIL_PRODUCT=core|cloud   PORT=4000
 CORS_ORIGINS=https://app.mail.example.com   WEB_APP_URL=https://app.mail.example.com   PUBLIC_API_URL=https://api.mail.example.com
-MAIL_SPF_INCLUDE=…   MAIL_MX_HOSTS=…   MAIL_DMARC_REPORT_TO=…   TRUST_PROXY=<load balancer hops or subnet>
+MAIL_SPF_INCLUDE=…   MAIL_MX_HOSTS=…   MAIL_DMARC_REPORT_TO=… (optional)   TRUST_PROXY=<load balancer hops or subnet>
 ```
 
 Put it behind a load balancer that ends TLS. Ports: 4000 (HTTP API), and `SMTP_SUBMISSION_PORT` (587) if apps send over SMTP. `/health` answers `{"ok":true}` when the database is reachable.

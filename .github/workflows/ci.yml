@@ -93,13 +93,12 @@ jobs:
           docker network create publicweb
           sed -i -e 's/^WEB_HOST=.*/WEB_HOST=mail.ci.test/' -e 's/^SAMPMAIL_PRODUCT=.*/SAMPMAIL_PRODUCT=core/' \
             -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" -e "s|^SAMPMAIL_SECRET_KEY=.*|SAMPMAIL_SECRET_KEY=$(openssl rand -base64 32)|" \
-            -e 's/^MAIL_HOST=.*/MAIL_HOST=smtp.ci.test/' -e 's/^SMTP_RELAY_USER=.*/SMTP_RELAY_USER=relay@ci.test/' -e 's/^SMTP_RELAY_PASS=.*/SMTP_RELAY_PASS=ci-only/' \
-            -e 's/^MAIL_SPF_INCLUDE=.*/MAIL_SPF_INCLUDE=_spf.ci.test/' -e 's/^MAIL_MX_HOSTS=.*/MAIL_MX_HOSTS=smtp.ci.test/' -e 's/^MAIL_DMARC_REPORT_TO=.*/MAIL_DMARC_REPORT_TO=dmarc@ci.test/' .env
+            -e 's/^MAIL_HOST=.*/MAIL_HOST=smtp.ci.test/' -e 's/^SMTP_RELAY_USER=.*/SMTP_RELAY_USER=relay@ci.test/' -e 's/^SMTP_RELAY_PASS=.*/SMTP_RELAY_PASS=ci-only/' .env
           docker compose up -d --build --wait --wait-timeout 180
       - name: Check it from publicweb
         run: |
           test -z "$(docker ps -q | xargs docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' | tr -d ' \n')"
-          test "$(docker network inspect publicweb -f '{{range .Containers}}{{.Name}} {{end}}')" = "samp-email "
+          test "$(docker network inspect publicweb -f '{{range .Containers}}{{.Name}} {{end}}')" = "$(docker compose ps --format '{{.Name}}' samp-email) "
           get() { docker run --rm --network publicweb curlimages/curl:8.11.1 -sS -H "Host: $1" "http://samp-email$2"; }
           get mail.ci.test / | grep -q SampMail
           get mail.ci.test /health | grep -q '"ok":true'

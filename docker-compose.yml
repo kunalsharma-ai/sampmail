@@ -77,6 +77,9 @@ services:
       SMTP_RELAY_USER: ${SMTP_RELAY_USER:?Set SMTP_RELAY_USER in .env}
       SMTP_RELAY_PASS: ${SMTP_RELAY_PASS:?Set SMTP_RELAY_PASS in .env}
       SMTP_RELAY_TLS: require
+      # The DNS records SampMail asks each domain to publish: mail arrives at Stalwart (MX) and is sent from it (SPF).
+      MAIL_MX_HOSTS: ${MAIL_MX_HOSTS:-${MAIL_HOST}}
+      MAIL_SPF_INCLUDE: ${MAIL_SPF_INCLUDE:-a:${MAIL_HOST}}
       BACKUP_DIR: /var/lib/sampmail/backups
     volumes:
       - ./mailbox:/var/lib/sampmail/backups

@@ -9,3 +9,6 @@ apps/cloud-web/preview
 **/.env
 **/.env.*
 !**/.env.example
+# Data folders of the root docker-compose.yml
+db/
+mailbox/

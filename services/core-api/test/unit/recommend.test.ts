@@ -28,3 +28,8 @@ test("marketing on a shared server: warned, warm-up plan up to the daily volume,
   assert.ok(!r.dns.some((d) => d.type === "MX"));
   assert.ok(r.dns.some((d) => d.type === "TXT" && d.value.includes("include:_spf.x")));
 });
+
+test("SPF without a shared record names the new server too", () => {
+  const r = recommend({ ...base, purpose: "all", extraIpv4: ["203.0.113.11"] }, { spfInclude: "a:mail.example.com" });
+  assert.ok(r.dns.some((d) => d.type === "TXT" && d.value === "v=spf1 a:mail.example.com a:mx1.acme.example ip4:203.0.113.11 ~all"));
+});
