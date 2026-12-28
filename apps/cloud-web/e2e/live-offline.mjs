@@ -57,6 +57,11 @@ await shot("off1-device");
 await p.click("role=button[name='Back to mail']");
 await p.click("text=Panel schedule for Pune"); await p.waitForSelector("text=We start at 9:30");
 
+// The service worker keeps the app's files only, never an API answer, also when the API shares the app's address.
+const kept = await p.evaluate(async () => (await Promise.all((await caches.keys()).map(async (k) => (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)))).flat());
+const leaked = kept.filter((x) => /^\/(v1|dav|\.well-known|health|metrics)(\/|$)/.test(x));
+if (leaked.length) fail(`API answers in the service worker's cache: ${leaked.join(", ")}`);
+
 // No network: the app still opens from the service worker and shows the kept mail.
 await ctx.setOffline(true);
 await p.reload(); await p.waitForSelector("text=You're offline.");

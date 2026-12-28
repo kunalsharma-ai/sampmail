@@ -17,7 +17,7 @@ x-service: &service
 
 services:
   # The gateway: the only container NGINX Proxy Manager can see.
-  #   http  80                 WEB_HOST -> web, API_HOST -> api
+  #   http  80                 API paths (/v1, /dav...) -> api, everything else -> web
   #   tcp   465, 587, 993, 995 -> Stalwart, passed through still encrypted
   samp-email:
     <<: *service
@@ -25,7 +25,6 @@ services:
     container_name: samp-email
     environment:
       WEB_HOST: ${WEB_HOST:?Set WEB_HOST in .env}
-      API_HOST: ${API_HOST:?Set API_HOST in .env}
       STALWART_UPSTREAM: ${STALWART_UPSTREAM:-samp-email-stalwart}
       MAIL_PROXY_PROTOCOL: ${MAIL_PROXY_PROTOCOL:-off}
     volumes:
@@ -46,8 +45,8 @@ services:
       context: .
       dockerfile: apps/cloud-web/Dockerfile
       args:
-        # Built into the web app: after changing API_HOST, run "docker compose up -d --build".
-        NEXT_PUBLIC_SAMPMAIL_API_URL: https://${API_HOST:?Set API_HOST in .env}
+        # Built into the web app: after changing WEB_HOST, run "docker compose up -d --build".
+        NEXT_PUBLIC_SAMPMAIL_API_URL: https://${WEB_HOST:?Set WEB_HOST in .env}
     mem_limit: 128m
     networks:
       # A name of its own: the gateway is also on publicweb, where other projects may have a "web" or an "api".
@@ -68,7 +67,7 @@ services:
       SAMPMAIL_PRODUCT: ${SAMPMAIL_PRODUCT:?Set SAMPMAIL_PRODUCT in .env to core or cloud}
       WEB_APP_URL: https://${WEB_HOST:?Set WEB_HOST in .env}
       CORS_ORIGINS: https://${WEB_HOST}
-      PUBLIC_API_URL: https://${API_HOST}
+      PUBLIC_API_URL: https://${WEB_HOST}
       # Believe X-Forwarded-For only from private addresses: NGINX Proxy Manager and the gateway.
       TRUST_PROXY: uniquelocal
       # Outgoing mail goes to Stalwart, always encrypted (465 is TLS from the start, 587 is STARTTLS).
