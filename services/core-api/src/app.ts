@@ -1,6 +1,6 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
-import { json, raw, urlencoded } from "express";
+import { json, raw, urlencoded, type NextFunction, type Request, type Response } from "express";
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
 import { DavServer } from "./dav/server.js";
@@ -14,8 +14,11 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use(app.get(Metrics).middleware());
   if (opts.trustProxy) app.set("trust proxy", opts.trustProxy);
   // Writing mail in webmail carries attachments (base64), so those two routes take larger bodies.
-  const big = Math.ceil(((config.webmail?.maxAttachmentBytes ?? 7 * 1048576) * 4) / 3) + 2_000_000;
-  if (config.webmail) app.use(["/v1/webmail/send", "/v1/webmail/drafts", "/v1/webmail/schedule"], json({ limit: big }));
+  // Webmail can be switched on, off or changed while the server runs, so its settings are read on each request.
+  app.use(["/v1/webmail/send", "/v1/webmail/drafts", "/v1/webmail/schedule"], (req: Request, res: Response, next: NextFunction) => {
+    if (!config.webmail) return next();
+    json({ limit: Math.ceil(((config.webmail.maxAttachmentBytes ?? 7 * 1048576) * 4) / 3) + 2_000_000 })(req, res, next);
+  });
   // Contact imports and campaign content are bigger than ordinary requests.
   app.use(/^\/v1\/orgs\/[^/]+\/(lists\/[^/]+\/import|campaigns(\/[^/]+)?|automations(\/[^/]+)?|designs(\/[^/]+)?)$/, json({ limit: "6mb" }));
   // Documents and pictures for AI analysis and AI Studio apps (10 MB files, base64-encoded).
@@ -25,7 +28,8 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   // Moving an organisation in from a SampMail export file.
   app.use(/^\/v1\/orgs\/[^/]+\/import$/, json({ limit: "60mb" }));
   // Restoring a mailbox folder from an mbox backup file.
-  if (config.webmail) app.use("/v1/webmail/import-mbox", raw({ type: () => true, limit: "60mb" }));
+  const mbox = raw({ type: () => true, limit: "60mb" });
+  app.use("/v1/webmail/import-mbox", (req: Request, res: Response, next: NextFunction) => (config.webmail ? mbox(req, res, next) : next()));
   // Mail for shared inboxes arrives whole, attachments included (25 MB of attachments, base64-encoded).
   app.use(["/v1/relay/shared", "/v1/relay/scan"], raw({ type: ["message/rfc822", "text/plain"], limit: "40mb" }));
   // Replies written in a shared inbox can be long threads.
@@ -45,7 +49,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   app.use(/^\/v1\/channels\/[^/]+\/whatsapp$/, raw({ type: () => true, limit: "1mb" }));
   app.use(/^\/v1\/channels\/[^/]+\/status$/, urlencoded({ extended: false, limit: "100kb" }));
   // CardDAV and CalDAV for phones and mail apps (contacts, calendars, tasks). Outside /v1: clients expect plain WebDAV paths.
-  app.use(["/dav", "/.well-known/carddav", "/.well-known/caldav"], raw({ type: () => true, limit: "3mb" }), (req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) => {
+  app.use(["/dav", "/.well-known/carddav", "/.well-known/caldav"], raw({ type: () => true, limit: "3mb" }), (req: Request, res: Response, next: NextFunction) => {
     app.get(DavServer).handle(req, res).catch(next);
   });
   app.useBodyParser("json", { limit: "100kb" });

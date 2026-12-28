@@ -183,6 +183,9 @@
       "name": "platform resellers"
     },
     {
+      "name": "platform services"
+    },
+    {
       "name": "platform staff"
     },
     {
@@ -23810,6 +23813,420 @@
           },
           "400": {
             "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/services": {
+      "get": {
+        "operationId": "ServiceSettings_get",
+        "summary": "Get · platform › services",
+        "tags": [
+          "platform services"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/services/spam-checker": {
+      "put": {
+        "operationId": "ServiceSettings_spamChecker",
+        "summary": "Spam checker · platform › services › spam-checker",
+        "tags": [
+          "platform services"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "spamChecker": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "url": {
+                            "type": "string",
+                            "maxLength": 500,
+                            "pattern": "^https?:\\/\\/[^\\s/]+"
+                          },
+                          "password": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 300
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "url"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "spamChecker"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/services/system-mail": {
+      "put": {
+        "operationId": "ServiceSettings_systemMail",
+        "summary": "System mail · platform › services › system-mail",
+        "tags": [
+          "platform services"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "systemMail": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "orgSlug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "moduleSlug": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          }
+                        },
+                        "required": [
+                          "orgSlug",
+                          "moduleSlug"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "systemMail"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/services/webmail": {
+      "put": {
+        "operationId": "ServiceSettings_webmail",
+        "summary": "Webmail · platform › services › webmail",
+        "tags": [
+          "platform services"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "webmail": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "imap": {
+                            "type": "object",
+                            "properties": {
+                              "host": {
+                                "type": "string",
+                                "maxLength": 253,
+                                "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+                              },
+                              "port": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 65535
+                              },
+                              "tls": {
+                                "type": "string",
+                                "enum": [
+                                  "tls",
+                                  "starttls",
+                                  "none"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "host",
+                              "port",
+                              "tls"
+                            ]
+                          },
+                          "smtp": {
+                            "type": "object",
+                            "properties": {
+                              "host": {
+                                "type": "string",
+                                "maxLength": 253,
+                                "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+                              },
+                              "port": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 65535
+                              },
+                              "tls": {
+                                "type": "string",
+                                "enum": [
+                                  "tls",
+                                  "starttls",
+                                  "none"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "host",
+                              "port",
+                              "tls"
+                            ]
+                          },
+                          "sieve": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "host": {
+                                    "type": "string",
+                                    "maxLength": 253,
+                                    "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+                                  },
+                                  "port": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 65535
+                                  },
+                                  "tls": {
+                                    "type": "string",
+                                    "enum": [
+                                      "tls",
+                                      "starttls",
+                                      "none"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "host",
+                                  "port",
+                                  "tls"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "maxAttachmentMb": {
+                            "type": "number",
+                            "minimum": 1,
+                            "maximum": 50
+                          },
+                          "master": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "user": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 200
+                                  },
+                                  "separator": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 5
+                                  },
+                                  "password": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 300
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "user",
+                                  "separator"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "appImapHost": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 253,
+                                "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "appSmtpHost": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 253,
+                                "pattern": "^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "imap",
+                          "smtp",
+                          "sieve",
+                          "maxAttachmentMb",
+                          "master",
+                          "appImapHost",
+                          "appSmtpHost"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "webmail"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/platform/services/webmail/check": {
+      "post": {
+        "operationId": "ServiceSettings_check",
+        "summary": "Check · platform › services › webmail › check",
+        "tags": [
+          "platform services"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"

@@ -477,7 +477,7 @@ export class BackupWorker implements OnModuleDestroy {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
   constructor(private db: Db, private backups: BackupService) {}
-  start(intervalMs = 60_000) { if (this.backups.available) this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs); }
+  start(intervalMs = 60_000) { this.timer = setInterval(() => { if (this.backups.available) void this.tick().catch((e) => this.log.error(e)); }, intervalMs); }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
   async tick() {
     if (this.running) return;

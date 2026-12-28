@@ -172,15 +172,14 @@ export class LaterWorker implements OnModuleDestroy {
 
   constructor(private db: Db, @Inject(CONFIG) private config: Config, private later: LaterService) {
     const r = config.relay;
-    if (r && config.webmail) this.transport = nodemailer.createTransport({
+    if (r) this.transport = nodemailer.createTransport({
       host: r.host, port: r.port, secure: r.port === 465, requireTLS: r.tls === "require", ignoreTLS: r.tls === "none",
       auth: r.user ? { user: r.user, pass: r.pass } : undefined, connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 60_000,
     });
   }
 
   start(intervalMs = 15_000) {
-    if (!this.config.webmail) return;
-    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+    this.timer = setInterval(() => { if (this.config.webmail) void this.tick().catch((e) => this.log.error(e)); }, intervalMs);
   }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); this.transport?.close(); }
 

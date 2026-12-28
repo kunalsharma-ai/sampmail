@@ -200,8 +200,7 @@ export class RetentionWorker implements OnModuleDestroy {
   constructor(private db: Db, private compliance: ComplianceService, private audit: AuditService) {}
 
   start(intervalMs = 15 * 60_000) {
-    if (!this.compliance.available) return;
-    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+    this.timer = setInterval(() => { if (this.compliance.available) void this.tick().catch((e) => this.log.error(e)); }, intervalMs);
   }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 

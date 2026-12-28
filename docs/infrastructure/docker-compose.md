@@ -114,7 +114,8 @@ domain, that domain must allow it in DNS; Super Admin shows the record.
 | `MAIL_PROXY_PROTOCOL` | `off` | See "Mail apps" below |
 | `MAIL_CERTS_DIR` | `./certs` | The certificate folder NGINX Proxy Manager and Stalwart share |
 
-Optional features (webmail, payments, AI and so on) are listed in
+Webmail, password reset emails, AI models and payment details are set in Super Admin. The remaining options are for the
+server itself and are listed in
 [`services/core-api/.env.example`](../../services/core-api/.env.example).
 
 ## Certificates
@@ -147,7 +148,7 @@ the stream's SSL certificate empty. Two things to know before switching:
 | Feature | State |
 |---|---|
 | All sending (API, codes, campaigns, automations) | Works through Stalwart |
-| Webmail for mailboxes that exist in Stalwart | Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` to `MAIL_HOST` |
+| Webmail for mailboxes that exist in Stalwart | Switch it on in Super Admin → Services; it suggests `MAIL_HOST` |
 | Mailboxes and aliases created in SampMail | Not connected yet: create them in Stalwart too |
 | Bounce reports, shared inboxes | Not connected yet |
 | Spam filtering | Stalwart's own |

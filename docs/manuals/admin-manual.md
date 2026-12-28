@@ -207,6 +207,7 @@ Accounts listed in `PLATFORM_ADMIN_EMAILS` are super admins. **Super Admin → P
 - **Organisations**: search, open, see members and usage, **suspend** an organisation (stops sign-in and sending) or restore it. Under **Domains**, set the mailbox that gets each domain's DMARC reports; the domain's DMARC record then has to be updated in DNS.
 - **People**: find any account and see its organisations and MFA status. **Reset** turns off someone's two-step sign-in (Security Administrator or super admin); every organisation they belong to sees the reset in its audit log.
 - **Features**: switch features on and off for the platform and per plan with the coloured toggles.
+- **Services**: webmail, the sender for SampMail's own email (password resets, invitations) and the spam checker. Changes apply at once, without a restart. Passwords are stored encrypted and never shown again.
 - **Plans and prices** (Cloud): set prices for each plan and add-on (US$ and ₹). Changes apply to new invoices.
 - **Seller and payments** (Cloud): the legal name, GSTIN and address on invoices, and the ways to pay: bank transfer, UPI and Razorpay. Secrets are stored encrypted and never shown again.
 - **Payments to confirm**: confirm bank transfers and UPI payments. **Unpaid invoices** lists what is owed.

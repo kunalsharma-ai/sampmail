@@ -69,10 +69,10 @@ Each feature stays off, and says so in the app, until its settings are present.
 |---|---|---|
 | Sending (all email) | `SMTP_RELAY_HOST/PORT/USER/PASS/TLS` | Your Postfix relay. Mail stays queued until this is set. |
 | Bounces and complaints | `BOUNCE_DOMAIN`, `RELAY_INBOUND_TOKEN` | Postfix pipes reports to `/v1/relay/inbound` ([mail-servers.md](mail-servers.md)). |
-| SampMail's own email (resets, invitations) | `SYSTEM_MAIL_MODULE=<org>/<module>`, `WEB_APP_URL` | Create that organisation and module first. |
+| SampMail's own email (resets, invitations) | `SYSTEM_MAIL_MODULE=<org>/<module>`, `WEB_APP_URL` | Better chosen in Super Admin → Services; this variable applies only until something is saved there. |
 | SMTP submission for apps | `SMTP_SUBMISSION_PORT`, `SMTP_SUBMISSION_PUBLIC_HOST`, `SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE` | |
 | Mailboxes in mail apps | `MAIL_IMAP_HOST`, `MAIL_SMTP_HOST` | Dovecot/Postfix read SampMail's database views. |
-| Webmail | `WEBMAIL_IMAP_*`, `WEBMAIL_SMTP_*` | |
+| Webmail | `WEBMAIL_IMAP_*`, `WEBMAIL_SMTP_*` | Better set in Super Admin → Services; these apply only until it's saved there. |
 | Shared inboxes | `RELAY_INBOUND_TOKEN` | Postfix pipes to `/v1/relay/shared`. |
 | Campaigns (one-click unsubscribe) | `PUBLIC_API_URL` | `/v1/unsubscribe` must be reachable without signing in. |
 | Single sign-on | `PUBLIC_API_URL` | OpenID Connect providers return to `/v1/auth/sso/callback`; SAML providers post to `/v1/auth/saml/<org>/acs`. |
