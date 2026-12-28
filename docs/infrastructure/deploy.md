@@ -5,6 +5,9 @@ Research's own) are **separate deployments** with separate databases, secrets an
 for each. Details for the mail servers and the AI model server are in [mail-servers.md](mail-servers.md) and
 [ai-server.md](ai-server.md); every setting is explained in [`services/core-api/.env.example`](../../services/core-api/.env.example).
 
+**Everything on one server behind NGINX Proxy Manager, with Stalwart for mail:** use the root `docker-compose.yml` and
+[docker-compose.md](docker-compose.md) instead.
+
 ## What runs where
 
 | Part | What it is | Image / package |

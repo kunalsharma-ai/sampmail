@@ -1,0 +1,121 @@
+# SampMail with Docker Compose
+
+One server, with NGINX Proxy Manager in front and your existing Stalwart as the mail server. The files are
+[`docker-compose.yml`](../../docker-compose.yml), [`.env.example`](../../.env.example) and
+[`infrastructure/gateway`](../../infrastructure/gateway).
+
+```
+Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-email ──(samp-email)──> web, api
+                                                                                      api ──> postgres
+                                                                                      api ── 465 ──> Stalwart
+```
+
+- No service publishes a port. `samp-email` is the only container on `publicweb`.
+- The `samp-email` network is private. Containers on it can make outgoing connections (DNS checks, Razorpay, webhooks).
+  It isn't Docker's `internal: true`, which would block those.
+- Nothing here uses port 25. SampMail hands outgoing mail to Stalwart on 465 or 587, signed in and encrypted.
+- Memory limits: gateway 256 MB, web 128 MB, API 2 GB, PostgreSQL 4 GB.
+
+## Deploy
+
+1. **Point two host names at the server** in DNS: one for the web app and one for the API.
+
+2. **Get the code and fill in the settings.** Compose stops and names the setting if a required one is empty.
+   ```bash
+   git clone https://github.com/kunalsharma-ai/sampmail.git && cd sampmail
+   cp .env.example .env && chmod 600 .env
+   openssl rand -hex 32       # POSTGRES_PASSWORD
+   openssl rand -base64 32    # SAMPMAIL_SECRET_KEY: keep a copy off this server
+   nano .env
+   ```
+
+3. **Create a Stalwart account for SampMail** (`SMTP_RELAY_USER`, `SMTP_RELAY_PASS`), for example
+   `sampmail-relay@yourdomain.com`. SampMail sends as many addresses, so this one account must be allowed to send from
+   addresses that aren't its own. Otherwise Stalwart answers `501 5.5.4 You are not allowed to send from this address`.
+   In Stalwart's SMTP **AUTH stage** settings, change **Must match sender** (`mustMatchSender`) to:
+
+   | If | Then |
+   |---|---|
+   | `authenticated_as == 'sampmail-relay@yourdomain.com'` | `false` |
+   | else | `true` |
+
+   Every other account can still only send as itself. These names are from Stalwart 1.3; older versions differ.
+
+4. **Start SampMail.** This creates the `samp-email` network. `publicweb` must already exist.
+   ```bash
+   docker compose up -d --build
+   docker compose ps            # all four become healthy
+   ```
+
+5. **Join Stalwart to the `samp-email` network.** Use your Stalwart container's name (`docker ps`) and your `MAIL_HOST`:
+   ```bash
+   docker network connect --alias samp-email-stalwart --alias smtp.yourdomain.com samp-email email-email-1
+   ```
+   The second alias must equal `MAIL_HOST`, so the API reaches Stalwart directly and its certificate still matches.
+   The command doesn't restart Stalwart. To keep it after Stalwart is recreated, add this to Stalwart's own compose file:
+   ```yaml
+   services:
+     email:                     # the Stalwart service
+       networks:
+         default:               # keep the networks it already has
+         samp-email: { aliases: [samp-email-stalwart, smtp.yourdomain.com] }
+   networks:
+     samp-email: { external: true }
+   ```
+
+6. **Add two Proxy Hosts in NGINX Proxy Manager**, for `WEB_HOST` and `API_HOST`. For both: scheme `http`, forward
+   host `samp-email`, port `80`, your SSL certificate, Force SSL on. For the API host add this under Advanced, for
+   the larger imports:
+   ```
+   client_max_body_size 64m;
+   ```
+
+7. **Check it.** `https://API_HOST/health` answers `"ok":true`, and `https://WEB_HOST` opens SampMail. Create the first
+   account there, add a domain, publish the DNS records it shows, and send a test email.
+
+## Certificates
+
+HTTPS certificates stay in NGINX Proxy Manager. Stalwart keeps using the certificate folder it shares with NGINX Proxy
+Manager. Set `MAIL_CERTS_DIR` to the same folder and the API gets it read-only at `/certs`. The API needs it only for
+its own SMTP service for applications (`SMTP_SUBMISSION_PORT`, `SMTP_TLS_KEY_FILE`, `SMTP_TLS_CERT_FILE`), which is off
+unless you set those. The API runs as user 1000, which must be able to read the key file.
+
+## Mail apps (465, 587, 993, 995)
+
+**To start with, change nothing:** Stalwart keeps publishing its own ports, as it does today.
+
+The gateway can also carry these ports, for Streams in NGINX Proxy Manager. TLS passes through to Stalwart, so leave
+the stream's SSL certificate empty. Two things to know before switching:
+
+- **Port clash:** Stalwart must stop publishing 465, 587 and 993 before NGINX Proxy Manager can publish them. Mail apps
+  are cut off in between.
+- **Visitors' addresses:** through a plain stream, Stalwart sees every visitor as the gateway. After too many wrong
+  passwords from one person, its automatic blocking would block everyone. Pass the real addresses on instead:
+  1. In Stalwart add listeners on 10465 (SMTP, implicit TLS), 10587 (SMTP, STARTTLS), 10993 (IMAP, implicit TLS) and
+     10995 (POP3, implicit TLS). On each, set **Override proxy networks** to the `samp-email` network's range
+     (`docker network inspect samp-email`).
+  2. Make NGINX Proxy Manager send the PROXY protocol (`proxy_protocol on;`) on these streams. This has to be added
+     to its custom NGINX configuration, and it affects every stream that file covers.
+  3. Set `MAIL_PROXY_PROTOCOL=on` in `.env`, run `docker compose up -d`, then add the four streams to `samp-email`.
+
+## What works with Stalwart
+
+| Feature | State |
+|---|---|
+| All sending (API, codes, campaigns, automations) | Works through Stalwart |
+| Webmail for mailboxes that exist in Stalwart | Set `WEBMAIL_IMAP_HOST` and `WEBMAIL_SMTP_HOST` to `MAIL_HOST` |
+| Mailboxes and aliases created in SampMail | Not connected yet: create them in Stalwart too |
+| Bounce reports, shared inboxes | Not connected yet |
+| Spam filtering | Stalwart's own |
+
+## Day to day
+
+```bash
+git pull && docker compose up -d --build                                                  # update
+docker compose logs -f api                                                                # logs
+docker compose exec -T postgres pg_dump -U sampmail -Fc sampmail_core > sampmail.dump     # back up the database
+docker compose down                                                                       # stop; data is kept
+```
+
+Never run `docker compose down -v`: it deletes the database. `docker compose down` can't remove the network while
+Stalwart is on it, which is harmless.
