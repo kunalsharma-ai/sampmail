@@ -64,7 +64,7 @@ jobs:
           docker run -d --name api --network host \
             -e DATABASE_URL=postgres://postgres:ci@127.0.0.1:5432/sampmail_core -e MIGRATE_ON_START=true \
             -e SAMPMAIL_SECRET_KEY="$(openssl rand -base64 32)" -e MAIL_SPF_INCLUDE=_spf.mail.example.com \
-            -e MAIL_MX_HOSTS=mx1.mail.example.com -e MAIL_DMARC_REPORT_TO=dmarc@mail.example.com -e PORT=4000 \
+            -e MAIL_MX_HOSTS=mx1.mail.example.com -e PORT=4000 \
             sampmail-core-api
           docker run -d --name web -p 8080:8080 sampmail-web
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/health && break; sleep 2; done
@@ -142,7 +142,7 @@ jobs:
           npm run migrate
           psql "$DATABASE_URL" -c "CREATE ROLE sampmail_mail LOGIN PASSWORD 'mail-ci-pw'; GRANT SELECT ON mail_domains, mail_users, mail_alias_map, mail_sender_logins, mail_shared_inboxes TO sampmail_mail;"
           SAMPMAIL_SECRET_KEY="$(openssl rand -base64 32)" RELAY_INBOUND_TOKEN="$RELAY_TOKEN" PORT=4000 \
-            MAIL_SPF_INCLUDE=_spf.ci.sampmail.test MAIL_MX_HOSTS="$(hostname -f)" MAIL_DMARC_REPORT_TO=dmarc@ci.sampmail.test \
+            MAIL_SPF_INCLUDE=_spf.ci.sampmail.test MAIL_MX_HOSTS="$(hostname -f)" \
             nohup node dist/src/main.js > /tmp/api.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4000/health && break; sleep 2; done
       - name: Seed a domain, mailbox and alias
@@ -229,7 +229,7 @@ jobs:
           mkdir -p /tmp/loadmail
           PORT=2526 MAIL_DIR=/tmp/loadmail nohup node apps/cloud-web/e2e/smtp-sink.mjs > /tmp/sink.log 2>&1 &
           cd services/core-api
-          MIGRATE_ON_START=true PORT=4000 MAIL_SPF_INCLUDE=_spf.load.invalid MAIL_MX_HOSTS=mx.load.invalid MAIL_DMARC_REPORT_TO=dmarc@load.invalid \
+          MIGRATE_ON_START=true PORT=4000 MAIL_SPF_INCLUDE=_spf.load.invalid MAIL_MX_HOSTS=mx.load.invalid \
             SMTP_RELAY_HOST=127.0.0.1 SMTP_RELAY_PORT=2526 SMTP_RELAY_TLS=none nohup node dist/src/main.js > /tmp/api.log 2>&1 &
           for i in $(seq 60); do curl -sf http://127.0.0.1:4000/health && break; sleep 1; done
       - name: Load test

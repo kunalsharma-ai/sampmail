@@ -8,11 +8,12 @@ import { api, ApiError } from "@/lib/api";
 import { inr, money } from "@/lib/money";
 import { InfoButton } from "@/components/InfoButton";
 import { AiModelsTab } from "./LiveAdminAi";
+import { SellerTab } from "./LiveAdminSeller";
 import { PlatformProviders } from "./LiveProviders";
 
 /** Live super admin for SampMail's platform team (PLATFORM_ADMIN_EMAILS with MFA), on Cloud and Core. */
 
-type Tab = "overview" | "orgs" | "people" | "features" | "ai" | "prices" | "payments" | "invoices" | "resellers" | "providers" | "staff";
+type Tab = "overview" | "orgs" | "people" | "features" | "ai" | "prices" | "seller" | "payments" | "invoices" | "resellers" | "providers" | "staff";
 interface Overview {
   product: "cloud" | "core";
   counts: { organisations: number; suspended: number; users: number; users_mfa: number; mailboxes: number; domains: number; modules: number };
@@ -22,10 +23,11 @@ interface Overview {
   billing: { trialing: number; paying: number; overdue: number; mrr_paise: number; open_paise: number; overdue_paise: number; paid30_paise: number; resellers_pending: number; usd?: { mrr_cents: number; open_cents: number; overdue_cents: number; paid30_cents: number } } | null;
 }
 interface OrgRow { id: string; name: string; slug: string; created_at: string; suspended_at: string | null; suspended_reason: string | null; reseller: string | null; plan_id: string | null; plan_status: string | null; seats: number | null; members: number; mailboxes: number; sent30d: number; owner_email: string | null }
+interface OrgDomain { id: string; name: string; verified_at: string | null; dmarc_report_to: string | null; dmarc_report_permission: { type: string; host: string; value: string } | null }
 interface OrgDetail extends Omit<OrgRow, "members" | "mailboxes"> {
   require_mfa: boolean; is_reseller: boolean;
   members: { id: string; email: string; name: string; role: string; mfa: boolean; disabled_at: string | null }[];
-  domains: { id: string; name: string; verified_at: string | null }[];
+  domains: OrgDomain[];
   modules: { id: string; slug: string; name: string; from_email: string; paused_at: string | null; sent24h: number }[];
   invoices: { id: string; number: string; status: string; currency: string; total_paise: number; issued_at: string; due_at: string }[];
   audit: { action: string; target: string | null; at: string; actor: string | null }[];
@@ -56,7 +58,7 @@ export function LiveAdmin() {
   const tabs: [Tab, string][] = [["overview", "Overview"], ["orgs", "Organisations"], ["people", "People"]];
   if (has("platform.features")) tabs.push(["features", "Features"]);
   if (has("platform.infrastructure")) tabs.push(["ai", "AI models"]);
-  if (cloud && has("platform.billing")) tabs.push(["prices", "Plans and prices"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
+  if (cloud && has("platform.billing")) tabs.push(["prices", "Plans and prices"], ["seller", "Seller and payments"], ["payments", "Payments to confirm"], ["invoices", "Unpaid invoices"], ["resellers", "Resellers"]);
   tabs.push(["providers", "Hosting providers"]);
   tabs.push(["staff", "Platform team"]);
   return (
@@ -76,6 +78,7 @@ export function LiveAdmin() {
         {tab === "features" && <Features />}
         {tab === "ai" && <AiModelsTab />}
         {tab === "prices" && <Prices />}
+        {tab === "seller" && <SellerTab />}
         {tab === "payments" && <Payments />}
         {tab === "invoices" && <Invoices />}
         {tab === "resellers" && <Resellers onChange={load} />}
@@ -245,7 +248,7 @@ function OrgView({ id, cloud, onBack }: { id: string; cloud: boolean; onBack: ()
           <b>People</b>
           {d.members.map((m) => <div key={m.id} className="flex gap-2 text-[14px]"><span className="flex-1">{m.name} <span className="muted">{m.email}</span></span><span className="chip">{m.role}</span>{!m.mfa && <span className="chip tone-warn">No MFA</span>}{m.disabled_at && <span className="chip tone-danger">Disabled</span>}</div>)}
           <b className="mt-2">Domains</b>
-          {d.domains.length ? d.domains.map((x) => <div key={x.id} className="text-[14px]">{x.name} <span className={x.verified_at ? "tone-ok" : "muted"}>{x.verified_at ? "verified" : "not verified"}</span></div>) : <span className="muted text-[14px]">None</span>}
+          {d.domains.length ? d.domains.map((x) => <DomainReports key={x.id} d={x} onSave={(reportTo) => act("PUT", `/domains/${x.id}/dmarc-reports`, { reportTo }, reportTo ? `DMARC reports for ${x.name} go to ${reportTo}. Update its DMARC record.` : `${x.name}'s DMARC record no longer asks for reports. Update it in DNS.`)} />) : <span className="muted text-[14px]">None</span>}
           <b className="mt-2">Senders</b>
           {d.modules.length ? d.modules.map((x) => <div key={x.id} className="text-[14px]">{x.name} <span className="muted">{x.from_email} · {n(x.sent24h)} in 24 h{x.paused_at ? " · paused" : ""}</span></div>) : <span className="muted text-[14px]">None</span>}
         </section>
@@ -254,6 +257,22 @@ function OrgView({ id, cloud, onBack }: { id: string; cloud: boolean; onBack: ()
         <section className="glass p-5 grid gap-1"><b>Invoices</b>{d.invoices.map((i) => <div key={i.id} className="text-[14px] flex gap-3"><span className="mono">{i.number}</span><span>{day(i.issued_at)}</span><span className="flex-1">{money(i.total_paise, i.currency)}</span><span className="chip">{i.status}</span></div>)}</section>
       )}
       <section className="glass p-5 grid gap-1" aria-label="Recent activity"><b>Recent activity</b>{d.audit.map((a, i) => <div key={i} className="text-[13px] flex gap-3"><span className="muted w-[130px] shrink-0">{when(a.at)}</span><span className="mono">{a.action}</span><span className="muted">{a.target}{a.actor ? ` · ${a.actor}` : ""}</span></div>)}</section>
+    </div>
+  );
+}
+
+/** A domain and the mailbox that gets its DMARC reports. */
+function DomainReports({ d, onSave }: { d: OrgDomain; onSave: (reportTo: string | null) => Promise<void> }) {
+  const [to, setTo] = useState(d.dmarc_report_to ?? "");
+  const id = `pa-dmarc-${d.id}`, p = d.dmarc_report_permission;
+  return (
+    <div className="grid gap-1 text-[14px] pb-2">
+      <div>{d.name} <span className={d.verified_at ? "tone-ok" : "muted"}>{d.verified_at ? "verified" : "not verified"}</span></div>
+      <form className="flex gap-2 items-end flex-wrap" onSubmit={(e) => { e.preventDefault(); void onSave(to.trim() || null); }} aria-label={`DMARC reports for ${d.name}`}>
+        <div className="field flex-1 min-w-[200px]"><label htmlFor={id}>Send DMARC reports to</label><input id={id} type="email" className="input" value={to} onChange={(e) => setTo(e.target.value)} placeholder={`dmarc@${d.name} (empty: no reports)`} /></div>
+        <button className="btn" disabled={to.trim().toLowerCase() === (d.dmarc_report_to ?? "")}>Save</button>
+      </form>
+      {p && <p className="m-0 text-[13px]">This mailbox is on another domain, so that domain must allow it. Until it publishes this record, most receivers send no reports: <span className="mono break-all">{p.type} {p.host} = {p.value}</span></p>}
     </div>
   );
 }

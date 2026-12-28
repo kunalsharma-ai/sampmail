@@ -1,16 +1,17 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, Headers, HttpCode, Inject, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Get, Headers, HttpCode, Injectable, Logger, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, ServiceUnavailableException, UnauthorizedException } from "@nestjs/common";
 import type { Request } from "express";
 import type pg from "pg";
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
-import { CONFIG, type Config } from "../config.js";
+import type { Seller } from "../config.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
 import { BillingService, settleInvoice } from "./billing.js";
+import type { GatewayPayment } from "./gateway.js";
 import { paymentMethods } from "./payment-methods.js";
+import { BillingSettings } from "./settings.js";
 
 /**
  * Paying invoices three ways:
@@ -22,70 +23,6 @@ import { paymentMethods } from "./payment-methods.js";
  * Nothing is marked paid until money is confirmed: a claim is only "waiting for confirmation".
  */
 
-// --- Gateways -------------------------------------------------------------------------------------------------------
-
-export interface GatewayPayment { id: string; orderId: string | null; amountPaise: number; currency: string; status: "captured" | "authorized" | "failed" | "other" }
-/** What SampMail needs from a payment gateway. Razorpay today; another gateway is a new class. */
-export interface PaymentGateway {
-  readonly name: string;
-  /** Public key the browser's checkout uses. */
-  readonly publicKey: string;
-  createOrder(amountPaise: number, receipt: string, notes: Record<string, string>, currency?: string): Promise<{ id: string }>;
-  /** Checks the signature the browser checkout hands back after paying. */
-  checkoutSignatureValid(orderId: string, paymentId: string, signature: string): boolean;
-  /** Asks the gateway itself, and captures an authorised payment. */
-  confirm(paymentId: string, expectedPaise: number, currency?: string): Promise<GatewayPayment>;
-  webhookSignatureValid(body: Buffer, signature: string): boolean;
-  /** Reads a webhook into the payment it's about, if it's one SampMail acts on. */
-  parseWebhook(body: Buffer): GatewayPayment | null;
-}
-
-const hmacHex = (secret: string, data: string | Buffer) => createHmac("sha256", secret).update(data).digest("hex");
-const sameHex = (a: string, b: string) => a.length === b.length && /^[0-9a-f]+$/i.test(a) && timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
-
-export class RazorpayGateway implements PaymentGateway {
-  readonly name = "razorpay";
-  constructor(private c: NonNullable<Config["payments"]>) {}
-  get publicKey() { return this.c.keyId; }
-
-  private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await fetch(`${this.c.apiUrl}/v1${path}`, {
-      method, signal: AbortSignal.timeout(15_000),
-      headers: { authorization: `Basic ${Buffer.from(`${this.c.keyId}:${this.c.keySecret}`).toString("base64")}`, "content-type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const data = await res.json().catch(() => null) as any;
-    if (!res.ok) throw new Error(data?.error?.description ?? `Razorpay answered ${res.status}`);
-    return data as T;
-  }
-  private read(p: any): GatewayPayment {
-    return { id: p.id, orderId: p.order_id ?? null, amountPaise: Number(p.amount), currency: p.currency, status: p.status === "captured" ? "captured" : p.status === "authorized" ? "authorized" : p.status === "failed" ? "failed" : "other" };
-  }
-  async createOrder(amountPaise: number, receipt: string, notes: Record<string, string>, currency = "INR") {
-    return this.call<{ id: string }>("POST", "/orders", { amount: amountPaise, currency, receipt: receipt.slice(0, 40), notes });
-  }
-  checkoutSignatureValid(orderId: string, paymentId: string, signature: string) {
-    return sameHex(hmacHex(this.c.keySecret, `${orderId}|${paymentId}`), signature);
-  }
-  async confirm(paymentId: string, expectedPaise: number, currency = "INR") {
-    let p = this.read(await this.call("GET", `/payments/${encodeURIComponent(paymentId)}`));
-    if (p.status === "authorized" && p.amountPaise === expectedPaise && p.currency === currency) p = this.read(await this.call("POST", `/payments/${encodeURIComponent(paymentId)}/capture`, { amount: expectedPaise, currency }));
-    return p;
-  }
-  webhookSignatureValid(body: Buffer, signature: string) {
-    return !!this.c.webhookSecret && sameHex(hmacHex(this.c.webhookSecret, body), signature);
-  }
-  parseWebhook(body: Buffer) {
-    const e = JSON.parse(body.toString("utf8"));
-    if (!["payment.captured", "order.paid", "payment.failed"].includes(e.event)) return null;
-    const p = e.payload?.payment?.entity;
-    return p ? this.read(p) : null;
-  }
-}
-
-export const PAYMENT_GATEWAY = Symbol("PAYMENT_GATEWAY");
-export const gatewayFor = (config: Config): PaymentGateway | null => (config.payments?.gateway === "razorpay" ? new RazorpayGateway(config.payments) : null);
-
 // --- Service --------------------------------------------------------------------------------------------------------
 
 type InvoiceRow = { id: string; org_id: string; number: string; status: string; total_paise: string | number; currency: string; buyer: { legalName: string; email: string } };
@@ -95,7 +32,7 @@ const UTR = /^[A-Za-z0-9]{6,30}$/;
 export class PaymentsService {
   private log = new Logger("Payments");
   constructor(private db: Db, private audit: AuditService, private access: AccessService, private billing: BillingService,
-    @Inject(CONFIG) private config: Config, @Inject(PAYMENT_GATEWAY) private gateway: PaymentGateway | null) {}
+    private settings: BillingSettings) {}
 
   private async invoiceFor(user: AuthUser, orgId: string, id: string) {
     await this.access.require(user, orgId, CAN.manageBilling);
@@ -108,23 +45,23 @@ export class PaymentsService {
   }
 
   /** The UPI payment link the QR code holds (NPCI's upi://pay format). */
-  upiUri(i: InvoiceRow) {
-    const s = this.config.seller!;
+  upiUri(s: Seller, i: InvoiceRow) {
     const q = [["pa", s.upiId!], ["pn", s.legalName.slice(0, 50)], ["am", (Number(i.total_paise) / 100).toFixed(2)], ["cu", "INR"], ["tn", `Invoice ${i.number}`]];
     return "upi://pay?" + q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   }
 
   async options(user: AuthUser, orgId: string, id: string) {
     const i = await this.invoiceFor(user, orgId, id);
-    const m = paymentMethods(this.config, i.currency);
+    const seller = await this.settings.seller(), gateway = await this.settings.gateway();
+    const m = paymentMethods(seller, gateway, i.currency);
     const payments = (await this.db.query(
       `SELECT id, method, status, amount_paise::int, reference, note, reject_reason, gateway_payment_id, created_at, decided_at
          FROM payments WHERE invoice_id = $1 AND status <> 'created' ORDER BY created_at DESC`, [id])).rows;
     return {
       invoice: { id: i.id, number: i.number, status: i.status, totalPaise: Number(i.total_paise), currency: i.currency },
       methods: m.methods,
-      online: m.online && this.gateway ? { gateway: this.gateway.name } : null,
-      upi: m.upi && i.status === "open" ? { ...m.upi, uri: this.upiUri(i) } : m.upi,
+      online: m.online,
+      upi: m.upi && i.status === "open" ? { ...m.upi, uri: this.upiUri(seller!, i) } : m.upi,
       bank: m.bank,
       payments,
       waiting: payments.some((p) => p.status === "claimed"),
@@ -135,7 +72,7 @@ export class PaymentsService {
   async claim(user: AuthUser, orgId: string, id: string, b: z.infer<typeof ClaimBody>, ip: string | null) {
     const i = await this.invoiceFor(user, orgId, id);
     this.requireOpen(i);
-    const m = paymentMethods(this.config, i.currency);
+    const m = paymentMethods(await this.settings.seller(), await this.settings.gateway(), i.currency);
     if (!m.methods.includes(b.method)) throw new BadRequestException({ error: "method_unavailable", message: "That way of paying isn't offered." });
     const ref = b.reference.replace(/\s+/g, "").toUpperCase();
     if (!UTR.test(ref) || (b.method === "upi" && !/^\d{12}$/.test(ref))) {
@@ -155,13 +92,14 @@ export class PaymentsService {
 
   // Online ----------------------------------------------------------------------------------------------------------
 
-  private requireGateway() {
-    if (!this.gateway || !this.config.seller) throw new ServiceUnavailableException({ error: "online_unavailable", message: "Online payment isn't set up on this server. Pay by UPI or bank transfer." });
-    return this.gateway;
+  private async requireOnline() {
+    const g = await this.settings.gateway(), seller = await this.settings.seller();
+    if (!g || !seller) throw new ServiceUnavailableException({ error: "online_unavailable", message: "Online payment isn't set up on this server. Pay by UPI or bank transfer." });
+    return { g, seller };
   }
 
   async startOnline(user: AuthUser, orgId: string, id: string, ip: string | null) {
-    const g = this.requireGateway();
+    const { g, seller } = await this.requireOnline();
     const i = await this.invoiceFor(user, orgId, id);
     this.requireOpen(i);
     let order;
@@ -172,7 +110,7 @@ export class PaymentsService {
     await this.audit.record({ orgId, actorId: user.id, action: "billing.online_started", target: i.number, detail: { gateway: g.name, order: order.id }, ip });
     return {
       gateway: g.name, key: g.publicKey, orderId: order.id, amountPaise: Number(i.total_paise), currency: i.currency,
-      name: this.config.seller!.legalName, description: `Invoice ${i.number}`, prefill: { name: i.buyer.legalName, email: i.buyer.email },
+      name: seller.legalName, description: `Invoice ${i.number}`, prefill: { name: i.buyer.legalName, email: i.buyer.email },
     };
   }
 
@@ -197,7 +135,7 @@ export class PaymentsService {
   }
 
   async verifyOnline(user: AuthUser, orgId: string, id: string, b: z.infer<typeof VerifyBody>, ip: string | null) {
-    const g = this.requireGateway();
+    const { g } = await this.requireOnline();
     const i = await this.invoiceFor(user, orgId, id);
     const p = await this.db.one("SELECT gateway_order_id FROM payments WHERE invoice_id = $1 AND gateway_order_id = $2", [i.id, b.orderId]);
     if (!p || !g.checkoutSignatureValid(b.orderId, b.paymentId, b.signature)) throw new BadRequestException({ error: "payment_unverified", message: "SampMail couldn't verify that payment. If money left your account, contact SampMail billing with the payment ID." });
@@ -212,7 +150,7 @@ export class PaymentsService {
 
   /** Gateway webhook: payments confirmed even if the person closed the page. Signed with the webhook secret. */
   async webhook(body: unknown, signature: string | undefined) {
-    const g = this.gateway;
+    const g = await this.settings.gateway();
     if (!g || !Buffer.isBuffer(body)) throw new NotFoundException();
     if (!signature || !g.webhookSignatureValid(body, signature)) throw new UnauthorizedException({ error: "bad_signature", message: "Signature doesn't match." });
     const gp = g.parseWebhook(body);

@@ -37,7 +37,7 @@ before(async () => {
   const relayPort = (relay.server.address() as AddressInfo).port;
   const cfg = (sub: Config["smtpSubmission"]): Config => ({
     databaseUrl: url, secretKey: KEY, port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: relayPort, tls: "none" }, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, smtpSubmission: sub,
   });
   db = new pg.Client({ connectionString: url }); await db.connect();

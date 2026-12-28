@@ -301,7 +301,7 @@ recipient_delimiter = +
 ```
 
 ## For the hosting team
-Set `MAIL_SPF_INCLUDE`, `MAIL_MX_HOSTS` and, if you want DMARC reports, `MAIL_DMARC_REPORT_TO` to the real mail servers, and `SMTP_RELAY_*` to the Postfix relay that should take outgoing mail. These are the values customers are told to publish in DNS. See `.env.example`.
+Set `MAIL_SPF_INCLUDE` and `MAIL_MX_HOSTS` to the real mail servers, and `SMTP_RELAY_*` to the Postfix relay that should take outgoing mail. These are the values customers are told to publish in DNS. The mailbox for DMARC reports is set per domain in Super Admin. See `.env.example`.
 
 ```bash
 cp .env.example .env          # fill in; SAMPMAIL_SECRET_KEY = openssl rand -base64 32

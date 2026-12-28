@@ -38,7 +38,7 @@ before(async () => {
   if (hasDovecot) dovecot = await startDovecot(url, { master: MASTER });
   const cfg = (full: boolean): Config => ({
     databaseUrl: url, secretKey: KEY, port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: full ? { host: "127.0.0.1", port: (relay.server.address() as AddressInfo).port, tls: "none" } : null,
     bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
     webmail: { imap: { host: "127.0.0.1", port: dovecot?.port ?? 1, tls: "none" }, smtp: { host: "127.0.0.1", port: 1, tls: "none" }, rejectUnauthorized: true,

@@ -20,10 +20,11 @@ before(async () => {
   await rzp.start();
   const config: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 6), port: 0, product: "cloud", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
     seller: { legalName: "Frequent Research Fieldwork Solutions Pvt Ltd", gstin: "07AAACB5343E1Z3", address: "New Delhi 110001", stateCode: "07", email: "billing@sampmail.example", invoicePrefix: "SM", bankDetails: "HDFC Bank, A/c 50200012345678, IFSC HDFC0000001", upiId: "frequentresearch@hdfcbank" },
     payments: { gateway: "razorpay", keyId: rzp.keyId, keySecret: rzp.keySecret, webhookSecret: rzp.webhookSecret, apiUrl: rzp.url },
+    razorpayApiUrl: rzp.url,
     platformAdmins: ["ops@sampmail.example"],
   };
   db = new pg.Client({ connectionString: url }); await db.connect();
@@ -177,4 +178,38 @@ test("a rejected claim tells the customer why, and an overdue organisation comes
   assert.equal((await db.query("SELECT status FROM subscriptions WHERE org_id = $1", [S.org])).rows[0].status, "active");
   const actions = (await db.query("SELECT action FROM audit_events WHERE org_id = $1 AND action LIKE 'billing.%'", [S.org])).rows.map((r) => r.action);
   for (const a of ["billing.payment_claimed", "billing.payment_rejected", "billing.invoice_paid", "billing.online_started"]) assert.ok(actions.includes(a), a);
+});
+
+test("Super Admin replaces the server's seller and Razorpay settings, with secrets sealed", async () => {
+  const PATH = "/platform/billing-settings", admin = (await db.query("SELECT id FROM users WHERE email = 'ops@sampmail.example'")).rows[0];
+  assert.ok(admin, "signed up in an earlier test");
+  assert.equal((await call("GET", PATH, S.owner)).status, 403);
+  const before = (await call("GET", PATH, S.ops)).body;
+  assert.equal(before.savedHere, false); assert.equal(before.razorpay.keyId, "rzp_test_sampmail"); assert.equal(before.razorpay.webhookSecretSet, true);
+  assert.ok(!JSON.stringify(before).includes(rzp.keySecret), "secrets are never sent back");
+
+  const seller = { legalName: "New Seller Pvt Ltd", gstin: "27aapfu0939f1zv", address: "Pune 411001", email: "bills@seller.example", invoicePrefix: "NS", bankDetails: "", upiId: "", lut: "" };
+  assert.equal((await call("PUT", PATH, S.ops, { seller: { ...seller, gstin: "123" }, razorpay: null })).status, 400);
+  assert.equal((await call("PUT", PATH, S.ops, { seller, razorpay: { keyId: "rzp_test_another" } })).status, 400, "a new key needs its own secret");
+
+  // The same key with an empty secret keeps the server's secret, so online payment goes on working.
+  const kept = await call("PUT", PATH, S.ops, { seller, razorpay: { keyId: rzp.keyId, keySecret: "" } });
+  assert.equal(kept.status, 200, JSON.stringify(kept.body));
+  assert.equal(kept.body.savedHere, true); assert.equal(kept.body.seller.stateCode, "27");
+  const stored = (await db.query("SELECT razorpay_secret_enc, razorpay_webhook_enc FROM platform_billing_settings")).rows[0];
+  assert.match(stored.razorpay_secret_enc, /^v1\./); assert.match(stored.razorpay_webhook_enc, /^v1\./);
+  const audit = (await db.query("SELECT detail FROM audit_events WHERE action = 'platform.billing_settings_saved'")).rows;
+  assert.equal(audit.length, 1); assert.ok(!JSON.stringify(audit).includes(rzp.keySecret));
+
+  const inv = await newInvoice();
+  const row = (await db.query("SELECT number, seller FROM invoices WHERE id = $1", [inv])).rows[0];
+  assert.match(row.number, /^NS\//); assert.equal(row.seller.legalName, "New Seller Pvt Ltd");
+  assert.deepEqual((await call("GET", `/orgs/${S.org}/billing`, S.owner)).body.payment.methods, ["online"], "no UPI ID or bank details any more");
+  const start = (await call("POST", `/orgs/${S.org}/billing/invoices/${inv}/online`, S.owner)).body;
+  assert.equal(start.name, "New Seller Pvt Ltd");
+  assert.equal((await call("POST", `/orgs/${S.org}/billing/invoices/${inv}/online/verify`, S.owner, rzp.pay(start.orderId))).body.paid, true);
+
+  // Switched off in Super Admin: the server's own Razorpay keys don't come back.
+  assert.equal((await call("PUT", PATH, S.ops, { seller, razorpay: null })).body.razorpay, null);
+  assert.deepEqual((await call("GET", `/orgs/${S.org}/billing`, S.owner)).body.payment.methods, []);
 });

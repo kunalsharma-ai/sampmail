@@ -64,7 +64,7 @@ before(async () => {
   webBase = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
   const config: Config = {
     databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" },
     bounceDomain: "bounce.mail.example.com", relayInboundToken: null, allowPrivateWebhooks: true,
     rspamd: { url: webBase, password: null },

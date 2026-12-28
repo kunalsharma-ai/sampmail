@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkAll, checkDkim, checkDmarc, checkMx, checkOwnership, checkSpf, recordsFor, type DomainDnsSpec } from "../../src/domains/dns-checker.js";
+import { checkAll, checkDkim, checkDmarc, checkMx, checkOwnership, checkSpf, dmarcReportPermission, recordsFor, type DomainDnsSpec } from "../../src/domains/dns-checker.js";
 import { FakeDns } from "../fake-dns.js";
 
 const spec: DomainDnsSpec = {
@@ -88,4 +88,11 @@ test("SPF can name the sending server, and DMARC needs no report address", async
   assert.match((await checkSpf(dns, direct)).fix!, /^Add a:mail\.example\.com before/);
   dns.txt.set("example.in", [["v=spf1 include:_spf.google.com A:Mail.Example.com ~all"]]);
   assert.equal((await checkSpf(dns, direct)).status, "pass");
+});
+
+test("DMARC reports to another domain need that domain's permission", () => {
+  assert.deepEqual(dmarcReportPermission("acme.in", "reports@fr.example"), { type: "TXT", host: "acme.in._report._dmarc.fr.example", value: "v=DMARC1" });
+  for (const same of [null, "d@acme.in", "d@mail.acme.in"]) assert.equal(dmarcReportPermission("acme.in", same), null);
+  assert.equal(dmarcReportPermission("mail.acme.in", "d@acme.in"), null);
+  assert.ok(dmarcReportPermission("acme.in", "d@notacme.in"), "a similar name is another domain");
 });

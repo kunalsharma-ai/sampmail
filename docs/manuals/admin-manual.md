@@ -204,10 +204,11 @@ Accounts listed in `PLATFORM_ADMIN_EMAILS` are super admins. **Super Admin → P
 **Super Admin** sections:
 
 - **Overview**: mail in the last 24 hours, emails per day, busiest senders, unpaid invoices, recent activity.
-- **Organisations**: search, open, see members and usage, **suspend** an organisation (stops sign-in and sending) or restore it.
+- **Organisations**: search, open, see members and usage, **suspend** an organisation (stops sign-in and sending) or restore it. Under **Domains**, set the mailbox that gets each domain's DMARC reports; the domain's DMARC record then has to be updated in DNS.
 - **People**: find any account and see its organisations and MFA status. **Reset** turns off someone's two-step sign-in (Security Administrator or super admin); every organisation they belong to sees the reset in its audit log.
 - **Features**: switch features on and off for the platform and per plan with the coloured toggles.
 - **Plans and prices** (Cloud): set prices for each plan and add-on (US$ and ₹). Changes apply to new invoices.
+- **Seller and payments** (Cloud): the legal name, GSTIN and address on invoices, and the ways to pay: bank transfer, UPI and Razorpay. Secrets are stored encrypted and never shown again.
 - **Payments to confirm**: confirm bank transfers and UPI payments. **Unpaid invoices** lists what is owed.
 - **Hosting providers**: the providers offered in **Create a mail server**, with their regions, port 25 policy, reverse DNS help and the inputs the wizard asks for (add your own, such as a server ID; mark them required). Switch a provider off to stop offering it; one with servers can't be deleted. Details: [server-wizard.md](../infrastructure/server-wizard.md#hosting-providers).
 - **Resellers**, **AI models** (section 16) and **Platform team** (section 14).

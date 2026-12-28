@@ -43,7 +43,7 @@ Minimum settings:
 ```
 DATABASE_URL=postgres://…   SAMPMAIL_SECRET_KEY=…   SAMPMAIL_PRODUCT=core|cloud   PORT=4000
 CORS_ORIGINS=https://app.mail.example.com   WEB_APP_URL=https://app.mail.example.com   PUBLIC_API_URL=https://api.mail.example.com
-MAIL_SPF_INCLUDE=…   MAIL_MX_HOSTS=…   MAIL_DMARC_REPORT_TO=… (optional)   TRUST_PROXY=<load balancer hops or subnet>
+MAIL_SPF_INCLUDE=…   MAIL_MX_HOSTS=…   TRUST_PROXY=<load balancer hops or subnet>
 ```
 
 Put it behind a load balancer that ends TLS. Ports: 4000 (HTTP API), and `SMTP_SUBMISSION_PORT` (587) if apps send over SMTP. `/health` answers `{"ok":true}` when the database is reachable.
@@ -77,7 +77,7 @@ Each feature stays off, and says so in the app, until its settings are present.
 | Campaigns (one-click unsubscribe) | `PUBLIC_API_URL` | `/v1/unsubscribe` must be reachable without signing in. |
 | Single sign-on | `PUBLIC_API_URL` | OpenID Connect providers return to `/v1/auth/sso/callback`; SAML providers post to `/v1/auth/saml/<org>/acs`. |
 | Provisioning (SCIM) | `PUBLIC_API_URL` | Providers call `/v1/scim/v2`. Allow `PATCH` and bodies up to 1 MB on that path at the load balancer. |
-| Billing and invoices (Cloud) | `SELLER_LEGAL_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_EMAIL`, `INVOICE_PREFIX` | Prices are placeholders until decided. |
+| Billing and invoices (Cloud) | `SELLER_LEGAL_NAME`, `SELLER_GSTIN`, `SELLER_ADDRESS`, `SELLER_EMAIL`, `INVOICE_PREFIX` | Better set in Super Admin → Seller and payments; these variables apply only until it's saved there. |
 | Paying invoices | `SELLER_BANK_DETAILS` (bank transfer), `SELLER_UPI_ID` (UPI QR), `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` (online) | Razorpay webhook: `PUBLIC_API_URL/v1/payments/razorpay/webhook`. The web app loads checkout.razorpay.com. |
 | Worldwide prices | `GEOIP_HEADER` (country header from your CDN or proxy, e.g. `cf-ipcountry`) or `GEOIP_DB` (path to a MaxMind/DB-IP country `.mmdb`), `DEFAULT_BILLING_COUNTRY` (default `IN`), `FX_RATES_URL` (default: ECB daily rates; `off` to disable), `SELLER_LUT_ARN` (export Letter of Undertaking) | India is billed in ₹ with GST; every other country in US$. Without `SELLER_LUT_ARN`, export invoices carry 18% IGST: ask your CA. The local-currency amount on the pricing pages is for guidance only. |
 | Super admin | `PLATFORM_ADMIN_EMAILS` | Those accounts must turn on MFA. |

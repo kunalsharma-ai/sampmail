@@ -41,7 +41,7 @@ before(async () => {
   for (let i = 0; i < 2; i++) {
     const config: Config = {
       databaseUrl: url, secretKey: Buffer.alloc(32, 5), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-      mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+      mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
       relay: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" },
       bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, redisUrl: redisUrl ?? null,
     };

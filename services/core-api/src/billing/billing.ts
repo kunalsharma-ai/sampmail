@@ -1,16 +1,16 @@
-import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Inject, Injectable, Logger, NotFoundException, type OnModuleDestroy, Param, ParseUUIDPipe, Post, Put, Req, ServiceUnavailableException } from "@nestjs/common";
+import { BadRequestException, Body, ConflictException, Controller, Get, HttpCode, Injectable, Logger, NotFoundException, type OnModuleDestroy, Param, ParseUUIDPipe, Post, Put, Req, ServiceUnavailableException } from "@nestjs/common";
 import type { Request } from "express";
 import type pg from "pg";
 import { z } from "zod";
 import { Db } from "../db/db.service.js";
 import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
-import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, Public, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
 import { financialYear, gst, money, prorate, SAC_CODE, validGstin } from "./money.js";
 import { cycleMonths, PlanService, rateSql, TRIAL_SENDS, type Cycle } from "./plans.js";
 import { paymentMethods } from "./payment-methods.js";
+import { BillingSettings } from "./settings.js";
 import { PlatformAccess } from "../platform/staff.js";
 
 /**
@@ -35,7 +35,7 @@ export async function settleInvoice(c: pg.PoolClient, i: { id: string; org_id: s
 
 @Injectable()
 export class BillingService {
-  constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService, private staff: PlatformAccess, @Inject(CONFIG) private config: Config) {}
+  constructor(private db: Db, private access: AccessService, private audit: AuditService, private plans: PlanService, private staff: PlatformAccess, private settings: BillingSettings) {}
 
   private requireCloud() {
     if (!this.plans.enabled) throw new NotFoundException({ error: "not_found", message: "Billing is part of SampMail Cloud only." });
@@ -56,6 +56,7 @@ export class BillingService {
               (SELECT count(*)::int FROM shared_inboxes WHERE org_id = $1) AS shared_inboxes,
               (SELECT count(*)::int FROM domains WHERE org_id = $1 AND verified_at IS NOT NULL) AS domains`, [orgId])).rows[0];
     const profile = await this.db.one("SELECT legal_name, gstin, tax_id, address, state_code, country, email FROM billing_profiles WHERE org_id = $1", [orgId]);
+    const seller = await this.settings.seller();
     const overdue = await this.db.one("SELECT count(*)::int AS n, coalesce(sum(total_paise), 0)::bigint AS total FROM invoices WHERE org_id = $1 AND status = 'open' AND due_at < now()", [orgId]);
     return {
       subscription: {
@@ -67,10 +68,10 @@ export class BillingService {
       profile: profile ?? null,
       managedBy: s.reseller_org_id ? { name: s.brand_name, supportEmail: s.support_email } : null,
       overdue: { invoices: overdue.n, totalPaise: Number(overdue.total) },
-      canInvoice: !!this.config.seller,
+      canInvoice: !!seller,
       // Invoices to buyers outside India carry no GST when the seller has an export Letter of Undertaking.
-      exportTaxFree: !!this.config.seller?.lut,
-      payment: paymentMethods(this.config, s.currency),
+      exportTaxFree: !!seller?.lut,
+      payment: paymentMethods(seller, await this.settings.gateway(), s.currency),
     };
   }
 
@@ -105,7 +106,7 @@ export class BillingService {
 
   /** Issues a GST invoice inside the caller's transaction. */
   async issue(c: pg.PoolClient, orgId: string, lines: Line[], period: { start: Date; end: Date } | null) {
-    const seller = this.config.seller;
+    const seller = await this.settings.seller(c);
     if (!seller) throw new ServiceUnavailableException({ error: "billing_unavailable", message: "Invoices can't be issued yet: SampMail's own billing details aren't configured. Contact support." });
     const b = (await c.query("SELECT legal_name, gstin, tax_id, address, state_code, country, email FROM billing_profiles WHERE org_id = $1", [orgId])).rows[0];
     if (!b) throw new BadRequestException({ error: "billing_profile_needed", message: "Add your billing details (legal name, address, country) first; they go on the invoice." });

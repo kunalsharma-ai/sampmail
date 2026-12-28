@@ -7,6 +7,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { CONFIG, type Config } from "../config.js";
 import { clientIp, CurrentUser, type AuthUser } from "../common/auth.js";
 import { Zod } from "../common/zod.js";
+import { dmarcReportPermission } from "../domains/dns-checker.js";
 import { PlanService, rateSql, TRIAL_PLAN } from "../billing/plans.js";
 import { PlatformAccess } from "./staff.js";
 import { FeatureSwitches, PLAN_FEATURES, SWITCHES, type Feature, type Switch } from "./features.js";
@@ -106,7 +107,7 @@ export class PlatformService {
     if (!org) throw new NotFoundException({ error: "not_found", message: "Organisation not found." });
     const [members, domains, modules, invoices, audit, usage] = await Promise.all([
       this.db.query("SELECT u.id, u.email, u.name, m.role, u.totp_enabled AS mfa, u.disabled_at FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.org_id = $1 ORDER BY m.role, u.email", [id]),
-      this.db.query("SELECT id, name, verified_at FROM domains WHERE org_id = $1 ORDER BY name", [id]),
+      this.db.query("SELECT id, name, verified_at, dmarc_report_to FROM domains WHERE org_id = $1 ORDER BY name", [id]),
       this.db.query(`SELECT md.id, md.slug, md.name, md.from_email, md.paused_at, md.hourly_limit, md.daily_limit,
                             (SELECT count(*)::int FROM messages x WHERE x.module_id = md.id AND x.created_at > now() - interval '24 hours') AS sent24h
                        FROM mail_modules md WHERE md.org_id = $1 ORDER BY md.name`, [id]),
@@ -120,7 +121,7 @@ export class PlatformService {
     ]);
     const subscription = this.plans.enabled ? await this.plans.subscription(this.db.pool, id) : null;
     return {
-      ...org, members: members.rows, domains: domains.rows, modules: modules.rows, invoices: invoices.rows, audit: audit.rows, usage: usage.rows[0],
+      ...org, members: members.rows, domains: domains.rows.map((d) => ({ ...d, dmarc_report_permission: dmarcReportPermission(d.name, d.dmarc_report_to) })), modules: modules.rows, invoices: invoices.rows, audit: audit.rows, usage: usage.rows[0],
       subscription: subscription && { plan: subscription.plan_id, planName: subscription.plan_name, status: subscription.status, seats: subscription.seats, trialEndsAt: subscription.trial_ends_at, periodEnd: subscription.current_period_end, pendingPlan: subscription.pending_plan_id },
     };
   }
@@ -133,6 +134,15 @@ export class PlatformService {
         : "UPDATE organisations SET suspended_at = NULL, suspended_reason = NULL WHERE id = $1 RETURNING name", suspend ? [id, reason] : [id]);
     if (!o) throw new NotFoundException({ error: "not_found", message: "Organisation not found." });
     await this.audit.record({ orgId: id, actorId: user.id, action: suspend ? "platform.org_suspended" : "platform.org_restored", target: o.name, detail: suspend ? { reason } : {}, ip });
+    return this.organisation(user, id);
+  }
+
+  /** The mailbox that gets a domain's DMARC reports. Null: its DMARC record asks for none. */
+  async setDmarcReports(user: AuthUser, id: string, domainId: string, reportTo: string | null, ip: string | null) {
+    await this.staff.require(user, "platform.orgs");
+    const d = await this.db.one("UPDATE domains SET dmarc_report_to = $3 WHERE id = $2 AND org_id = $1 RETURNING name", [id, domainId, reportTo]);
+    if (!d) throw new NotFoundException({ error: "not_found", message: "Domain not found in this organisation." });
+    await this.audit.record({ orgId: id, actorId: user.id, action: "platform.dmarc_reports_set", target: d.name, detail: { reportTo }, ip });
     return this.organisation(user, id);
   }
 
@@ -318,6 +328,7 @@ export class PlatformService {
 const uuid = new ParseUUIDPipe();
 const page = (p?: string) => Math.max(1, Math.min(1000, Number(p) || 1));
 const SuspendBody = z.object({ suspend: z.boolean(), reason: z.string().trim().max(300).nullable().optional() });
+const DmarcReportsBody = z.object({ reportTo: z.string().trim().toLowerCase().max(254).email("Enter an email address.").nullable() });
 const PlanSetBody = z.object({ planId: z.string().min(1).max(40), seats: z.number().int().min(1).max(100_000) });
 const TrialBody = z.object({ days: z.number().int().min(1).max(90) });
 const DisableBody = z.object({ disable: z.boolean() });
@@ -371,6 +382,7 @@ export class PlatformController {
   @Get("orgs") orgs(@CurrentUser() u: AuthUser, @Query("q") q = "", @Query("page") pg?: string) { return this.p.organisations(u, String(q).slice(0, 100), page(pg)); }
   @Get("orgs/:id") org(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string) { return this.p.organisation(u, id); }
   @Post("orgs/:id/suspension") @HttpCode(200) suspend(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(SuspendBody)) b: z.infer<typeof SuspendBody>, @Req() r: Request) { return this.p.suspend(u, id, b.suspend, b.reason ?? null, clientIp(r)); }
+  @Put("orgs/:id/domains/:domainId/dmarc-reports") dmarcReports(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Param("domainId", uuid) domainId: string, @Body(new Zod(DmarcReportsBody)) b: z.infer<typeof DmarcReportsBody>, @Req() r: Request) { return this.p.setDmarcReports(u, id, domainId, b.reportTo, clientIp(r)); }
   @Put("orgs/:id/plan") plan(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(PlanSetBody)) b: z.infer<typeof PlanSetBody>, @Req() r: Request) { return this.p.setPlan(u, id, b, clientIp(r)); }
   @Post("orgs/:id/trial") @HttpCode(200) trial(@CurrentUser() u: AuthUser, @Param("id", uuid) id: string, @Body(new Zod(TrialBody)) b: z.infer<typeof TrialBody>, @Req() r: Request) { return this.p.extendTrial(u, id, b.days, clientIp(r)); }
   @Get("users") users(@CurrentUser() u: AuthUser, @Query("q") q = "", @Query("page") pg?: string) { return this.p.users(u, String(q).slice(0, 100), page(pg)); }

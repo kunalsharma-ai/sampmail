@@ -10,7 +10,7 @@ import { checkAll, recordsFor, type DnsResolver, type DomainDnsSpec } from "./dn
 
 export const DNS_RESOLVER = Symbol("DNS_RESOLVER");
 
-const COLS = "id, org_id, name, dkim_selector, dkim_public_key, verification_token, verified_at, last_check, last_checked_at, created_at, mta_sts_mode, mta_sts_id, mta_sts_max_age";
+const COLS = "id, org_id, name, dkim_selector, dkim_public_key, verification_token, verified_at, last_check, last_checked_at, created_at, mta_sts_mode, mta_sts_id, mta_sts_max_age, dmarc_report_to";
 
 @Injectable()
 export class DomainsService {
@@ -22,7 +22,7 @@ export class DomainsService {
   private spec(d: any): DomainDnsSpec {
     return {
       domain: d.name, verificationToken: d.verification_token, dkimSelector: d.dkim_selector, dkimPublicKey: d.dkim_public_key,
-      spfInclude: this.config.mail.spfInclude, mxHosts: this.config.mail.mxHosts, dmarcReportTo: this.config.mail.dmarcReportTo,
+      spfInclude: this.config.mail.spfInclude, mxHosts: this.config.mail.mxHosts, dmarcReportTo: d.dmarc_report_to,
       mtaSts: this.config.mail.mtaStsHost && d.mta_sts_id ? { id: d.mta_sts_id, host: this.config.mail.mtaStsHost } : null,
       tlsRptRua: this.config.mail.tlsRptRua ?? null,
     };

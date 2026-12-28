@@ -27,7 +27,7 @@ before(async () => {
   stub = await startAiStub("qwen2.5-14b-instruct");
   const cfg: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 9), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" },
     bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false, publicApiUrl: "http://127.0.0.1:1",
     ai: { baseUrl: stub.url, model: "qwen2.5-14b-instruct", apiKey: null, timeoutMs: 2000, monthlyRequests: 100 },

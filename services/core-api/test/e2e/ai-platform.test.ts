@@ -31,7 +31,7 @@ before(async () => {
   stub = await startAiStub("qwen2.5-14b-instruct", { embedModel: "bge-m3", visionModel: "qwen2.5-vl-7b-instruct" });
   const config: Config = {
     databaseUrl: url, secretKey: Buffer.alloc(32, 7), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
-    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"], dmarcReportTo: "dmarc@mail.example.com" },
+    mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: { host: "127.0.0.1", port: (smtp.server.address() as AddressInfo).port, tls: "none" },
     bounceDomain: null, relayInboundToken: TOKEN, allowPrivateWebhooks: false, publicApiUrl: "http://127.0.0.1:1",
     platformAdmins: ["ops@sampmail.example"],

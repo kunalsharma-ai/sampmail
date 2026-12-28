@@ -10,7 +10,7 @@ export interface Config {
   /** Product this deployment serves. Core and Cloud run as separate deployments. */
   product: "core" | "cloud";
   /** DNS values customers must publish. Set by whoever operates the mail servers. */
-  mail: { spfInclude: string; mxHosts: string[]; dmarcReportTo: string | null;
+  mail: { spfInclude: string; mxHosts: string[]; 
     /** MTA-STS: the host that serves https://mta-sts.<domain>/.well-known/mta-sts.txt; customers CNAME to it. */
     mtaStsHost?: string | null;
     /** TLS-RPT: where receivers send TLS reports (https://…/v1/tls-reports or mailto:…). */
@@ -53,9 +53,7 @@ export interface Config {
     /** Lets mail imports reach servers on private or internal addresses (tests, or an old server on the same network). */
     importAllowPrivate?: boolean } | null;
   /** SampMail Cloud's own details for GST invoices. Unset: no invoices can be issued (plans can't be bought). */
-  seller?: { legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null;
-    /** GST Letter of Undertaking (ARN): with it, invoices to customers outside India are exports without IGST. Without it, IGST is charged. */
-    lut?: string | null } | null;
+  seller?: Seller | null;
   /**
    * Where a visitor's country comes from. `header`: a country header set by the CDN or proxy in front (e.g.
    * cf-ipcountry); only trust it when every request passes through that proxy. `dbPath`: a MaxMind-format country
@@ -69,6 +67,8 @@ export interface Config {
   whatsappGraphUrl?: string;
   /** Online payment gateway for invoices. Unset: online payment isn't offered (UPI and bank transfer still are). */
   payments?: { gateway: "razorpay"; keyId: string; keySecret: string; webhookSecret: string | null; apiUrl: string } | null;
+  /** Razorpay's API, for keys set in Super Admin. Only tests change it. */
+  razorpayApiUrl?: string;
   /** People (by sign-in email) who run the platform: they can record payments and, later, use super admin. */
   platformAdmins?: string[];
   /** SampMail's own model server (vLLM's OpenAI-compatible API). Null: AI features are off and say so. */
@@ -99,6 +99,17 @@ export interface Config {
   smtpSubmission?: { port: number; publicHost: string | null; tls: { key: Buffer; cert: Buffer } | null; allowInsecure: boolean } | null;
 }
 
+export interface Seller {
+  legalName: string; gstin: string; address: string; stateCode: string; email: string; invoicePrefix: string; bankDetails?: string | null; upiId?: string | null;
+  /** GST Letter of Undertaking (ARN): with it, invoices to customers outside India are exports without IGST. Without it, IGST is charged. */
+  lut?: string | null;
+}
+export const GSTIN = /^[0-9]{2}[A-Z0-9]{13}$/;
+export const INVOICE_PREFIX = /^[A-Z0-9]{1,5}$/;
+export const UPI_ID = /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,64}$/;
+export const RAZORPAY_API = "https://api.razorpay.com";
+export const RAZORPAY_KEY = /^rzp_(test|live)_\w+$/;
+
 export const HOSTED_AI = /(^|\.)(openai\.com|anthropic\.com|googleapis\.com|openai\.azure\.com|cognitiveservices\.azure\.com|openrouter\.ai|together\.xyz|together\.ai|groq\.com|mistral\.ai|cohere\.ai|cohere\.com|fireworks\.ai|deepseek\.com|x\.ai|perplexity\.ai|replicate\.com|huggingface\.co|amazonaws\.com)$/i;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -111,6 +122,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (secretKey.length !== 32) throw new Error("SAMPMAIL_SECRET_KEY must be 32 bytes, base64-encoded (openssl rand -base64 32).");
   const product = (env.SAMPMAIL_PRODUCT ?? "core") as Config["product"];
   if (product !== "core" && product !== "cloud") throw new Error("SAMPMAIL_PRODUCT must be core or cloud.");
+  const razorpayApiUrl = (env.RAZORPAY_API_URL || RAZORPAY_API).replace(/\/+$/, "");
   return {
     databaseUrl: need("DATABASE_URL"),
     dbPoolMax: Math.max(2, Number(env.DB_POOL_MAX ?? 20) || 20),
@@ -120,7 +132,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mail: {
       spfInclude: need("MAIL_SPF_INCLUDE").trim(),
       mxHosts: need("MAIL_MX_HOSTS").split(",").map((s) => s.trim()).filter(Boolean),
-      dmarcReportTo: env.MAIL_DMARC_REPORT_TO?.trim() || null,
       mtaStsHost: env.MTA_STS_HOST?.trim().toLowerCase() || null,
       tlsRptRua: env.TLSRPT_RUA?.trim() || (env.PUBLIC_API_URL ? `${env.PUBLIC_API_URL.replace(/\/+$/, "")}/v1/tls-reports` : null),
     },
@@ -178,18 +189,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     })() : null,
     seller: env.SELLER_LEGAL_NAME ? (() => {
       const gstin = (env.SELLER_GSTIN ?? "").toUpperCase();
-      if (!/^[0-9]{2}[A-Z0-9]{13}$/.test(gstin)) throw new Error("SELLER_GSTIN must be a 15-character GSTIN.");
+      if (!GSTIN.test(gstin)) throw new Error("SELLER_GSTIN must be a 15-character GSTIN.");
       const prefix = env.INVOICE_PREFIX ?? "SM";
-      if (!/^[A-Z0-9]{1,5}$/.test(prefix)) throw new Error("INVOICE_PREFIX must be 1-5 capital letters or digits (GST invoice numbers are at most 16 characters).");
+      if (!INVOICE_PREFIX.test(prefix)) throw new Error("INVOICE_PREFIX must be 1-5 capital letters or digits (GST invoice numbers are at most 16 characters).");
       return { legalName: env.SELLER_LEGAL_NAME, gstin, address: need("SELLER_ADDRESS"), stateCode: gstin.slice(0, 2), email: need("SELLER_EMAIL"), invoicePrefix: prefix, bankDetails: env.SELLER_BANK_DETAILS?.replace(/\\n/g, "\n") || null,
         lut: env.SELLER_LUT_ARN?.trim() || null,
-        upiId: env.SELLER_UPI_ID ? (/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z][a-zA-Z0-9.\-]{1,64}$/.test(env.SELLER_UPI_ID.trim()) ? env.SELLER_UPI_ID.trim() : (() => { throw new Error("SELLER_UPI_ID must be a UPI ID like frequentresearch@icici."); })()) : null };
+        upiId: env.SELLER_UPI_ID ? (UPI_ID.test(env.SELLER_UPI_ID.trim()) ? env.SELLER_UPI_ID.trim() : (() => { throw new Error("SELLER_UPI_ID must be a UPI ID like frequentresearch@icici."); })()) : null };
     })() : null,
     payments: env.RAZORPAY_KEY_ID ? (() => {
-      if (!/^rzp_(test|live)_\w+$/.test(env.RAZORPAY_KEY_ID)) throw new Error("RAZORPAY_KEY_ID must look like rzp_live_… (or rzp_test_… for testing).");
-      const apiUrl = (env.RAZORPAY_API_URL || "https://api.razorpay.com").replace(/\/+$/, "");
-      return { gateway: "razorpay" as const, keyId: env.RAZORPAY_KEY_ID, keySecret: need("RAZORPAY_KEY_SECRET"), webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || null, apiUrl };
+      if (!RAZORPAY_KEY.test(env.RAZORPAY_KEY_ID)) throw new Error("RAZORPAY_KEY_ID must look like rzp_live_… (or rzp_test_… for testing).");
+      return { gateway: "razorpay" as const, keyId: env.RAZORPAY_KEY_ID, keySecret: need("RAZORPAY_KEY_SECRET"), webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || null, apiUrl: razorpayApiUrl };
     })() : null,
+    razorpayApiUrl,
     ai: env.AI_BASE_URL ? (() => {
       const url = new URL(env.AI_BASE_URL);
       // The master spec forbids hosted AI services in production: only SampMail's own model servers.

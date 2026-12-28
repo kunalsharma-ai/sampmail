@@ -37,6 +37,16 @@ export const spfTerm = (spfInclude: string) => (spfInclude.includes(":") ? spfIn
 
 const dmarcRua = (to: string | null) => (to ? `; rua=mailto:${to}` : "");
 
+/**
+ * Receivers send DMARC reports to another domain only if that domain allows it (RFC 7489 §7.1). The record it must
+ * publish, or null when the mailbox is on the reported domain itself, a subdomain or a parent.
+ */
+export function dmarcReportPermission(domain: string, reportTo: string | null): { type: "TXT"; host: string; value: string } | null {
+  const at = reportTo?.split("@").at(-1)?.toLowerCase(), d = domain.toLowerCase();
+  if (!at || at === d || at.endsWith(`.${d}`) || d.endsWith(`.${at}`)) return null;
+  return { type: "TXT", host: `${d}._report._dmarc.${at}`, value: "v=DMARC1" };
+}
+
 /** DNS answers that mean "no such record" rather than "lookup broke". */
 const EMPTY = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
 
