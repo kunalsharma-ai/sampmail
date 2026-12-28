@@ -15,7 +15,7 @@ Phase 2 (the real build) is feature-complete for launch and waiting on hosting. 
 email through your own Postfix relay; the web app in `apps/cloud-web` uses it when built with `NEXT_PUBLIC_SAMPMAIL_API_URL`,
 and otherwise runs as the clearly labelled Phase 1 prototype.
 
-- Deploying: [docs/infrastructure/deploy.md](docs/infrastructure/deploy.md)
+- Deploying: [docs/infrastructure/deploy.md](docs/infrastructure/deploy.md), or on one server with Docker Compose: [docs/infrastructure/docker-compose.md](docs/infrastructure/docker-compose.md)
 - What's built, part by part: [docs/phase-reports/phase-2-part-1.md](docs/phase-reports/phase-2-part-1.md)
 - API reference and security decisions: [services/core-api/README.md](services/core-api/README.md)
 - Original plan: [docs/architecture/00-phase0-plan.md](docs/architecture/00-phase0-plan.md)

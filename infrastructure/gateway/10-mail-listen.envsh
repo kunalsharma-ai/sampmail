@@ -1,0 +1,9 @@
+# Sourced by the nginx image before it fills in the templates.
+# MAIL_PROXY_PROTOCOL=on: NGINX Proxy Manager sends the visitor's address with each mail connection (PROXY protocol),
+# and the gateway passes it on to separate Stalwart listeners (10465, 10587, 10993, 10995) that expect it.
+# Both sides must be set up first; see docs/infrastructure/docker-compose.md.
+case "$MAIL_PROXY_PROTOCOL" in
+  on) export MAIL_LISTEN_OPTION=" proxy_protocol" STALWART_PORT_PREFIX="10" ;;
+  off) export MAIL_LISTEN_OPTION="" STALWART_PORT_PREFIX="" ;;
+  *) echo "MAIL_PROXY_PROTOCOL must be on or off, not '$MAIL_PROXY_PROTOCOL'." >&2; exit 1 ;;
+esac

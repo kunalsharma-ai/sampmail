@@ -23,6 +23,8 @@ COPY --from=build /repo/node_modules ./node_modules
 COPY --from=build /repo/services/core-api/dist ./dist
 COPY --from=build /repo/services/core-api/migrations ./migrations
 COPY --from=build /repo/services/core-api/package.json ./
+# Mailbox backups (BACKUP_DIR): a volume mounted here starts out writable by the node user.
+RUN mkdir -p /var/lib/sampmail/backups && chown -R node:node /var/lib/sampmail
 USER node
 EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||4000)+'/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"

@@ -1,0 +1,19 @@
+# The samp-email gateway: mail apps. Connections are passed to Stalwart still encrypted; Stalwart holds the certificate.
+# Port 25 is not used.
+resolver 127.0.0.11 valid=10s ipv6=off;
+proxy_connect_timeout 10s;
+# Mail apps keep IMAP connections open and quiet for up to 29 minutes.
+proxy_timeout 35m;
+proxy_protocol ${MAIL_PROXY_PROTOCOL};
+# The address to pass on is the visitor's, as told by NGINX Proxy Manager, and not NGINX Proxy Manager's own.
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+
+# With MAIL_PROXY_PROTOCOL=on, 465 goes to Stalwart's 10465, 993 to 10993 and so on.
+map $server_port $stalwart { default ${STALWART_UPSTREAM}:${STALWART_PORT_PREFIX}$server_port; }
+
+server { listen 465${MAIL_LISTEN_OPTION}; proxy_pass $stalwart; }   # sending, TLS
+server { listen 587${MAIL_LISTEN_OPTION}; proxy_pass $stalwart; }   # sending, STARTTLS
+server { listen 993${MAIL_LISTEN_OPTION}; proxy_pass $stalwart; }   # IMAP, TLS
+server { listen 995${MAIL_LISTEN_OPTION}; proxy_pass $stalwart; }   # POP3, TLS

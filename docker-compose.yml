@@ -1,0 +1,121 @@
+# SampMail on one server, behind NGINX Proxy Manager, with Stalwart as the mail server.
+# Guide: docs/infrastructure/docker-compose.md
+#
+#   cp .env.example .env      # fill it in
+#   docker compose up -d --build
+#
+# No service publishes a port. The internet reaches SampMail only like this:
+#   NGINX Proxy Manager --(publicweb)--> samp-email --(samp-email network)--> web, api, Stalwart
+name: samp-email
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  # The gateway: the only container NGINX Proxy Manager can see.
+  #   http  80                 WEB_HOST -> web, API_HOST -> api
+  #   tcp   465, 587, 993, 995 -> Stalwart, passed through still encrypted
+  samp-email:
+    <<: *service
+    image: nginx:1.27-alpine
+    container_name: samp-email
+    environment:
+      WEB_HOST: ${WEB_HOST:?Set WEB_HOST in .env}
+      API_HOST: ${API_HOST:?Set API_HOST in .env}
+      STALWART_UPSTREAM: ${STALWART_UPSTREAM:-samp-email-stalwart}
+      MAIL_PROXY_PROTOCOL: ${MAIL_PROXY_PROTOCOL:-off}
+    volumes:
+      - ./infrastructure/gateway/templates:/etc/nginx/templates:ro
+      - ./infrastructure/gateway/10-mail-listen.envsh:/docker-entrypoint.d/10-mail-listen.envsh:ro
+    mem_limit: 256m
+    networks: [samp-email, publicweb]
+    depends_on: [web, api]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/gateway-health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+
+  web:
+    <<: *service
+    build:
+      context: .
+      dockerfile: apps/cloud-web/Dockerfile
+      args:
+        # Built into the web app: after changing API_HOST, run "docker compose up -d --build".
+        NEXT_PUBLIC_SAMPMAIL_API_URL: https://${API_HOST:?Set API_HOST in .env}
+    mem_limit: 128m
+    networks:
+      # A name of its own: the gateway is also on publicweb, where other projects may have a "web" or an "api".
+      samp-email: { aliases: [samp-email-web] }
+
+  api:
+    <<: *service
+    build:
+      context: .
+      dockerfile: services/core-api/Dockerfile
+    # Every setting in services/core-api/.env.example can go in .env. The ones below are worked out from it.
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://sampmail:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/sampmail_core
+      MIGRATE_ON_START: "true"
+      PORT: "4000"
+      SAMPMAIL_SECRET_KEY: ${SAMPMAIL_SECRET_KEY:?Set SAMPMAIL_SECRET_KEY in .env}
+      SAMPMAIL_PRODUCT: ${SAMPMAIL_PRODUCT:?Set SAMPMAIL_PRODUCT in .env to core or cloud}
+      WEB_APP_URL: https://${WEB_HOST:?Set WEB_HOST in .env}
+      CORS_ORIGINS: https://${WEB_HOST}
+      PUBLIC_API_URL: https://${API_HOST}
+      # Believe X-Forwarded-For only from private addresses: NGINX Proxy Manager and the gateway.
+      TRUST_PROXY: uniquelocal
+      # Outgoing mail goes to Stalwart, always encrypted (465 is TLS from the start, 587 is STARTTLS).
+      SMTP_RELAY_HOST: ${MAIL_HOST:?Set MAIL_HOST in .env}
+      SMTP_RELAY_PORT: ${SMTP_RELAY_PORT:-465}
+      SMTP_RELAY_USER: ${SMTP_RELAY_USER:?Set SMTP_RELAY_USER in .env}
+      SMTP_RELAY_PASS: ${SMTP_RELAY_PASS:?Set SMTP_RELAY_PASS in .env}
+      SMTP_RELAY_TLS: require
+      BACKUP_DIR: /var/lib/sampmail/backups
+    volumes:
+      - backups:/var/lib/sampmail/backups
+      # The certificate folder NGINX Proxy Manager and Stalwart share, read-only.
+      - ${MAIL_CERTS_DIR:-./certs}:/certs:ro
+    mem_limit: 2g
+    networks:
+      samp-email: { aliases: [samp-email-api] }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *service
+    # PostgreSQL 16 with pgvector, which speeds up knowledge search by meaning.
+    image: pgvector/pgvector:pg16
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: sampmail
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: sampmail_core
+    volumes: [pgdata:/var/lib/postgresql/data]
+    mem_limit: 4g
+    networks: [samp-email]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sampmail -d sampmail_core"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+networks:
+  # Private to these containers and Stalwart. It isn't "internal: true", because the containers need to make outgoing
+  # connections (DNS checks, Razorpay, webhooks). Nothing outside can connect in, as no port is published.
+  samp-email:
+    name: samp-email
+    driver: bridge
+  # NGINX Proxy Manager's network, created and managed by its own stack.
+  publicweb:
+    external: true
+
+volumes:
+  pgdata:
+  backups:

@@ -80,6 +80,37 @@ jobs:
         if: failure()
         run: docker logs api; docker logs web
 
+  # The root docker-compose.yml: starts the whole stack as a new server would, and checks that nothing is published,
+  # that only the gateway is on publicweb, and that web, API and mail connections go through it.
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: A missing setting stops it
+        run: cp .env.example .env && ! docker compose config -q
+      - name: Start the stack
+        run: |
+          docker network create publicweb
+          sed -i -e 's/^WEB_HOST=.*/WEB_HOST=mail.ci.test/' -e 's/^API_HOST=.*/API_HOST=api.ci.test/' -e 's/^SAMPMAIL_PRODUCT=.*/SAMPMAIL_PRODUCT=core/' \
+            -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" -e "s|^SAMPMAIL_SECRET_KEY=.*|SAMPMAIL_SECRET_KEY=$(openssl rand -base64 32)|" \
+            -e 's/^MAIL_HOST=.*/MAIL_HOST=smtp.ci.test/' -e 's/^SMTP_RELAY_USER=.*/SMTP_RELAY_USER=relay@ci.test/' -e 's/^SMTP_RELAY_PASS=.*/SMTP_RELAY_PASS=ci-only/' \
+            -e 's/^MAIL_SPF_INCLUDE=.*/MAIL_SPF_INCLUDE=_spf.ci.test/' -e 's/^MAIL_MX_HOSTS=.*/MAIL_MX_HOSTS=smtp.ci.test/' -e 's/^MAIL_DMARC_REPORT_TO=.*/MAIL_DMARC_REPORT_TO=dmarc@ci.test/' .env
+          docker compose up -d --build --wait --wait-timeout 180
+      - name: Check it from publicweb
+        run: |
+          test -z "$(docker ps -q | xargs docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' | tr -d ' \n')"
+          test "$(docker network inspect publicweb -f '{{range .Containers}}{{.Name}} {{end}}')" = "samp-email "
+          get() { docker run --rm --network publicweb curlimages/curl:8.11.1 -sS -H "Host: $1" "http://samp-email$2"; }
+          get mail.ci.test / | grep -q SampMail
+          get api.ci.test /health | grep -q '"ok":true'
+          # A stand-in for Stalwart answers on 993; the gateway must pass the connection through.
+          docker run -d --name stalwart --network samp-email --network-alias samp-email-stalwart alpine:3.21 sh -c 'while true; do echo "* OK stand-in" | nc -l -p 993; done'
+          sleep 3
+          docker run --rm --network publicweb alpine:3.21 sh -c 'nc -w 5 samp-email 993 </dev/null' | grep -q "OK stand-in"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose ps -a; docker compose logs --tail 80
+
   # Sets up a real mail server on the runner with infrastructure/ansible/site.yml (the same playbook the server
   # wizard runs over SSH), against a running API and database, then checks it end to end with tests/smoke.sh.
   mail-server:
