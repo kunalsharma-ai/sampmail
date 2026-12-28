@@ -20,20 +20,20 @@ server {
   location / { return 404; }
 }
 
+# The API sets its own, smaller limit on each path. Its largest are the 60 MB mail and contact imports.
+client_max_body_size 64m;
+
+# SampMail's address: the API's paths go to the API, everything else to the web app.
+# Keep these paths in step with API_PATHS in apps/cloud-web/public/sw.js.
 server {
   listen 80;
   server_name ${WEB_HOST};
   set $web samp-email-web:8080;
-  location / { proxy_pass http://$web; }
-}
-
-server {
-  listen 80;
-  server_name ${API_HOST};
   set $api samp-email-api:4000;
-  # The API sets its own, smaller limit on each path. Its largest are the 60 MB mail and contact imports.
-  client_max_body_size 64m;
-  proxy_read_timeout 180s;
-  proxy_send_timeout 180s;
-  location / { proxy_pass http://$api; }
+  location / { proxy_pass http://$web; }
+  location ~ ^/(v1|dav|\.well-known|health|metrics)(/|$) {
+    proxy_read_timeout 180s;
+    proxy_send_timeout 180s;
+    proxy_pass http://$api;
+  }
 }

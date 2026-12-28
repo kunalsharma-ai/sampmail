@@ -18,7 +18,8 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
 
 ## Deploy
 
-1. **Point two host names at the server** in DNS: one for the web app and one for the API.
+1. **Point one host name at the server** in DNS, for example `mail.yourdomain.com` (`WEB_HOST`). The web app and the API
+   share it. Don't use one that NGINX Proxy Manager already serves something else on.
 
 2. **Get the code and fill in the settings.** Compose stops and names the setting if a required one is empty.
    ```bash
@@ -63,15 +64,27 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
      samp-email: { external: true }
    ```
 
-6. **Add two Proxy Hosts in NGINX Proxy Manager**, for `WEB_HOST` and `API_HOST`. For both: scheme `http`, forward
-   host `samp-email`, port `80`, your SSL certificate, Force SSL on. For the API host add this under Advanced, for
-   the larger imports:
+6. **Add one Proxy Host in NGINX Proxy Manager** for `WEB_HOST`: scheme `http`, forward host `samp-email`, port `80`, your
+   SSL certificate, Force SSL on, Cache Assets off. For the larger imports, add this under Advanced:
    ```
    client_max_body_size 64m;
    ```
 
-7. **Check it.** `https://API_HOST/health` answers `"ok":true`, and `https://WEB_HOST` opens SampMail. Create the first
+7. **Check it.** `https://WEB_HOST/health` answers `"ok":true`, and `https://WEB_HOST` opens SampMail. Create the first
    account there, add a domain, publish the DNS records it shows, and send a test email.
+
+## One address for the web app and the API
+
+The gateway sends `/v1`, `/dav`, `/.well-known`, `/health` and `/metrics` to the API and everything else to the web app.
+The address is built into the web app, so run `docker compose up -d --build` after changing `WEB_HOST`.
+
+**If you started SampMail when it still had a separate `API_HOST`:**
+1. Run `git pull`, delete the `API_HOST` line from `.env`, then run `docker compose up -d --build`.
+2. In NGINX Proxy Manager, set the web address's Proxy Host as in step 6 above, and delete the API's Proxy Host.
+3. Change anything outside SampMail that uses the old API address: applications, webhooks (Razorpay, WhatsApp, SMS),
+   single sign-on and SCIM providers, phones syncing contacts.
+4. If you've already sent campaigns, their unsubscribe links use the old address. Add a Redirection Host for it in NGINX
+   Proxy Manager: forward to `WEB_HOST`, preserve path, code 308.
 
 ## Certificates
 
