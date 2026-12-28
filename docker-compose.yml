@@ -22,7 +22,6 @@ services:
   samp-email:
     <<: *service
     image: nginx:1.27-alpine
-    container_name: samp-email
     environment:
       WEB_HOST: ${WEB_HOST:?Set WEB_HOST in .env}
       STALWART_UPSTREAM: ${STALWART_UPSTREAM:-samp-email-stalwart}
@@ -41,6 +40,7 @@ services:
 
   web:
     <<: *service
+    image: registry.sampledge.com/samp-mail/web:1.0.0
     build:
       context: .
       dockerfile: apps/cloud-web/Dockerfile
@@ -54,6 +54,7 @@ services:
 
   api:
     <<: *service
+    image: registry.sampledge.com/samp-mail/api:1.0.0
     build:
       context: .
       dockerfile: services/core-api/Dockerfile
@@ -78,7 +79,7 @@ services:
       SMTP_RELAY_TLS: require
       BACKUP_DIR: /var/lib/sampmail/backups
     volumes:
-      - backups:/var/lib/sampmail/backups
+      - ./mailbox:/var/lib/sampmail/backups
       # The certificate folder NGINX Proxy Manager and Stalwart share, read-only.
       - ${MAIL_CERTS_DIR:-./certs}:/certs:ro
     mem_limit: 2g
@@ -96,7 +97,7 @@ services:
       POSTGRES_USER: sampmail
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: sampmail_core
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes: [./db:/var/lib/postgresql/data]
     mem_limit: 4g
     networks: [samp-email]
     healthcheck:
@@ -114,7 +115,3 @@ networks:
   # NGINX Proxy Manager's network, created and managed by its own stack.
   publicweb:
     external: true
-
-volumes:
-  pgdata:
-  backups:
