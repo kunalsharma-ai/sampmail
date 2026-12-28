@@ -146,8 +146,7 @@ export class ImportWorker implements OnModuleDestroy {
   constructor(private db: Db, @Inject(CONFIG) private config: Config, private imports: ImportService, private wm: WebmailService) {}
 
   start(intervalMs = 10_000) {
-    if (!this.imports.available) return;
-    this.timer = setInterval(() => void this.tick().catch((e) => this.log.error(e)), intervalMs);
+    this.timer = setInterval(() => { if (this.imports.available) void this.tick().catch((e) => this.log.error(e)); }, intervalMs);
   }
   onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
 

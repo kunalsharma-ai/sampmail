@@ -23,7 +23,8 @@ export type SystemSend = { sent: true; messageId: string } | { sent: false; reas
 
 /**
  * Sends SampMail's own emails (password resets, invitations) through a normal module, so they get the same DKIM
- * signing, retries, bounce handling and message log as any other mail. The module is named by SYSTEM_MAIL_MODULE.
+ * signing, retries, bounce handling and message log as any other mail. The module is chosen in Super
+ * Admin → Services (or by SYSTEM_MAIL_MODULE).
  */
 @Injectable()
 export class SystemMail {
@@ -38,13 +39,13 @@ export class SystemMail {
 
   async send(to: string, subject: string, body: { html: string; text: string }, idempotencyKey: string, expiresIn?: number): Promise<SystemSend> {
     const sm = this.config.systemMail;
-    if (!sm || !this.config.webAppUrl) return { sent: false, reason: "Email from SampMail isn't set up on this server (SYSTEM_MAIL_MODULE and WEB_APP_URL)." };
+    if (!sm || !this.config.webAppUrl) return { sent: false, reason: "Email from SampMail isn't set up on this server (Super Admin → Services)." };
     const m = await this.db.one(
       "SELECT md.id, md.slug, md.org_id FROM mail_modules md JOIN organisations o ON o.id = md.org_id WHERE o.slug = $1 AND md.slug = $2",
       [sm.orgSlug, sm.moduleSlug]);
     if (!m) {
-      this.log.error(`SYSTEM_MAIL_MODULE ${sm.orgSlug}/${sm.moduleSlug} doesn't exist.`);
-      return { sent: false, reason: "The module for SampMail's own email doesn't exist. Ask the administrator to check SYSTEM_MAIL_MODULE." };
+      this.log.error(`SampMail's own sender ${sm.orgSlug}/${sm.moduleSlug} doesn't exist.`);
+      return { sent: false, reason: "The module for SampMail's own email doesn't exist. Ask the administrator to choose one in Super Admin → Services." };
     }
     try {
       const r = await this.sender.send({ keyId: "", orgId: m.org_id, moduleId: m.id, moduleSlug: m.slug }, { to, content: { subject, ...body }, vars: {}, idempotencyKey, expiresIn }, { billed: false, source: "system" });
