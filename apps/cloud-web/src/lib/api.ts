@@ -2,11 +2,13 @@
  * Client for the SampMail Core API.
  * Live mode is on when the app is built with NEXT_PUBLIC_SAMPMAIL_API_URL; otherwise every screen
  * uses clearly labelled simulated data (the shared preview runs this way).
+ * "same-origin" means the API is on whatever address the app was opened at, so one image works on any address.
  */
 import { t } from "./i18n";
 
-export const API_URL = (process.env.NEXT_PUBLIC_SAMPMAIL_API_URL ?? "").replace(/\/+$/, "");
-export const LIVE = API_URL !== "";
+const BUILT_FOR = (process.env.NEXT_PUBLIC_SAMPMAIL_API_URL ?? "").replace(/\/+$/, "");
+export const LIVE = BUILT_FOR !== "";
+export const API_URL = BUILT_FOR !== "same-origin" ? BUILT_FOR : typeof window === "undefined" ? "" : window.location.origin;
 
 const TOKEN_KEY = "sampmail.session";
 

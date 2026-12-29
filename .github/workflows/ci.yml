@@ -103,6 +103,13 @@ jobs:
           get mail.ci.test / | grep -q SampMail
           get mail.ci.test /health | grep -q '"ok":true'
           get mail.ci.test /v1/meta | grep -q '"product":"core"'
+          # The first person can create an account, and the web app calls the address it was opened at.
+          docker run --rm --network publicweb curlimages/curl:8.11.1 -sS -f -H "Host: mail.ci.test" -H "content-type: application/json" \
+            -d '{"name":"First","email":"first@ci.test","password":"a long pass sentence"}' http://samp-email/v1/auth/register | grep -q '"token"'
+          docker compose exec -T web grep -rq "same-origin" /usr/share/nginx/html/_next/static
+          ! docker compose exec -T web grep -rq "mail.ci.test" /usr/share/nginx/html
+          get other.ci.test / | grep -q "WEB_HOST"
+          ! WEB_HOST=https://mail.ci.test docker compose run --rm --no-deps samp-email
           # A stand-in for Stalwart answers on 993; the gateway must pass the connection through.
           docker run -d --name stalwart --network samp-email --network-alias samp-email-stalwart alpine:3.21 sh -c 'while true; do echo "* OK stand-in" | nc -l -p 993; done'
           sleep 3

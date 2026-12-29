@@ -1,6 +1,7 @@
 # Build from the repository root:
 #   docker build -f apps/cloud-web/Dockerfile --build-arg NEXT_PUBLIC_SAMPMAIL_API_URL=https://api.example.com -t sampmail-web .
-# The API address is built into the web app, so build one image per deployment (Cloud, Core).
+# The API address is built into the web app, so build one image per deployment (Cloud, Core). With "same-origin" the app
+# uses the API on its own address, and one image works anywhere the API is served beside it (docker-compose.yml does this).
 FROM node:22-bookworm-slim AS build
 WORKDIR /repo
 COPY package.json package-lock.json ./
@@ -13,7 +14,7 @@ RUN npm ci -w @sampmail/cloud-web
 COPY packages packages
 COPY apps/cloud-web apps/cloud-web
 ARG NEXT_PUBLIC_SAMPMAIL_API_URL
-RUN test -n "$NEXT_PUBLIC_SAMPMAIL_API_URL" || (echo "Set --build-arg NEXT_PUBLIC_SAMPMAIL_API_URL to the API's public https address." && exit 1)
+RUN test -n "$NEXT_PUBLIC_SAMPMAIL_API_URL" || (echo "Set --build-arg NEXT_PUBLIC_SAMPMAIL_API_URL to the API's public https address, or to same-origin." && exit 1)
 ENV NEXT_PUBLIC_SAMPMAIL_API_URL=$NEXT_PUBLIC_SAMPMAIL_API_URL NEXT_TELEMETRY_DISABLED=1
 RUN npm run build -w @sampmail/cloud-web
 

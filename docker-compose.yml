@@ -29,6 +29,7 @@ services:
     volumes:
       - ./infrastructure/gateway/templates:/etc/nginx/templates:ro
       - ./infrastructure/gateway/10-mail-listen.envsh:/docker-entrypoint.d/10-mail-listen.envsh:ro
+      - ./infrastructure/gateway/05-check-web-host.sh:/docker-entrypoint.d/05-check-web-host.sh:ro
     mem_limit: 256m
     networks: [samp-email, publicweb]
     depends_on: [web, api]
@@ -45,8 +46,8 @@ services:
       context: .
       dockerfile: apps/cloud-web/Dockerfile
       args:
-        # Built into the web app: after changing WEB_HOST, run "docker compose up -d --build".
-        NEXT_PUBLIC_SAMPMAIL_API_URL: https://${WEB_HOST:?Set WEB_HOST in .env}
+        # The gateway serves the API on the web app's own address, so the image isn't tied to WEB_HOST.
+        NEXT_PUBLIC_SAMPMAIL_API_URL: same-origin
     mem_limit: 128m
     networks:
       # A name of its own: the gateway is also on publicweb, where other projects may have a "web" or an "api".
