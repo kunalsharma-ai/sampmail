@@ -78,7 +78,7 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
 ## One address for the web app and the API
 
 The gateway sends `/v1`, `/dav`, `/.well-known`, `/health` and `/metrics` to the API and everything else to the web app.
-The address is built into the web app, so run `docker compose up -d --build` after changing `WEB_HOST`.
+After changing `WEB_HOST`, run `docker compose up -d`.
 
 **If you started SampMail when it still had a separate `API_HOST`:**
 1. Run `git pull`, delete the `API_HOST` line from `.env`, then run `docker compose up -d --build`.

@@ -13,11 +13,11 @@ proxy_set_header Host $host;
 proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 proxy_set_header X-Forwarded-Proto $visitor_proto;
 
-# Any other host name.
+# Any other host name: say what's wrong, as the usual cause is a WEB_HOST that differs from the Proxy Host.
 server {
   listen 80 default_server;
   location = /gateway-health { access_log off; default_type text/plain; return 200 "ok\n"; }
-  location / { return 404; }
+  location / { default_type text/plain; return 404 "SampMail doesn't answer at this address. WEB_HOST in .env must be the same name as the Proxy Host's domain. After changing it, run: docker compose up -d\n"; }
 }
 
 # The API sets its own, smaller limit on each path. Its largest are the 60 MB mail and contact imports.
