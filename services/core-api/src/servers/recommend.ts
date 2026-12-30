@@ -53,7 +53,7 @@ export function recommend(a: WizardAnswers, opts: { spfInclude: string }): Recom
   for (const ip of a.extraIpv4 ?? []) dns.push({ type: "PTR", host: ip, value: ptrName, where: ptrWhere });
   if (a.ipv6) dns.push({ type: "AAAA", host: a.hostname, value: a.ipv6, where: "Your DNS provider" }, { type: "PTR", host: a.ipv6, value: ptrName, where: ptrWhere });
   // An include is a shared record that its owner keeps up to date. Any other term names a fixed server, so add this one.
-  const spf = [spfTerm(opts.spfInclude), ...(opts.spfInclude.includes(":") ? [`a:${a.hostname}`, ...(a.extraIpv4 ?? []).map((ip) => `ip4:${ip}`)] : [])].join(" ");
+  const spf = [spfTerm(opts.spfInclude), ...(!spfTerm(opts.spfInclude).startsWith("include:") ? [`a:${a.hostname}`, ...(a.extraIpv4 ?? []).map((ip) => `ip4:${ip}`)] : [])].join(" ");
   for (const d of a.domains) {
     if (mailboxes) dns.push({ type: "MX", host: d, value: `10 ${mxName}`, where: "DNS of " + d });
     if (sending) dns.push({ type: "TXT", host: d, value: `v=spf1 ${spf} ~all`, where: "DNS of " + d });

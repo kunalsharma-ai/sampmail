@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 /**
  * Live DNS checks for a customer domain. Pure logic over a small resolver interface,
  * so it is tested with a fake resolver and runs against real DNS in production.
@@ -13,7 +14,7 @@ export interface DnsResolver {
 }
 
 export type CheckStatus = "pass" | "warn" | "fail";
-export interface CheckResult { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx" | "mta_sts" | "tls_rpt"; status: CheckStatus; message: string; found: string[]; fix?: string }
+export interface CheckResult { id: "ownership" | "spf" | "dkim" | "dmarc" | "mx" | "mta_sts" | "tls_rpt"; status: CheckStatus; message: string; found: string[]; fix?: string; /** A ready-to-paste record that replaces the found one (SPF: the existing record with SampMail added). */ suggested?: string }
 export interface DnsRecord { purpose: CheckResult["id"]; type: "TXT" | "MX" | "CNAME"; host: string; value: string; priority?: number }
 
 export interface DomainDnsSpec {
@@ -32,8 +33,29 @@ export interface DomainDnsSpec {
   tlsRptRua?: string | null;
 }
 
-/** The SPF term that allows SampMail to send. A value with a colon is already a term. */
-export const spfTerm = (spfInclude: string) => (spfInclude.includes(":") ? spfInclude : `include:${spfInclude}`);
+/**
+ * The SPF term that allows SampMail to send: an IPv4/IPv6 address (optionally /prefix) becomes ip4:/ip6:, a value that
+ * is already a term ("a:host", "ip4:…") is kept, and anything else is a domain to include.
+ */
+export function spfTerm(spfInclude: string): string {
+  const v = spfInclude.trim();
+  const [addr, prefix] = v.split("/");
+  const kind = isIP(addr);
+  if (kind && (prefix === undefined || /^\d{1,3}$/.test(prefix))) return `ip${kind}:${v}`;
+  return v.includes(":") ? v : `include:${v}`;
+}
+
+/** One SPF term, without a "+" qualifier (it's the default), lower case: for comparing terms. */
+const bareTerm = (t: string) => t.toLowerCase().replace(/^\+/, "");
+
+/** The existing SPF record with `term` added before its final all (or redirect=), keeping everything else. */
+export function mergeSpf(existing: string, term: string): string {
+  const parts = existing.trim().split(/\s+/);
+  if (parts.slice(1).some((t) => bareTerm(t) === term.toLowerCase())) return parts.join(" ");
+  const at = parts.findIndex((t, i) => i > 0 && (/^[+~?-]?all$/i.test(t) || /^redirect=/i.test(t)));
+  if (at === -1) return [...parts, term, "~all"].join(" ");
+  return [...parts.slice(0, at), term, ...parts.slice(at)].join(" ");
+}
 
 const dmarcRua = (to: string | null) => (to ? `; rua=mailto:${to}` : "");
 
@@ -93,9 +115,9 @@ export async function checkSpf(r: DnsResolver, s: DomainDnsSpec): Promise<CheckR
   const term = spfTerm(s.spfInclude).toLowerCase();
   if (spf.length === 0) return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: `Add a TXT record at ${s.domain}: v=spf1 ${term} ~all` };
   if (spf.length > 1) return { id: "spf", status: "fail", found: spf, message: "There are several SPF records. Receivers treat that as an error and may reject your mail.", fix: `Merge them into one record that contains ${term}.` };
-  const terms = spf[0].toLowerCase().split(/\s+/);
+  const terms = spf[0].split(/\s+/).map(bareTerm);
   if (terms.includes("+all") || terms.includes("all")) return { id: "spf", status: "fail", found: spf, message: "Your SPF record ends with +all, which lets anyone send as your domain.", fix: "Change +all to ~all or -all." };
-  if (!terms.includes(term)) return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: `Add ${term} before the final all in your existing SPF record.` };
+  if (!terms.includes(term)) return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: `Add ${term} before the final all in your existing SPF record, keeping what's already there (the record below is ready to paste).`, suggested: mergeSpf(spf[0], term) };
   if (terms.includes("?all")) return { id: "spf", status: "warn", found: spf, message: "SPF includes SampMail, but ?all gives no protection against spoofing.", fix: "Change ?all to ~all or -all." };
   return { id: "spf", status: "pass", found: spf, message: "SPF allows SampMail to send for this domain." };
 }
