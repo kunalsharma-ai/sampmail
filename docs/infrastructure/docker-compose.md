@@ -162,5 +162,14 @@ docker compose exec -T postgres pg_dump -U sampmail -Fc sampmail_core > sampmail
 docker compose down                                                                       # stop; data is kept
 ```
 
+The server needs only Docker: npm runs inside the build. If the build fails with a network error such as `ETIMEDOUT`, run
+the same command again: it keeps what it already downloaded. To add or update a package without npm on your machine, run
+npm in a container, then commit `package.json` and `package-lock.json`:
+
+```bash
+docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/repo" -w /repo node:22-bookworm-slim \
+  npm install -w @sampmail/core-api --package-lock-only PACKAGE_NAME
+```
+
 The database is in `./db` and SampMail's backups are in `./mailbox`: never delete or commit them. `docker compose down` can't remove the network while
 Stalwart is on it, which is harmless.
