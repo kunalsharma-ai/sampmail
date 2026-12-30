@@ -102,6 +102,8 @@ export function LiveDomains() {
                   const c = d.lastCheck?.find((x) => x.id === id);
                   const s = c ? STATUS[c.status] : { label: "Not checked", tone: "" };
                   const recs = d.records.filter((r) => r.purpose === id);
+                  // When a record already exists (SPF), show the merged one to paste instead of a replacement that drops entries.
+                  const shown = (r: { value: string }) => (c?.suggested && recs.length === 1 ? c.suggested : r.value);
                   return (
                     <li key={id} className="rounded-[16px] border border-[var(--border)] p-3 grid gap-2" style={{ background: "var(--surface)" }}>
                       <div className="flex items-center gap-3">
@@ -115,8 +117,8 @@ export function LiveDomains() {
                         <table className="w-full text-[13px] border-collapse">
                           <thead><tr className="text-left muted"><th className="pr-3 py-1">Type</th><th className="pr-3 py-1">Host</th><th className="py-1">Value</th><th /></tr></thead>
                           <tbody>{recs.map((r) => (
-                            <tr key={r.host + r.value}><td className="pr-3 py-1 mono">{r.type}{r.priority ? ` ${r.priority}` : ""}</td><td className="pr-3 py-1 mono break-all">{r.host}</td><td className="py-1 mono break-all">{r.value}</td>
-                              <td className="pl-2"><button className="icon-btn" aria-label={`Copy ${LABEL[id]} value`} onClick={() => copy(r.value)}><Copy size={14} /></button></td></tr>
+                            <tr key={r.host + r.value}><td className="pr-3 py-1 mono">{r.type}{r.priority ? ` ${r.priority}` : ""}</td><td className="pr-3 py-1 mono break-all">{r.host}</td><td className="py-1 mono break-all">{shown(r)}</td>
+                              <td className="pl-2"><button className="icon-btn" aria-label={`Copy ${LABEL[id]} value`} onClick={() => copy(shown(r))}><Copy size={14} /></button></td></tr>
                           ))}</tbody>
                         </table>
                       </div>

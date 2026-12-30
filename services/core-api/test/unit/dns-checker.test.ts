@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { checkAll, checkDkim, checkDmarc, checkMx, checkOwnership, checkSpf, dmarcReportPermission, recordsFor, type DomainDnsSpec } from "../../src/domains/dns-checker.js";
+import { checkAll, checkDkim, checkDmarc, checkMx, checkOwnership, checkSpf, dmarcReportPermission, mergeSpf, recordsFor, spfTerm, type DomainDnsSpec } from "../../src/domains/dns-checker.js";
 import { FakeDns } from "../fake-dns.js";
 
 const spec: DomainDnsSpec = {
@@ -95,4 +95,26 @@ test("DMARC reports to another domain need that domain's permission", () => {
   for (const same of [null, "d@acme.in", "d@mail.acme.in"]) assert.equal(dmarcReportPermission("acme.in", same), null);
   assert.equal(dmarcReportPermission("mail.acme.in", "d@acme.in"), null);
   assert.ok(dmarcReportPermission("acme.in", "d@notacme.in"), "a similar name is another domain");
+});
+
+test("an IP as SampMail's sending address becomes ip4:/ip6:, and a found SPF record is merged, not replaced", async () => {
+  assert.equal(spfTerm("185.174.255.138"), "ip4:185.174.255.138");
+  assert.equal(spfTerm("203.0.113.0/24"), "ip4:203.0.113.0/24");
+  assert.equal(spfTerm("2001:db8::25"), "ip6:2001:db8::25");
+  assert.equal(spfTerm("_spf.mail.example.com"), "include:_spf.mail.example.com");
+  assert.equal(spfTerm("a:mail.example.com"), "a:mail.example.com");
+  assert.equal(mergeSpf("v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ~all", "ip4:185.174.255.138"),
+    "v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ip4:185.174.255.138 ~all");
+  assert.equal(mergeSpf("v=spf1 include:x.example redirect=_spf.example", "ip4:192.0.2.1"), "v=spf1 include:x.example ip4:192.0.2.1 redirect=_spf.example");
+  assert.equal(mergeSpf("v=spf1 mx", "ip4:192.0.2.1"), "v=spf1 mx ip4:192.0.2.1 ~all");
+
+  const dns = new FakeDns();
+  const ipSpec = { ...spec, spfInclude: "185.174.255.138" };
+  assert.equal(recordsFor(ipSpec).find((r) => r.purpose === "spf")?.value, "v=spf1 ip4:185.174.255.138 ~all");
+  dns.txt.set(ipSpec.domain, [["v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ~all"]]);
+  const c = await checkSpf(dns, ipSpec);
+  assert.equal(c.status, "fail");
+  assert.equal(c.suggested, "v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ip4:185.174.255.138 ~all");
+  dns.txt.set(ipSpec.domain, [["v=spf1 include:zohomail.in +ip4:185.174.255.138 ~all"]]);
+  assert.equal((await checkSpf(dns, ipSpec)).status, "pass");
 });
