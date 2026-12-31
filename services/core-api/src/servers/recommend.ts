@@ -2,7 +2,7 @@
  * The server creation wizard's answers turned into a recommended server: machine size, the settings the Ansible
  * playbook gets, DNS records to publish and, for new sending addresses, a warm-up plan. Pure, so it's unit tested.
  */
-import { spfTerm } from "../domains/dns-checker.js";
+import { newSpf, spfTerm } from "../domains/dns-checker.js";
 
 export type ServerKind = "shared" | "dedicated" | "customer_vps" | "private" | "on_premise" | "hybrid" | "module";
 export type Purpose = "mailboxes" | "transactional" | "marketing" | "all";
@@ -53,10 +53,12 @@ export function recommend(a: WizardAnswers, opts: { spfInclude: string }): Recom
   for (const ip of a.extraIpv4 ?? []) dns.push({ type: "PTR", host: ip, value: ptrName, where: ptrWhere });
   if (a.ipv6) dns.push({ type: "AAAA", host: a.hostname, value: a.ipv6, where: "Your DNS provider" }, { type: "PTR", host: a.ipv6, value: ptrName, where: ptrWhere });
   // An include is a shared record that its owner keeps up to date. Any other term names a fixed server, so add this one.
-  const spf = [spfTerm(opts.spfInclude), ...(!spfTerm(opts.spfInclude).startsWith("include:") ? [`a:${a.hostname}`, ...(a.extraIpv4 ?? []).map((ip) => `ip4:${ip}`)] : [])].join(" ");
+  // A single address isn't written as ip4:. This server is covered by its name.
+  const base = spfTerm(opts.spfInclude);
+  const spf = [...(/^ip[46]:[^/]+$/.test(base) ? [] : [base]), ...(!base.startsWith("include:") ? [`a:${a.hostname}`, ...(a.extraIpv4 ?? []).map((ip) => `ip4:${ip}`)] : [])];
   for (const d of a.domains) {
     if (mailboxes) dns.push({ type: "MX", host: d, value: `10 ${mxName}`, where: "DNS of " + d });
-    if (sending) dns.push({ type: "TXT", host: d, value: `v=spf1 ${spf} ~all`, where: "DNS of " + d });
+    if (sending) dns.push({ type: "TXT", host: d, value: newSpf(...spf), where: "DNS of " + d });
   }
   const notes: string[] = [];
   if (a.kind === "shared" && a.purpose === "marketing") notes.push("Marketing mail on a shared server affects everyone's reputation on it. A dedicated server or IP pool is safer.");

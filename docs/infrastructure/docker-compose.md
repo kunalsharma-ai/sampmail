@@ -95,8 +95,11 @@ SampMail shows each domain the records to publish. It works them out from `MAIL_
 | Record | Value | To change it |
 |---|---|---|
 | MX | `MAIL_HOST` | Add `MAIL_MX_HOSTS` to `.env`, comma-separated |
-| SPF | `v=spf1 a:MAIL_HOST ~all`: the addresses `MAIL_HOST` has in public DNS may send | Add `MAIL_SPF_INCLUDE` to `.env`: a domain to include, or a term such as `ip4:192.0.2.1` |
+| SPF | `v=spf1 a mx a:MAIL_HOST ~all`: the domain's web server (`a`, for apps that send mail themselves), its mail servers and `MAIL_HOST` may send | Add `MAIL_SPF_INCLUDE` to `.env`: a domain to include, or a term such as `ip4:192.0.2.1` |
 | DMARC | Asks for no reports | Set a report mailbox per domain in Super Admin → Organisations → the organisation → Domains |
+
+A domain's SPF record doesn't have to look like the suggested one. The check looks up `a`, `mx`, `include:` and
+addresses the way receivers do, and SampMail never suggests a bare IP address, so `v=spf1 a mx -all` passes when the domain's A or MX record points to the sending server.
 
 Set `MAIL_SPF_INCLUDE` if Stalwart sends from an address other than the ones `MAIL_HOST` has in DNS, or if you add more
 sending servers later. If a report mailbox is on another

@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import { EMPTY, evaluateSpf, hostAddresses, SpfLookupError, SpfRecordError } from "./spf.js";
 /**
  * Live DNS checks for a customer domain. Pure logic over a small resolver interface,
  * so it is tested with a fake resolver and runs against real DNS in production.
@@ -24,6 +25,8 @@ export interface DomainDnsSpec {
   dkimPublicKey: string;
   /** A domain to include ("_spf.example.com"), or a whole SPF term ("a:mail.example.com", "ip4:192.0.2.1"). */
   spfInclude: string;
+  /** The term to suggest in new records, when it differs from spfInclude (a host name for an IP address: see namedSpfTerm). */
+  spfSuggest?: string;
   mxHosts: string[];
   /** Mailbox for DMARC reports. Null: the record asks for none (rua is optional). */
   dmarcReportTo: string | null;
@@ -57,6 +60,44 @@ export function mergeSpf(existing: string, term: string): string {
   return [...parts.slice(0, at), term, ...parts.slice(at)].join(" ");
 }
 
+const singleIp = (term: string) => /^ip[46]:([^/]+)$/i.exec(term)?.[1] ?? null;
+/**
+ * What to add next to "a mx" in a suggested record. A bare address is never suggested: "a" and "mx" follow the domain's
+ * own records, so they stay right when an address changes. Null: point the A or MX record at the server instead.
+ */
+const suggestTerm = (s: DomainDnsSpec): string | null => {
+  const term = (s.spfSuggest ?? spfTerm(s.spfInclude)).toLowerCase();
+  return singleIp(term) ? null : term;
+};
+
+/**
+ * A first SPF record for a domain. "a" is always there: a website or app on the domain's own web server often sends
+ * mail itself, and leaving it out would get that mail rejected. "mx" covers the domain's mail server.
+ */
+export const newSpf = (...terms: (string | null)[]) => ["v=spf1 a mx", ...terms.filter(Boolean), "~all"].join(" ");
+
+/**
+ * When SampMail sends from a bare IP address, the mail host that has exactly that address, as "a:host": records then
+ * needn't spell out the address, and keep working if it changes. Null when no mail host matches.
+ */
+export async function namedSpfTerm(r: DnsResolver, spfInclude: string, mxHosts: string[]): Promise<string | null> {
+  const ip = singleIp(spfTerm(spfInclude));
+  if (!ip) return null;
+  for (const host of mxHosts) {
+    const found: string[] = (await hostAddresses(r, host).catch((): string[] => [])).filter((a) => isIP(a) === isIP(ip));
+    if (found.length === 1 && found[0] === ip) return `a:${host.toLowerCase()}`;
+  }
+  return null;
+}
+
+/** The addresses SampMail sends from. Empty when they can't be listed: an include or a range has to be named as it is. */
+async function sendingAddresses(r: DnsResolver, term: string): Promise<string[]> {
+  const ip = singleIp(term);
+  if (ip) return [ip];
+  const host = /^a:([^/%]+)$/.exec(term)?.[1];
+  return host ? hostAddresses(r, host) : [];
+}
+
 const dmarcRua = (to: string | null) => (to ? `; rua=mailto:${to}` : "");
 
 /**
@@ -68,9 +109,6 @@ export function dmarcReportPermission(domain: string, reportTo: string | null): 
   if (!at || at === d || at.endsWith(`.${d}`) || d.endsWith(`.${at}`)) return null;
   return { type: "TXT", host: `${d}._report._dmarc.${at}`, value: "v=DMARC1" };
 }
-
-/** DNS answers that mean "no such record" rather than "lookup broke". */
-const EMPTY = new Set(["ENOTFOUND", "ENODATA", "NXDOMAIN"]);
 
 async function txt(r: DnsResolver, name: string): Promise<string[] | "error"> {
   try {
@@ -87,7 +125,7 @@ const lookupFailed = (id: CheckResult["id"], name: string): CheckResult => ({
 export function recordsFor(s: DomainDnsSpec): DnsRecord[] {
   return [
     { purpose: "ownership", type: "TXT", host: `_sampmail.${s.domain}`, value: `sampmail-verification=${s.verificationToken}` },
-    { purpose: "spf", type: "TXT", host: s.domain, value: `v=spf1 ${spfTerm(s.spfInclude)} ~all` },
+    { purpose: "spf", type: "TXT", host: s.domain, value: newSpf(suggestTerm(s)) },
     { purpose: "dkim", type: "TXT", host: `${s.dkimSelector}._domainkey.${s.domain}`, value: `v=DKIM1; k=rsa; p=${s.dkimPublicKey}` },
     { purpose: "dmarc", type: "TXT", host: `_dmarc.${s.domain}`, value: `v=DMARC1; p=quarantine${dmarcRua(s.dmarcReportTo)}; adkim=r; aspf=r` },
     ...s.mxHosts.map((h, i) => ({ purpose: "mx" as const, type: "MX" as const, host: s.domain, value: h, priority: 10 * (i + 1) })),
@@ -108,18 +146,76 @@ export async function checkOwnership(r: DnsResolver, s: DomainDnsSpec): Promise<
   return { id: "ownership", status: "fail", found: rec, message: rec.length ? "A verification record exists but the code doesn't match." : "The verification record isn't there yet.", fix: `Add a TXT record at ${name} with the value ${want}. DNS changes can take up to an hour to appear.` };
 }
 
+/** What the domain's A and MX records point to now, in plain words. */
+async function pointsTo(r: DnsResolver, domain: string): Promise<string> {
+  const list = async (host: string) => (await hostAddresses(r, host).catch(() => [])).join(", ");
+  const mx = (await r.resolveMx(domain).catch(() => [])).slice(0, 5).map((m) => m.exchange.toLowerCase().replace(/\.$/, ""));
+  const [a, ...hosts] = await Promise.all([list(domain), ...mx.map(async (h) => `${h} (${(await list(h)) || "no address"})`)]);
+  return `${a ? `The A record of ${domain} points to ${a}` : `${domain} has no A record`}, and ${hosts.length ? `its MX to ${hosts.join(", ")}` : "it has no MX record"}.`;
+}
+
+/** Passes any record that covers the server SampMail sends from: "a", "mx", an include or an address all count. */
 export async function checkSpf(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {
   const rec = await txt(r, s.domain);
   if (rec === "error") return lookupFailed("spf", s.domain);
   const spf = rec.filter((t) => /^v=spf1(\s|$)/i.test(t));
   const term = spfTerm(s.spfInclude).toLowerCase();
-  if (spf.length === 0) return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: `Add a TXT record at ${s.domain}: v=spf1 ${term} ~all` };
-  if (spf.length > 1) return { id: "spf", status: "fail", found: spf, message: "There are several SPF records. Receivers treat that as an error and may reject your mail.", fix: `Merge them into one record that contains ${term}.` };
-  const terms = spf[0].split(/\s+/).map(bareTerm);
-  if (terms.includes("+all") || terms.includes("all")) return { id: "spf", status: "fail", found: spf, message: "Your SPF record ends with +all, which lets anyone send as your domain.", fix: "Change +all to ~all or -all." };
-  if (!terms.includes(term)) return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: `Add ${term} before the final all in your existing SPF record, keeping what's already there (the record below is ready to paste).`, suggested: mergeSpf(spf[0], term) };
-  if (terms.includes("?all")) return { id: "spf", status: "warn", found: spf, message: "SPF includes SampMail, but ?all gives no protection against spoofing.", fix: "Change ?all to ~all or -all." };
-  return { id: "spf", status: "pass", found: spf, message: "SPF allows SampMail to send for this domain." };
+  const terms = (spf[0] ?? "").trim().split(/\s+/).map(bareTerm);
+  if (spf.length > 1) return { id: "spf", status: "fail", found: spf, message: "There are several SPF records. Receivers treat that as an error and may reject your mail.", fix: `Merge them into one record that contains ${suggestTerm(s) ?? "a and mx"}.` };
+  if (terms.includes("all")) return { id: "spf", status: "fail", found: spf, message: "Your SPF record ends with +all, which lets anyone send as your domain.", fix: "Change +all to ~all or -all." };
+
+  const passed = (why: string): CheckResult => terms.includes("?all")
+    ? { id: "spf", status: "warn", found: spf, message: "SPF includes SampMail, but ?all gives no protection against spoofing.", fix: "Change ?all to ~all or -all." }
+    : { id: "spf", status: "pass", found: spf, message: `SPF allows SampMail to send for this domain${why}.` };
+  if (terms.includes(term)) return passed("");
+
+  // No exact match: see whether the record covers the server's addresses in another way.
+  let ips: string[];
+  try {
+    ips = await sendingAddresses(r, term);
+  } catch {
+    return lookupFailed("spf", term.slice(2));
+  }
+  if (spf.length && ips.length) {
+    try {
+      const verdicts = [];
+      for (const ip of ips) verdicts.push({ ip, ...(await evaluateSpf(r, s.domain, spf[0], ip)) });
+      const missed = verdicts.filter((v) => v.result !== "pass"), covered = verdicts.filter((v) => v.result === "pass");
+      if (!missed.length) return passed(`: ${[...new Set(covered.map((v) => `"${v.term}"`))].join(" and ")} ${covered.length === 1 ? "covers" : "cover"} its server (${ips.join(", ")})`);
+      if (covered.some((v) => isIP(v.ip) === 4) && missed.every((v) => isIP(v.ip) === 6)) {
+        return { id: "spf", status: "warn", found: spf, message: `SPF covers SampMail's server on IPv4, but not on IPv6 (${missed.map((v) => v.ip).join(", ")}). Mail sent over IPv6 may be rejected.`, fix: `Add ${term} before the final all (the record below is ready to paste).`, suggested: mergeSpf(spf[0], term) };
+      }
+    } catch (e) {
+      if (e instanceof SpfLookupError) return lookupFailed("spf", e.message);
+      if (e instanceof SpfRecordError) return { id: "spf", status: "fail", found: spf, message: `Receivers can't use your SPF record: ${e.message}.`, fix: "Correct or remove that entry, then check again." };
+      throw e;
+    }
+  }
+
+  // Suggest the domain's own "a" or "mx" when they already point at the server; otherwise name the server.
+  const own: string[] = [];
+  for (const t of ips.length ? ["a", "mx"] : []) {
+    const all = await Promise.all(ips.map((ip) => evaluateSpf(r, s.domain, `v=spf1 ${t}`, ip).then((v) => v.result === "pass", () => false)));
+    if (all.every(Boolean)) own.push(t);
+  }
+  const name = own.length ? null : suggestTerm(s);
+  // Without a name to add, SPF alone can't fix it: the A or MX record has to point at the server.
+  const point = ips.length && !own.length && !name ? `Point the A record of ${s.domain}, or an MX record's mail host, to ${ips.join(" or ")}.` : "";
+  if (spf.length === 0) {
+    const suggested = newSpf(name);
+    return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: [`Add a TXT record at ${s.domain}: ${suggested}`, point].filter(Boolean).join(". "), suggested };
+  }
+  const has = (t: string) => terms.some((x) => x === t || x === `${t}:${s.domain.toLowerCase()}`);
+  if ((has("a") || has("mx")) && ips.length) {
+    const written = ["a", "mx"].filter(has).join(" and ");
+    return {
+      id: "spf", status: "fail", found: spf, message: `Your SPF record allows ${written}, but that doesn't lead to SampMail's server (${ips.join(", ")}). ${await pointsTo(r, s.domain)}`,
+      fix: point || `Add ${own[0] ?? name} before the final all, keeping what's already there (the record below is ready to paste).`,
+      suggested: point ? spf[0] : mergeSpf(spf[0], (own[0] ?? name)!),
+    };
+  }
+  const add = own[0] ?? name ?? "mx";
+  return { id: "spf", status: "fail", found: spf, message: "Your SPF record doesn't include SampMail.", fix: [`Add ${add} before the final all in your existing SPF record, keeping what's already there (the record below is ready to paste).`, point].filter(Boolean).join(" "), suggested: mergeSpf(spf[0], add) };
 }
 
 export async function checkDkim(r: DnsResolver, s: DomainDnsSpec): Promise<CheckResult> {

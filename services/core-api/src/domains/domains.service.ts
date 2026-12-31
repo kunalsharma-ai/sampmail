@@ -6,7 +6,7 @@ import { AuditService } from "../audit/audit.service.js";
 import { AccessService, CAN, type Permission } from "../orgs/access.service.js";
 import { seal } from "../crypto/secretbox.js";
 import type { AuthUser } from "../common/auth.js";
-import { checkAll, recordsFor, type DnsResolver, type DomainDnsSpec } from "./dns-checker.js";
+import { checkAll, namedSpfTerm, recordsFor, type DnsResolver, type DomainDnsSpec } from "./dns-checker.js";
 
 export const DNS_RESOLVER = Symbol("DNS_RESOLVER");
 
@@ -19,8 +19,17 @@ export class DomainsService {
     @Inject(CONFIG) private config: Config, @Inject(DNS_RESOLVER) private resolver: DnsResolver,
   ) {}
 
-  private spec(d: any): DomainDnsSpec {
+  private named: { until: number; term: Promise<string | null> } | null = null;
+  /** The mail host's name to suggest in SPF when the sending address is configured as an IP. Looked up every 10 minutes. */
+  private spfSuggest(): Promise<string | null> {
+    if (!this.named || this.named.until < Date.now())
+      this.named = { until: Date.now() + 600_000, term: namedSpfTerm(this.resolver, this.config.mail.spfInclude, this.config.mail.mxHosts) };
+    return this.named.term;
+  }
+
+  private async spec(d: any): Promise<DomainDnsSpec> {
     return {
+      spfSuggest: (await this.spfSuggest()) ?? undefined,
       domain: d.name, verificationToken: d.verification_token, dkimSelector: d.dkim_selector, dkimPublicKey: d.dkim_public_key,
       spfInclude: this.config.mail.spfInclude, mxHosts: this.config.mail.mxHosts, dmarcReportTo: d.dmarc_report_to,
       mtaSts: this.config.mail.mtaStsHost && d.mta_sts_id ? { id: d.mta_sts_id, host: this.config.mail.mtaStsHost } : null,
@@ -28,10 +37,10 @@ export class DomainsService {
     };
   }
 
-  private view(d: any) {
+  private async view(d: any) {
     return {
       id: d.id, name: d.name, verified: !!d.verified_at, verifiedAt: d.verified_at, createdAt: d.created_at,
-      records: recordsFor(this.spec(d)), lastCheck: d.last_check, lastCheckedAt: d.last_checked_at,
+      records: recordsFor(await this.spec(d)), lastCheck: d.last_check, lastCheckedAt: d.last_checked_at,
       mtaSts: this.config.mail.mtaStsHost ? { mode: d.mta_sts_mode, id: d.mta_sts_id, maxAge: d.mta_sts_max_age } : null,
       tlsReports: !!this.config.mail.tlsRptRua,
     };
@@ -67,7 +76,7 @@ export class DomainsService {
 
   async list(user: AuthUser, orgId: string) {
     await this.access.require(user, orgId, CAN.view);
-    return (await this.db.query(`SELECT ${COLS} FROM domains WHERE org_id = $1 ORDER BY name`, [orgId])).rows.map((d) => this.view(d));
+    return Promise.all((await this.db.query(`SELECT ${COLS} FROM domains WHERE org_id = $1 ORDER BY name`, [orgId])).rows.map((d) => this.view(d)));
   }
 
   async get(user: AuthUser, orgId: string, domainId: string) {
@@ -77,7 +86,7 @@ export class DomainsService {
   /** Runs live DNS lookups and stores the result. Ownership, once proved, stays proved. */
   async check(user: AuthUser, orgId: string, domainId: string, ip: string | null) {
     const d = await this.load(user, orgId, domainId, CAN.manageDomains);
-    const results = await checkAll(this.resolver, this.spec(d));
+    const results = await checkAll(this.resolver, await this.spec(d));
     const owned = results.find((r) => r.id === "ownership")!.status === "pass";
     const u = await this.db.one(
       `UPDATE domains SET last_check = $2, last_checked_at = now(), verified_at = COALESCE(verified_at, CASE WHEN $3 THEN now() END)
