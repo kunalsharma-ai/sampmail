@@ -32,4 +32,6 @@ test("marketing on a shared server: warned, warm-up plan up to the daily volume,
 test("SPF without a shared record names the new server too", () => {
   const r = recommend({ ...base, purpose: "all", extraIpv4: ["203.0.113.11"] }, { spfInclude: "a:mail.example.com" });
   assert.ok(r.dns.some((d) => d.type === "TXT" && d.value === "v=spf1 a:mail.example.com a:mx1.acme.example ip4:203.0.113.11 ~all"));
+  const same = recommend({ ...base, purpose: "all" }, { spfInclude: base.ipv4 });
+  assert.ok(same.dns.some((d) => d.type === "TXT" && d.value === "v=spf1 a:mx1.acme.example ~all"), "its own address isn't repeated as ip4:");
 });

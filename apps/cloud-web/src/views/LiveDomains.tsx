@@ -102,8 +102,10 @@ export function LiveDomains() {
                   const c = d.lastCheck?.find((x) => x.id === id);
                   const s = c ? STATUS[c.status] : { label: "Not checked", tone: "" };
                   const recs = d.records.filter((r) => r.purpose === id);
-                  // When a record already exists (SPF), show the merged one to paste instead of a replacement that drops entries.
-                  const shown = (r: { value: string }) => (c?.suggested && recs.length === 1 ? c.suggested : r.value);
+                  // SPF can be written in many ways: once theirs works, show it as it is; until then, show the merged one to paste
+                  // instead of a replacement that drops entries.
+                  const own = id === "spf" && c?.status === "pass" ? c.found[0] : c?.suggested;
+                  const shown = (r: { value: string }) => (own && recs.length === 1 ? own : r.value);
                   return (
                     <li key={id} className="rounded-[16px] border border-[var(--border)] p-3 grid gap-2" style={{ background: "var(--surface)" }}>
                       <div className="flex items-center gap-3">
