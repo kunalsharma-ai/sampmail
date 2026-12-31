@@ -44,6 +44,11 @@ export function targetFor(f: Pick<ListResponse, "path" | "delimiter" | "specialU
   return parts.map((p) => p.split(destDelimiter).join("-")).join(destDelimiter);
 }
 
+/** Identifies a message by its Message-ID, or by when it arrived and its size when it has none. */
+export function messageKey(headers: Buffer | undefined, date: Date | string | undefined, size: number): string {
+  return /^message-id:\s*(<[^>\r\n]+>)/im.exec((headers ?? Buffer.alloc(0)).toString())?.[1] ?? `${date ? Math.floor(new Date(date).getTime() / 1000) : ""}:${size}`;
+}
+
 const authFailed = (e: unknown) => !!(e as { authenticationFailed?: boolean })?.authenticationFailed;
 
 @Injectable()
@@ -198,6 +203,7 @@ export class ImportWorker implements OnModuleDestroy {
           if (f.uidValidity && v && v !== f.uidValidity) { f.lastUid = 0; f.uidValidity = v; } // renumbered: start over; duplicates are skipped below
           const uids = mbx.exists ? ((await src.search({ uid: `${f.lastUid + 1}:*` }, { uid: true })) || []).filter((u) => u > f.lastUid).sort((a, b) => a - b) : [];
           if (f.total < f.copied + uids.length) f.total = f.copied + uids.length;
+          const there = uids.length ? await this.present(dst, target) : new Set<string>();
           for (let i = 0; i < uids.length; i += BATCH) {
             const status = (await this.db.one("SELECT status FROM mail_imports WHERE id = $1", [r.id]))?.status;
             if (status !== "running") return; // stopped by the person
@@ -208,12 +214,12 @@ export class ImportWorker implements OnModuleDestroy {
               if ((sizes.get(uid) ?? 0) > MAX_MESSAGE) { skipped++; f.lastUid = uid; continue; }
               const m = await src.fetchOne(String(uid), { uid: true, source: true, flags: true, internalDate: true, headers: ["message-id"] }, { uid: true });
               if (!m || !m.source) { f.lastUid = uid; continue; }
-              const mid = /^message-id:\s*(<[^>\r\n]+>)/im.exec((m.headers ?? Buffer.alloc(0)).toString())?.[1];
-              const dup = mid ? await this.already(dst, target, mid) : false;
-              if (dup) skipped++;
+              const key = messageKey(m.headers, m.internalDate, m.source.length);
+              if (there.has(key)) skipped++;
               else {
                 const flags = [...(m.flags ?? [])].filter((x) => KEEP_FLAGS.has(x) || (!x.startsWith("\\") && /^[\x21-\x7e]+$/.test(x)));
                 await dst.append(target, m.source, flags, m.internalDate ? new Date(m.internalDate) : undefined);
+                there.add(key);
                 copied++; f.copied++;
               }
               f.lastUid = uid;
@@ -243,10 +249,18 @@ export class ImportWorker implements OnModuleDestroy {
     }
   }
 
-  /** True when the target folder already has a message with this Message-ID (a resumed or repeated import). */
-  private async already(dst: ImapFlow, folder: string, messageId: string) {
-    const lock = await dst.getMailboxLock(folder);
-    try { return ((await dst.search({ header: { "message-id": messageId } }, { uid: true })) || []).length > 0; } finally { lock.release(); }
+  /**
+   * What the target folder already holds, so a resumed or repeated import doesn't copy it twice. Read from the messages
+   * themselves: Stalwart doesn't index Message-ID by default, so searching for one there finds nothing.
+   */
+  private async present(dst: ImapFlow, folder: string) {
+    const keys = new Set<string>();
+    const lock = await dst.getMailboxLock(folder, { readOnly: true });
+    try {
+      if ((dst.mailbox as { exists: number }).exists)
+        for await (const m of dst.fetch("1:*", { uid: true, size: true, internalDate: true, headers: ["message-id"] })) keys.add(messageKey(m.headers, m.internalDate, m.size ?? 0));
+    } finally { lock.release(); }
+    return keys;
   }
 
   private async finish(id: string, status: "done" | "failed", error: string | null) {

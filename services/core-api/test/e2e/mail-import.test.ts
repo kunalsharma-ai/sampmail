@@ -57,7 +57,7 @@ const contents = (user: string, pass: string, folder: string) => imap(user, pass
   const lock = await c.getMailboxLock(folder);
   try {
     const o: { subject: string; flags: string[]; date: string }[] = [];
-    if ((c.mailbox as { exists: number }).exists) for await (const m of c.fetch("1:*", { envelope: true, flags: true, internalDate: true })) o.push({ subject: m.envelope?.subject ?? "", flags: [...(m.flags ?? [])].sort(), date: new Date(m.internalDate!).toISOString() });
+    if ((c.mailbox as { exists: number }).exists) for await (const m of c.fetch("1:*", { envelope: true, flags: true, internalDate: true })) o.push({ subject: m.envelope?.subject ?? "", flags: [...(m.flags ?? [])].filter((f) => f !== "\\Recent").sort(), date: new Date(m.internalDate!).toISOString() });
     return o.sort((a, b) => a.subject.localeCompare(b.subject));
   } finally { lock.release(); }
 });
@@ -119,19 +119,26 @@ test("the worker copies every folder with flags and dates, skips what's already 
 });
 
 test("running it again only brings what's new; stopping an import stops it", { skip }, async () => {
-  await imap(OLD, OLDPASS, (c) => c.append("INBOX", msg("Arrived later", "a4"), []));
+  await imap(OLD, OLDPASS, async (c) => {
+    await c.append("INBOX", msg("Arrived later", "a4"), []);
+    await c.append("INBOX", msg("No Message-ID", "a5").replace(/Message-ID.*\r\n/, ""), [], new Date("2025-01-01T00:00:00Z"));
+  });
   const again = (await call("POST", "/webmail/imports", { webmail: S.W, body: { host: "127.0.0.1", port: dovecot!.port, tls: "none", username: OLD, password: OLDPASS } })).body;
   assert.equal(await worker.tick(), again.id);
   const r = (await call("GET", `/webmail/imports/${again.id}`, { webmail: S.W })).body;
-  assert.equal(r.status, "done"); assert.equal(r.copied, 1); assert.equal(r.skipped, 6);
-  assert.equal((await contents(ANITA, PASS, "INBOX")).length, 4);
+  assert.equal(r.status, "done"); assert.equal(r.copied, 2); assert.equal(r.skipped, 6);
+  assert.equal((await contents(ANITA, PASS, "INBOX")).length, 5);
+  const repeat = (await call("POST", "/webmail/imports", { webmail: S.W, body: { host: "127.0.0.1", port: dovecot!.port, tls: "none", username: OLD, password: OLDPASS } })).body;
+  assert.equal(await worker.tick(), repeat.id);
+  assert.equal((await call("GET", `/webmail/imports/${repeat.id}`, { webmail: S.W })).body.copied, 0);
+  assert.equal((await contents(ANITA, PASS, "INBOX")).length, 5);
 
   const third = (await call("POST", "/webmail/imports", { webmail: S.W, body: { host: "127.0.0.1", port: dovecot!.port, tls: "none", username: OLD, password: OLDPASS } })).body;
   const c = await call("POST", `/webmail/imports/${third.id}/cancel`, { webmail: S.W });
   assert.equal(c.status, 200); assert.equal(c.body.status, "cancelled");
   assert.equal(await worker.tick(), null);
   const list = (await call("GET", "/webmail/imports", { webmail: S.W })).body;
-  assert.equal(list.available, true); assert.deepEqual(list.items.map((i: any) => i.status), ["cancelled", "done", "done"]);
+  assert.equal(list.available, true); assert.deepEqual(list.items.map((i: any) => i.status), ["cancelled", "done", "done", "done"]);
   // Someone else's session can't see or stop it.
   assert.equal((await call("GET", `/webmail/imports/${third.id}`, { webmail: (await call("POST", "/webmail/login", { body: { address: OLD, password: OLDPASS } })).body.token })).status, 404);
 });
