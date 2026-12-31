@@ -150,6 +150,7 @@ the stream's SSL certificate empty. Two things to know before switching:
 | All sending (API, codes, campaigns, automations) | Works through Stalwart |
 | Webmail for mailboxes that exist in Stalwart | Switch it on in Super Admin → Services; it suggests `MAIL_HOST` |
 | Mailboxes and aliases created in SampMail | Not connected yet: create them in Stalwart too |
+| Moving existing mail in from another provider | Works: see [Moving a domain](move-a-domain.md) |
 | Bounce reports, shared inboxes | Not connected yet |
 | Spam filtering | Stalwart's own |
 
