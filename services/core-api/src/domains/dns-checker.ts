@@ -63,6 +63,12 @@ export function mergeSpf(existing: string, term: string): string {
 const suggestTerm = (s: DomainDnsSpec) => (s.spfSuggest ?? spfTerm(s.spfInclude)).toLowerCase();
 
 /**
+ * A first SPF record for a domain. "a" is always there: a website or app on the domain's own web server often sends
+ * mail itself, and leaving it out would get that mail rejected. "mx" covers the domain's mail server.
+ */
+export const newSpf = (...terms: string[]) => ["v=spf1 a mx", ...terms, "~all"].join(" ");
+
+/**
  * When SampMail sends from a bare IP address, the mail host that has exactly that address, as "a:host": records then
  * needn't spell out the address, and keep working if it changes. Null when no mail host matches.
  */
@@ -111,7 +117,7 @@ const lookupFailed = (id: CheckResult["id"], name: string): CheckResult => ({
 export function recordsFor(s: DomainDnsSpec): DnsRecord[] {
   return [
     { purpose: "ownership", type: "TXT", host: `_sampmail.${s.domain}`, value: `sampmail-verification=${s.verificationToken}` },
-    { purpose: "spf", type: "TXT", host: s.domain, value: `v=spf1 ${suggestTerm(s)} ~all` },
+    { purpose: "spf", type: "TXT", host: s.domain, value: newSpf(suggestTerm(s)) },
     { purpose: "dkim", type: "TXT", host: `${s.dkimSelector}._domainkey.${s.domain}`, value: `v=DKIM1; k=rsa; p=${s.dkimPublicKey}` },
     { purpose: "dmarc", type: "TXT", host: `_dmarc.${s.domain}`, value: `v=DMARC1; p=quarantine${dmarcRua(s.dmarcReportTo)}; adkim=r; aspf=r` },
     ...s.mxHosts.map((h, i) => ({ purpose: "mx" as const, type: "MX" as const, host: s.domain, value: h, priority: 10 * (i + 1) })),
@@ -177,7 +183,7 @@ export async function checkSpf(r: DnsResolver, s: DomainDnsSpec): Promise<CheckR
     if (all.every(Boolean)) own.push(t);
   }
   if (spf.length === 0) {
-    const suggested = `v=spf1 ${own.join(" ") || suggestTerm(s)} ~all`;
+    const suggested = own.length ? newSpf() : newSpf(suggestTerm(s));
     return { id: "spf", status: "fail", found: [], message: "No SPF record. Receivers can't tell that SampMail may send for this domain.", fix: `Add a TXT record at ${s.domain}: ${suggested}`, suggested };
   }
   const add = own[0] ?? suggestTerm(s);

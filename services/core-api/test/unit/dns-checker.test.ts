@@ -80,7 +80,7 @@ test("MX: mixed providers warn", async () => {
 test("SPF can name the sending server, and DMARC needs no report address", async () => {
   const direct: DomainDnsSpec = { ...spec, spfInclude: "a:mail.example.com", dmarcReportTo: null };
   const value = (purpose: string) => recordsFor(direct).find((r) => r.purpose === purpose)!.value;
-  assert.equal(value("spf"), "v=spf1 a:mail.example.com ~all");
+  assert.equal(value("spf"), "v=spf1 a mx a:mail.example.com ~all");
   assert.equal(value("dmarc"), "v=DMARC1; p=quarantine; adkim=r; aspf=r");
   const dns = new FakeDns();
   assert.match((await checkDmarc(dns, direct)).fix!, /p=quarantine$/);
@@ -110,7 +110,7 @@ test("an IP as SampMail's sending address becomes ip4:/ip6:, and a found SPF rec
 
   const dns = new FakeDns();
   const ipSpec = { ...spec, spfInclude: "185.174.255.138" };
-  assert.equal(recordsFor(ipSpec).find((r) => r.purpose === "spf")?.value, "v=spf1 ip4:185.174.255.138 ~all");
+  assert.equal(recordsFor(ipSpec).find((r) => r.purpose === "spf")?.value, "v=spf1 a mx ip4:185.174.255.138 ~all");
   dns.txt.set(ipSpec.domain, [["v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ~all"]]);
   dns.txt.set("zohomail.in", [["v=spf1 ip4:192.0.2.0/24 -all"]]);
   const c = await checkSpf(dns, ipSpec);
@@ -170,7 +170,16 @@ test("SPF suggestions use a and mx, then the mail host's name, and an address on
   assert.equal(await namedSpfTerm(dns, SERVER, ["mx.other.example", "mail.example.com"]), "a:mail.example.com");
   assert.equal(await namedSpfTerm(dns, SERVER, ["mx.other.example"]), null);
   assert.equal(await namedSpfTerm(dns, "_spf.example.com", ["mail.example.com"]), null);
-  assert.equal(recordsFor({ ...byIp, spfSuggest: "a:mail.example.com" }).find((r) => r.purpose === "spf")!.value, "v=spf1 a:mail.example.com ~all");
+  assert.equal(recordsFor({ ...byIp, spfSuggest: "a:mail.example.com" }).find((r) => r.purpose === "spf")!.value, "v=spf1 a mx a:mail.example.com ~all");
+
+  // The website is on another server, which may send mail too: "a" is suggested, and an existing one is never dropped.
+  dns.a.set("example.in", ["198.51.100.7"]);
+  dns.txt.delete("example.in");
+  assert.equal((await checkSpf(dns, byIp)).suggested, "v=spf1 a mx ~all");
+  dns.mx.delete("example.in");
+  assert.equal((await checkSpf(dns, byHost)).suggested, "v=spf1 a mx a:mail.example.com ~all");
+  dns.txt.set("example.in", [["v=spf1 +a -all"]]);
+  assert.equal((await checkSpf(dns, byHost)).suggested, "v=spf1 +a a:mail.example.com -all");
 });
 
 test("SPF: lookups that time out, records receivers can't use, and IPv6", async () => {
