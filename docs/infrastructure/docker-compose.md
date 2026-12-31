@@ -13,7 +13,7 @@ Browser ── 443 ──> NGINX Proxy Manager ──(publicweb)──> samp-ema
 - No service publishes a port. `samp-email` is the only container on `publicweb`.
 - The `samp-email` network is private. Containers on it can make outgoing connections (DNS checks, Razorpay, webhooks).
   It isn't Docker's `internal: true`, which would block those.
-- Nothing here uses port 25. SampMail hands outgoing mail to Stalwart on 465 or 587, signed in and encrypted.
+- Nothing here uses port 25; Stalwart needs it to receive mail ([how to keep it safe](port-25.md)). SampMail hands outgoing mail to Stalwart on 465 or 587, signed in and encrypted.
 - Memory limits: gateway 256 MB, web 128 MB, API 2 GB, PostgreSQL 4 GB.
 
 ## Deploy

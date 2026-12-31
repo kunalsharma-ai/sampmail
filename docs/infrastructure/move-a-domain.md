@@ -25,8 +25,8 @@ not exist`): senders don't try the next MX record after that, and the mail is lo
    server**. Zoho India uses `imappro.zoho.in` for paid organisations and `imap.zoho.in` otherwise, port 993, SSL/TLS;
    Zoho shows the right name in its own mail settings. Compare the counts under **Imports**. Trash, spam and messages
    over 50 MB aren't copied.
-6. **Switch.** Check that Stalwart receives on port 25 and that the domain's addresses are accepted, send a test from
-   Gmail, then make `MAIL_HOST` the domain's only MX record. Leave no old MX record behind: some senders would still
+6. **Switch.** Run the [port 25 check](port-25.md) with an address on the domain. Once it passes, change the MX: make
+   `MAIL_HOST` the only record, then send a test from Gmail. Leave no old MX record behind: some senders would still
    use it.
 7. **Second copy, a day or two later.** Run the import again in each mailbox. It brings only what arrived at the old
    provider in the meantime and skips the rest.
