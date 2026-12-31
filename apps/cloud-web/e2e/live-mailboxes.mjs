@@ -22,11 +22,13 @@ await p.fill("#name", "Kunal"); await p.fill("#email", `kunal+${RUN}@fr.example`
 await p.click("button[type=submit]"); await p.waitForSelector("text=Set up your organisation");
 await p.fill("#org", `Frequent Research ${RUN}`); await p.click("button[type=submit]"); await p.waitForSelector("text=Sign out");
 await p.goto(base + "#domains"); await p.fill("#new-domain", DOMAIN); await p.click("text=Add domain"); await p.waitForSelector("text=Ownership not proved");
-await p.goto(base + "#accounts"); await p.waitForSelector("text=Prove you own a domain");
-if (process.env.DATABASE_URL) {
+await p.goto(base + "#accounts"); await p.waitForSelector("text=1 domain can't have addresses yet");
+const prove = async (name) => {
+  if (!process.env.DATABASE_URL) return;
   const pg = require("pg"); const c = new pg.Client({ connectionString: process.env.DATABASE_URL }); await c.connect();
-  await c.query("UPDATE domains SET verified_at = now() WHERE name = $1", [DOMAIN]); await c.end();
-}
+  await c.query("UPDATE domains SET verified_at = now() WHERE name = $1", [name]); await c.end();
+};
+await prove(DOMAIN);
 await p.reload(); await p.waitForSelector("text=New mailbox");
 
 await p.click("text=New mailbox"); await p.fill("#mb-name", "Anita Rao"); await p.fill("#mb-local", "anita"); await p.click("text=Create mailbox");
@@ -53,6 +55,19 @@ await p.click("role=tab[name='Mail app settings']"); await p.waitForSelector("te
 
 await p.click("role=tab[name=/Mailboxes/]"); await p.click(`role=button[name='Delete ravi@${DOMAIN}']`); await p.click(`text=Delete ravi@${DOMAIN}?`);
 await p.waitForSelector(`text=ravi@${DOMAIN} deleted.`);
+
+// A second domain: shown with the reason until it's proved, then usable straight after Check now.
+const SECOND = `second${RUN}.example`;
+await p.goto(base + "#domains"); await p.fill("#new-domain", SECOND); await p.click("text=Add domain"); await p.waitForSelector(`h2:has-text('${SECOND}')`);
+await p.goto(base + "#accounts"); await p.waitForSelector(`text=_sampmail.${SECOND}`);
+await p.click(`role=button[name='Check ${SECOND} now']`); await p.waitForSelector(`text=${SECOND} isn't proved yet.`, { timeout: 60000 });
+await p.click("role=button[name='New mailbox']");
+if (!(await p.locator(`#mb-domain option:has-text('${SECOND}')`).evaluate((o) => o.disabled))) throw new Error("an unproved domain can be chosen");
+await shot("b6-second-domain");
+await prove(SECOND); await p.click(`role=button[name='Check ${SECOND} now']`); await p.waitForSelector(`text=${SECOND} is ready.`, { timeout: 60000 });
+await p.selectOption("#mb-domain", { label: SECOND }); await p.fill("#mb-name", "Support"); await p.fill("#mb-local", "support"); await p.click("text=Create mailbox");
+await p.waitForSelector(`text=Password for support@${SECOND}`); await p.click("text=I've passed it on safely");
+await p.goto(base + "#domains"); await p.fill("#new-domain", `third${RUN}.example`); await p.click("text=Add domain"); await p.goto(base + "#accounts"); await p.waitForSelector("text=1 domain can't have addresses yet");
 
 await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400);
 const ovf = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);

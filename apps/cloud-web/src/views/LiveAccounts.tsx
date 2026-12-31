@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Copy, KeyRound, Pause, Play, Plus, Search, Trash2, X } from "lucide-react";
+import { Copy, KeyRound, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { api, ApiError, serverMeta, type Domain, type ServerMeta, can } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
@@ -25,6 +25,42 @@ function Secret({ title, value, notice, onClose }: { title: string; value: strin
   );
 }
 
+/** Domains that can't have addresses yet: why, the record that proves ownership, and a button to check it again. */
+function UnprovedDomains({ domains, canCheck, onChecked }: { domains: Domain[]; canCheck: boolean; onChecked: (d: Domain) => void }) {
+  const { orgId } = useSession();
+  const { notify } = useStore();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<{ id: string; message: string } | null>(null);
+  const check = async (d: Domain) => {
+    setBusy(d.id); setErr(null);
+    try {
+      const r = await api<Domain>("POST", `/orgs/${orgId}/domains/${d.id}/check`);
+      onChecked(r); notify(r.verified ? `${r.name} is ready. You can add addresses on it now.` : `${r.name} isn't proved yet.`);
+    } catch (e) { setErr({ id: d.id, message: (e as ApiError).message }); } finally { setBusy(null); }
+  };
+  const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); notify("Copied"); } catch { notify("Copy isn't available here. Select the text instead."); } };
+  return (
+    <section className="glass p-4 mt-4 grid gap-3" aria-label="Domains that need proof of ownership">
+      <div><b>{domains.length === 1 ? "1 domain can't have addresses yet" : `${domains.length} domains can't have addresses yet`}</b>
+        <p className="m-0 text-[14px] muted">SampMail first needs to see a DNS record that proves you own the domain. Once it does, the domain appears in the list for new addresses.</p></div>
+      {domains.map((d) => {
+        const rec = d.records.find((r) => r.purpose === "ownership");
+        const last = d.lastCheck?.find((c) => c.id === "ownership");
+        return (
+          <div key={d.id} className="rounded-[16px] border border-[var(--border)] p-3 grid gap-2" style={{ background: "var(--surface)" }}>
+            <div className="flex items-center gap-2 flex-wrap"><b className="flex-1 break-all">{d.name}</b>
+              {canCheck && <button className="btn btn-sm" onClick={() => check(d)} disabled={busy !== null} aria-label={`Check ${d.name} now`}><RefreshCw size={14} className={busy === d.id ? "animate-spin" : ""} /> {busy === d.id ? "Checking…" : "Check now"}</button>}</div>
+            <span className="text-[14px]">{last ? last.message : "Ownership hasn't been checked yet."}</span>
+            {rec && <div className="flex items-center gap-2 text-[13px]"><span className="flex-1 min-w-0"><span className="muted">{rec.type} record at </span><span className="mono break-all">{rec.host}</span><span className="muted"> with the value </span><span className="mono break-all">{rec.value}</span></span>
+              <button className="icon-btn" aria-label={`Copy the ownership value for ${d.name}`} onClick={() => copy(rec.value)}><Copy size={14} /></button></div>}
+            {err?.id === d.id && <span role="alert" className="text-[13px] tone-danger">{err.message}</span>}
+          </div>);
+      })}
+      {!canCheck && <span className="text-[13px] muted">Ask someone who manages domains in your organisation to check them.</span>}
+    </section>
+  );
+}
+
 /** Real mailboxes and aliases on the organisation's verified domains (live mode). */
 export function LiveAccounts() {
   const { orgId, org } = useSession();
@@ -32,7 +68,8 @@ export function LiveAccounts() {
   const canManage = can(org, "mailboxes.manage");
   const [boxes, setBoxes] = useState<Mailbox[] | null>(null);
   const [aliases, setAliases] = useState<Alias[]>([]);
-  const [domains, setDomains] = useState<Domain[]>([]);
+  const [allDomains, setAllDomains] = useState<Domain[]>([]);
+  const domains = allDomains.filter((d) => d.verified), unproved = allDomains.filter((d) => !d.verified);
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   const [tab, setTab] = useState<"boxes" | "aliases" | "connect">("boxes");
   const [q, setQ] = useState("");
@@ -45,7 +82,7 @@ export function LiveAccounts() {
       const [b, a, d] = await Promise.all([
         api<Mailbox[]>("GET", `/orgs/${orgId}/mailboxes`), api<Alias[]>("GET", `/orgs/${orgId}/aliases`), api<Domain[]>("GET", `/orgs/${orgId}/domains`),
       ]);
-      setBoxes(b); setAliases(a); setDomains(d.filter((x) => x.verified)); setLoadErr(null);
+      setBoxes(b); setAliases(a); setAllDomains(d); setLoadErr(null);
     } catch (e) { setLoadErr((e as ApiError).message); }
   }, [orgId]);
   useEffect(() => { void load(); serverMeta().then(setMeta).catch(() => setMeta(null)); }, [load]);
@@ -71,7 +108,8 @@ export function LiveAccounts() {
 
       {loadErr && <div role="alert" className="glass p-4 mt-4 tone-danger">{loadErr}</div>}
       {secret && <Secret {...secret} onClose={() => setSecret(null)} />}
-      {canManage && domains.length === 0 && boxes !== null && <div className="glass p-4 mt-4 text-[14px]">Prove you own a domain under <a href="#domains" className="underline">Domains</a> first. Addresses can only be created on verified domains.</div>}
+      {canManage && allDomains.length === 0 && boxes !== null && <div className="glass p-4 mt-4 text-[14px]">Add a domain under <a href="#domains" className="underline">Domains</a> first. Addresses can only be created on domains you've proved you own.</div>}
+      {canManage && tab !== "connect" && unproved.length > 0 && <UnprovedDomains domains={unproved} canCheck={can(org, "domains.manage")} onChecked={(d) => setAllDomains((l) => l.map((x) => (x.id === d.id ? d : x)))} />}
 
       {tab === "boxes" && (
         <>
@@ -81,7 +119,7 @@ export function LiveAccounts() {
               <input id="mb-q" className="input pl-9" placeholder="Search by name or address" value={q} onChange={(e) => setQ(e.target.value)} /></div>
             {canManage && domains.length > 0 && !adding && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New mailbox</button>}
           </div>
-          {adding && <NewMailbox domains={domains} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice! }); else notify(`${r.address} created.`); void load(); } }} />}
+          {adding && <NewMailbox domains={domains} unproved={unproved} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice! }); else notify(`${r.address} created.`); void load(); } }} />}
           <div className="glass p-3 mt-3 scroll-x">
             {shown === null ? <span className="muted" role="status">Loading mailboxes…</span> : shown.length === 0 ? <span className="muted">{boxes?.length ? "No matches." : "No mailboxes yet."}</span> : (
               <table className="w-full text-[14px] border-collapse">
@@ -143,7 +181,7 @@ function DeleteButton({ label, onConfirm }: { label: string; onConfirm: () => vo
   );
 }
 
-function NewMailbox({ domains, onDone }: { domains: Domain[]; onDone: (r: (Mailbox & { password?: string; notice?: string }) | null) => void }) {
+function NewMailbox({ domains, unproved, onDone }: { domains: Domain[]; unproved: Domain[]; onDone: (r: (Mailbox & { password?: string; notice?: string }) | null) => void }) {
   const { orgId } = useSession();
   const [f, setF] = useState({ name: "", localPart: "", domainId: domains[0]?.id ?? "", quotaMb: 5120, own: false, password: "" });
   const [err, setErr] = useState<ApiError | null>(null);
@@ -165,9 +203,9 @@ function NewMailbox({ domains, onDone }: { domains: Domain[]; onDone: (r: (Mailb
           <div className="flex items-center gap-1"><input id="mb-local" className="input flex-1" value={f.localPart} onChange={(e) => setF({ ...f, localPart: e.target.value })} placeholder="anita" aria-describedby="mb-at" />
             <span id="mb-at" className="muted">@</span>
             <label htmlFor="mb-domain" className="sr-only">Domain</label>
-            <select id="mb-domain" className="input w-auto" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>{domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+            <select id="mb-domain" className="input w-auto" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>{domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}{unproved.map((d) => <option key={d.id} value={d.id} disabled>{d.name} (ownership not proved)</option>)}</select></div>
           {fe("localPart") && <span className="text-[13px] tone-danger">{fe("localPart")}</span>}</div>
-        <div className="field"><label htmlFor="mb-quota">Storage</label><select id="mb-quota" className="input" value={f.quotaMb} onChange={(e) => setF({ ...f, quotaMb: Number(e.target.value) })}>{QUOTAS.map((x) => <option key={x} value={x}>{gb(x)}</option>)}</select></div>
+        <div className="field"><label htmlFor="mb-quota">Storage</label><select id="mb-quota" className="input" value={f.quotaMb} onChange={(e) => setF({ ...f, quotaMb: Number(e.target.value) })}>{QUOTAS.map((x) => <option key={x} value={x}>{gb(x)}</option>)}</select>{fe("quotaMb") && <span role="alert" className="text-[13px] tone-danger">{fe("quotaMb")}</span>}</div>
         <div className="field"><span className="font-semibold text-[14px]">Password</span>
           <label className="flex items-center gap-2 text-[14px]"><input type="radio" name="pw" checked={!f.own} onChange={() => setF({ ...f, own: false })} /> Make a strong one for me (shown once)</label>
           <label className="flex items-center gap-2 text-[14px]"><input type="radio" name="pw" checked={f.own} onChange={() => setF({ ...f, own: true })} /> I'll type one</label>
