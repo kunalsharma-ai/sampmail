@@ -13,7 +13,7 @@ import { sha256 } from "../crypto/tokens.js";
 import { AccessService, CAN } from "../orgs/access.service.js";
 import { PlatformAccess } from "../platform/staff.js";
 import { DNS_RESOLVER } from "../domains/domains.service.js";
-import type { DnsResolver } from "../domains/dns-checker.js";
+import { namedSpfTerm, type DnsResolver } from "../domains/dns-checker.js";
 import { recommend, type Recommendation, type WizardAnswers } from "./recommend.js";
 import { fingerprint, OpenSshRemote, type Remote, type Target } from "./remote.js";
 import { validateServer, type Check } from "./validate.js";
@@ -99,12 +99,17 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
       provider: { name: p.name, ptrHelp: p.ptrHelp, port25: p.port25, notes: p.notes } };
   }
 
+  /** The sending server's name instead of its bare address, where a mail host has it. */
+  private async spfInclude() {
+    return (await namedSpfTerm(this.dns, this.config.mail.spfInclude, this.config.mail.mxHosts)) ?? this.config.mail.spfInclude;
+  }
+
   /** The wizard's "Review recommended configuration" step: nothing is saved. */
   async plan(user: AuthUser, scope: Scope, given: WizardAnswers) {
     await this.guard(user, scope);
     const a = await this.withProvider(given);
     await this.checkDomains(scope, a.domains);
-    return recommend(a, { spfInclude: this.config.mail.spfInclude });
+    return recommend(a, { spfInclude: await this.spfInclude() });
   }
 
   private async checkDomains(scope: Scope, domains: string[]) {
@@ -129,7 +134,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     if (user) await this.guard(user, scope);
     const a = await this.withProvider(given);
     await this.checkDomains(scope, a.domains);
-    const rec = recommend(a, { spfInclude: this.config.mail.spfInclude });
+    const rec = recommend(a, { spfInclude: await this.spfInclude() });
     const keys = opts.keys ?? await this.remote.newKeyPair(`sampmail-${a.hostname}`);
     const config = { answers: a, recommendation: rec };
     try {
@@ -175,7 +180,7 @@ export class ServersService implements OnModuleInit, OnModuleDestroy {
     const s = await this.row(scope, id);
     if (b.domains) await this.checkDomains(scope, b.domains);
     const a: WizardAnswers = { ...s.config.answers, ...b, security: { ...s.config.answers.security, ...(b.security ?? {}) } };
-    const config = { answers: a, recommendation: recommend(a, { spfInclude: this.config.mail.spfInclude }) };
+    const config = { answers: a, recommendation: recommend(a, { spfInclude: await this.spfInclude() }) };
     const version = s.config_version + 1;
     await this.db.tx(async (c) => {
       await c.query(`UPDATE mail_servers SET name = $2, sizing = $3, domains = $4, security = $5, purpose = $6, config = $7, config_version = $8 WHERE id = $1`,

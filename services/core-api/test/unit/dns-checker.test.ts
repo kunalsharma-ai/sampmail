@@ -110,12 +110,14 @@ test("an IP as SampMail's sending address becomes ip4:/ip6:, and a found SPF rec
 
   const dns = new FakeDns();
   const ipSpec = { ...spec, spfInclude: "185.174.255.138" };
-  assert.equal(recordsFor(ipSpec).find((r) => r.purpose === "spf")?.value, "v=spf1 a mx ip4:185.174.255.138 ~all");
+  assert.equal(recordsFor(ipSpec).find((r) => r.purpose === "spf")?.value, "v=spf1 a mx ~all");
   dns.txt.set(ipSpec.domain, [["v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ~all"]]);
   dns.txt.set("zohomail.in", [["v=spf1 ip4:192.0.2.0/24 -all"]]);
   const c = await checkSpf(dns, ipSpec);
   assert.equal(c.status, "fail");
-  assert.equal(c.suggested, "v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ip4:185.174.255.138 ~all");
+  assert.equal(c.suggested, "v=spf1 include:zohomail.in +a +mx +ip4:13.126.179.159 ~all", "the A or MX record needs changing, not SPF");
+  assert.match(c.message, /allows a and mx, but that doesn't lead to SampMail's server \(185\.174\.255\.138\)\. example\.in has no A record, and it has no MX record/);
+  assert.match(c.fix!, /^Point the A record of example\.in, or an MX record's mail host, to 185\.174\.255\.138\.$/);
   dns.txt.set(ipSpec.domain, [["v=spf1 include:zohomail.in +ip4:185.174.255.138 ~all"]]);
   assert.equal((await checkSpf(dns, ipSpec)).status, "pass");
 });
@@ -162,7 +164,7 @@ test("SPF: a and mx that point elsewhere don't pass", async () => {
   assert.equal(c.suggested, "v=spf1 a mx a:mail.example.com -all");
 });
 
-test("SPF suggestions use a and mx, then the mail host's name, and an address only as a last resort", async () => {
+test("SPF suggestions use a and mx, then the mail host's name, and never an address", async () => {
   const dns = pointed();
   assert.equal((await checkSpf(dns, byIp)).suggested, "v=spf1 a mx ~all");
   dns.txt.set("example.in", [["v=spf1 include:other.example -all"]]);
@@ -178,6 +180,14 @@ test("SPF suggestions use a and mx, then the mail host's name, and an address on
   assert.equal((await checkSpf(dns, byIp)).suggested, "v=spf1 a mx ~all");
   dns.mx.delete("example.in");
   assert.equal((await checkSpf(dns, byHost)).suggested, "v=spf1 a mx a:mail.example.com ~all");
+  dns.txt.set("example.in", [["v=spf1 +a -all"]]);
+  const elsewhere = await checkSpf(dns, byHost);
+  assert.match(elsewhere.message, /allows a, but .* A record of example\.in points to 198\.51\.100\.7/);
+  dns.txt.set("example.in", [["v=spf1 include:other.example -all"]]);
+  const noName = await checkSpf(dns, byIp);
+  assert.equal(noName.suggested, "v=spf1 include:other.example mx -all");
+  assert.match(noName.fix!, /Point the A record/);
+  for (const c of [elsewhere, noName]) assert.doesNotMatch(c.suggested!, /ip4/);
   dns.txt.set("example.in", [["v=spf1 +a -all"]]);
   assert.equal((await checkSpf(dns, byHost)).suggested, "v=spf1 +a a:mail.example.com -all");
 });
