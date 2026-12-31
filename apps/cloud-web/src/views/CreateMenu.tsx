@@ -3,6 +3,8 @@
 import { Building2, Clock, Forward, Inbox, Layers, Mail, MailPlus, Megaphone, Newspaper, ClipboardList, Server, ShieldAlert, Tags, User, Users, Webhook, Zap, KeyRound, BellRing, Headset, Briefcase, Wallet, UserRound, Settings2, type LucideIcon } from "lucide-react";
 import { atLeast, useStore, type Mode, type Route } from "@/lib/store";
 import { InfoButton, SimBadge } from "@/components/InfoButton";
+import { LIVE } from "@/lib/api";
+import { ACCOUNTS_TAB_KEY } from "./LiveAccounts";
 
 export type Creates = "Mailbox" | "Address only" | "Sender identity" | "Configuration";
 interface Item { id: string; label: string; desc: string; icon: LucideIcon; creates: Creates; mode: Mode; wizard?: boolean; phase?: number; guide?: string; route?: Route }
@@ -56,6 +58,12 @@ const GROUPS: Group[] = [
   },
 ];
 
+/** In live mode these are made as aliases, which can deliver to one address or many. */
+const AS_ALIAS = new Set(["alias", "group", "forwarding", "role"]);
+/** Not built: a signed-in organisation isn't offered them. */
+const NOT_BUILT = new Set(["temporary", "catchall", "inbound", "custom"]);
+const live = (it: Item) => LIVE && AS_ALIAS.has(it.id);
+
 const tone: Record<Creates, string> = { Mailbox: "tone-ok", "Address only": "tone-info", "Sender identity": "tone-warn", Configuration: "" };
 
 export const WIZARD_PRESET_KEY = "sampmail.wizardPreset";
@@ -64,8 +72,11 @@ export function CreateMenu() {
   const { prefs, go, notify } = useStore();
 
   const pick = (it: Item) => {
-    if (it.wizard) {
-      try { sessionStorage.setItem(WIZARD_PRESET_KEY, it.id); } catch { /* ignore */ }
+    if (live(it)) {
+      try { sessionStorage.setItem(ACCOUNTS_TAB_KEY, "aliases"); } catch { /* ignore */ }
+      go("accounts");
+    } else if (it.wizard) {
+      try { if (!LIVE) sessionStorage.setItem(WIZARD_PRESET_KEY, it.id); } catch { /* ignore */ }
       go("create-email");
     } else if (it.route) {
       go(it.route);
@@ -78,12 +89,12 @@ export function CreateMenu() {
     <div className="max-w-[1240px] mx-auto">
       <div className="flex items-center gap-3 flex-wrap">
         <h1 className="text-[32px] font-extrabold">Create New</h1>
-        <SimBadge />
+        {!LIVE && <SimBadge />}
       </div>
       <p className="muted mt-1 max-w-[720px]">Everything you can create, in one place. The coloured label tells you what each option really makes: a <b className="tone-ok">mailbox</b> you can sign in to, an <b className="tone-info">address</b> that delivers to one, or a <b className="tone-warn">sender</b> your apps send from.</p>
 
       {GROUPS.map((g) => {
-        const items = g.items.filter((i) => atLeast(prefs.mode, i.mode));
+        const items = g.items.filter((i) => atLeast(prefs.mode, i.mode) && !(LIVE && NOT_BUILT.has(i.id)));
         if (items.length === 0) return null;
         return (
           <section key={g.id} className="mt-7" data-tour={`create-${g.id}`}>
@@ -98,7 +109,7 @@ export function CreateMenu() {
                     <div className="text-[13px] muted">{it.desc}</div>
                     <div className="flex gap-2 mt-2 flex-wrap">
                       <span className={`chip ${tone[it.creates]}`}><span className="dot" />{it.creates}</span>
-                      {!it.wizard && !it.route && <span className="chip faint">Phase {it.phase}</span>}
+                      {!it.wizard && !it.route && !live(it) && <span className="chip faint">Phase {it.phase}</span>}
                     </div>
                   </div>
                 </div>

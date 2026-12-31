@@ -69,6 +69,16 @@ await p.selectOption("#mb-domain", { label: SECOND }); await p.fill("#mb-name", 
 await p.waitForSelector(`text=Password for support@${SECOND}`); await p.click("text=I've passed it on safely");
 await p.goto(base + "#domains"); await p.fill("#new-domain", `third${RUN}.example`); await p.click("text=Add domain"); await p.goto(base + "#accounts"); await p.waitForSelector("text=1 domain can't have addresses yet");
 
+// Every "create an email account" button opens the real form, not the prototype's wizard, and Simple mode lists Email Accounts.
+await p.goto(base + "#home"); await p.click("role=button[name='Create an email address']"); await p.waitForSelector("form[aria-label='New mailbox']");
+if (await p.locator("text=Who is this email address for?").count()) throw new Error("the demo wizard opened");
+await p.selectOption("#mb-domain", { label: SECOND }); await p.fill("#mb-name", "Info"); await p.fill("#mb-local", "info"); await p.click("text=Create mailbox");
+await p.waitForSelector(`text=Password for info@${SECOND}`); await p.click("text=I've passed it on safely");
+await p.goto(base + "#create"); await p.click("button:text-is('Expert')"); await p.waitForSelector("text=Mail server");
+if (await p.locator("#sm-main >> text=/Phase \\d|Simulated/").count()) throw new Error("Create New still offers things that aren't built");
+await p.click("role=button[name='Email alias']"); await p.waitForSelector("#al-local");
+await p.goto(base + "#home"); await p.click("nav >> role=button[name='Email Accounts']"); await p.waitForSelector("text=New mailbox");
+
 await p.setViewportSize({ width: 390, height: 844 }); await p.waitForTimeout(400);
 const ovf = await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1);
 await shot("b5-mobile");

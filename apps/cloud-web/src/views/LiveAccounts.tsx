@@ -61,8 +61,11 @@ function UnprovedDomains({ domains, canCheck, onChecked }: { domains: Domain[]; 
   );
 }
 
-/** Real mailboxes and aliases on the organisation's verified domains (live mode). */
-export function LiveAccounts() {
+/** Where Create New asks for the Aliases tab. */
+export const ACCOUNTS_TAB_KEY = "sampmail.accountsTab";
+
+/** Real mailboxes and aliases on the organisation's verified domains (live mode). `create`: open the new mailbox form. */
+export function LiveAccounts({ create = false }: { create?: boolean }) {
   const { orgId, org } = useSession();
   const { notify } = useStore();
   const canManage = can(org, "mailboxes.manage");
@@ -73,7 +76,10 @@ export function LiveAccounts() {
   const [meta, setMeta] = useState<ServerMeta | null>(null);
   const [tab, setTab] = useState<"boxes" | "aliases" | "connect">("boxes");
   const [q, setQ] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(create);
+  useEffect(() => {
+    try { if (sessionStorage.getItem(ACCOUNTS_TAB_KEY) === "aliases") setTab("aliases"); sessionStorage.removeItem(ACCOUNTS_TAB_KEY); } catch { /* ignore */ }
+  }, []);
   const [secret, setSecret] = useState<{ title: string; value: string; notice: string } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
@@ -119,7 +125,7 @@ export function LiveAccounts() {
               <input id="mb-q" className="input pl-9" placeholder="Search by name or address" value={q} onChange={(e) => setQ(e.target.value)} /></div>
             {canManage && domains.length > 0 && !adding && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New mailbox</button>}
           </div>
-          {adding && <NewMailbox domains={domains} unproved={unproved} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice! }); else notify(`${r.address} created.`); void load(); } }} />}
+          {canManage && domains.length > 0 && adding && <NewMailbox domains={domains} unproved={unproved} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice! }); else notify(`${r.address} created.`); void load(); } }} />}
           <div className="glass p-3 mt-3 scroll-x">
             {shown === null ? <span className="muted" role="status">Loading mailboxes…</span> : shown.length === 0 ? <span className="muted">{boxes?.length ? "No matches." : "No mailboxes yet."}</span> : (
               <table className="w-full text-[14px] border-collapse">
@@ -195,7 +201,7 @@ function NewMailbox({ domains, unproved, onDone }: { domains: Domain[]; unproved
   };
   const fe = (k: string) => err?.field(k);
   return (
-    <form onSubmit={submit} className="glass p-4 mt-3 grid gap-3" noValidate aria-label="New mailbox">
+    <form onSubmit={submit} data-tour="new-mailbox" className="glass p-4 mt-3 grid gap-3" noValidate aria-label="New mailbox">
       <div className="flex items-center"><b className="flex-1">New mailbox</b><button type="button" className="icon-btn" aria-label="Cancel" onClick={() => onDone(null)}><X size={16} /></button></div>
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="field"><label htmlFor="mb-name">Person's name</label><input id="mb-name" className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Anita Rao" />{fe("name") && <span className="text-[13px] tone-danger">{fe("name")}</span>}</div>
