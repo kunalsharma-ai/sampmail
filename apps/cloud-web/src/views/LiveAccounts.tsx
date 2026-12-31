@@ -200,10 +200,10 @@ function NewMailbox({ domains, unproved, onDone }: { domains: Domain[]; unproved
       <div className="grid sm:grid-cols-2 gap-3">
         <div className="field"><label htmlFor="mb-name">Person's name</label><input id="mb-name" className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Anita Rao" />{fe("name") && <span className="text-[13px] tone-danger">{fe("name")}</span>}</div>
         <div className="field"><label htmlFor="mb-local">Address</label>
-          <div className="flex items-center gap-1"><input id="mb-local" className="input flex-1" value={f.localPart} onChange={(e) => setF({ ...f, localPart: e.target.value })} placeholder="anita" aria-describedby="mb-at" />
+          <div className="flex items-center gap-1"><input id="mb-local" className="input flex-1 min-w-0" value={f.localPart} onChange={(e) => setF({ ...f, localPart: e.target.value })} placeholder="anita" aria-describedby="mb-at" />
             <span id="mb-at" className="muted">@</span>
             <label htmlFor="mb-domain" className="sr-only">Domain</label>
-            <select id="mb-domain" className="input w-auto" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>{domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}{unproved.map((d) => <option key={d.id} value={d.id} disabled>{d.name} (ownership not proved)</option>)}</select></div>
+            <select id="mb-domain" className="input w-auto max-w-[60%] min-w-0" value={f.domainId} onChange={(e) => setF({ ...f, domainId: e.target.value })}>{domains.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}{unproved.map((d) => <option key={d.id} value={d.id} disabled>{d.name} (ownership not proved)</option>)}</select></div>
           {fe("localPart") && <span className="text-[13px] tone-danger">{fe("localPart")}</span>}</div>
         <div className="field"><label htmlFor="mb-quota">Storage</label><select id="mb-quota" className="input" value={f.quotaMb} onChange={(e) => setF({ ...f, quotaMb: Number(e.target.value) })}>{QUOTAS.map((x) => <option key={x} value={x}>{gb(x)}</option>)}</select>{fe("quotaMb") && <span role="alert" className="text-[13px] tone-danger">{fe("quotaMb")}</span>}</div>
         <div className="field"><span className="font-semibold text-[14px]">Password</span>
