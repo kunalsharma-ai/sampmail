@@ -27,6 +27,7 @@ import { Security } from "@/views/Security";
 import { Billing } from "@/views/Billing";
 import { Admin } from "@/views/Admin";
 import { Accounts } from "@/views/Accounts";
+import { LiveAccounts } from "@/views/LiveAccounts";
 import { Developer } from "@/views/Developer";
 import { ActivityTimeline, Portability } from "@/views/LiveHome";
 import { MagicSetup, Playground } from "@/views/LiveSetup";
@@ -41,7 +42,7 @@ function View() {
     case "home": return <Home />;
     case "inbox": return <Inbox />;
     case "create": return <CreateMenu />;
-    case "create-email": return <EmailWizard />;
+    case "create-email": return LIVE ? <LiveAccounts create /> : <EmailWizard />;
     case "domains": return <Domains />;
     case "help": return <Help />;
     case "settings": return <Settings />;

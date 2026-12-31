@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw, X } from "lucide-react";
 import { useStore, type Route } from "@/lib/store";
+import { LIVE } from "@/lib/api";
 
 interface Step { route: Route; target: string; title: string; body: string }
 export interface TourDef { id: string; title: string; steps: Step[] }
@@ -14,9 +15,13 @@ export const tours: TourDef[] = [
     steps: [
       { route: "home", target: "card-create-email", title: "Start here", body: "Every common task lives on Home. This card creates a new email address." },
       { route: "create", target: "create-mailboxes", title: "Choose what to create", body: "Real mailboxes are grouped here. Aliases and senders are listed separately, because they are not inboxes." },
-      { route: "create-email", target: "wizard-steps", title: "Follow the steps", body: "The wizard asks one simple question at a time. You can go back at any point." },
-      { route: "create-email", target: "wizard-body", title: "Answer each question", body: "Each step explains why it matters. Press the i button whenever a word is unfamiliar." },
-      { route: "create-email", target: "wizard-next", title: "Continue", body: "When you reach Review, SampMail shows exactly what will be created before anything happens." },
+      ...(LIVE ? [
+        { route: "create-email" as const, target: "new-mailbox", title: "Fill in the details", body: "Enter the person's name, their address and a domain you've proved you own. SampMail can make a strong password for you." },
+      ] : [
+        { route: "create-email" as const, target: "wizard-steps", title: "Follow the steps", body: "The wizard asks one simple question at a time. You can go back at any point." },
+        { route: "create-email" as const, target: "wizard-body", title: "Answer each question", body: "Each step explains why it matters. Press the i button whenever a word is unfamiliar." },
+        { route: "create-email" as const, target: "wizard-next", title: "Continue", body: "When you reach Review, SampMail shows exactly what will be created before anything happens." },
+      ]),
     ],
   },
   {
