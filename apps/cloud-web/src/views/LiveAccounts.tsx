@@ -1,14 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Copy, KeyRound, MonitorDown, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Copy, KeyRound, LifeBuoy, MonitorDown, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { api, ApiError, serverMeta, type Domain, type ServerMeta, can } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { InfoButton } from "@/components/InfoButton";
 import { incoming, MailAppSetup, NO_MAIL_HOSTS, outgoing } from "./MailAppSetup";
 
-interface Mailbox { id: string; address: string; local_part: string; name: string; quota_mb: number; status: "active" | "suspended"; created_at: string; password_changed_at: string; domain_id: string; domain: string }
+interface Mailbox { id: string; address: string; local_part: string; name: string; quota_mb: number; status: "active" | "suspended"; created_at: string; password_changed_at: string; /** Masked, like r•••@gmail.com. */ recovery_email: string | null; recovery_pending: string | null; domain_id: string; domain: string }
 interface Alias { id: string; address: string; destinations: string[]; created_at: string; domain_id: string; domain: string }
 const gb = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 const QUOTAS = [1024, 2048, 5120, 10240, 25600, 51200];
@@ -84,6 +84,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
   }, []);
   const [secret, setSecret] = useState<{ title: string; value: string; notice: string; box: { address: string; name: string } } | null>(null);
   const [setup, setSetup] = useState<{ address: string; name: string } | null>(null);
+  const [recovery, setRecovery] = useState<Mailbox | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -118,6 +119,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
       {loadErr && <div role="alert" className="glass p-4 mt-4 tone-danger">{loadErr}</div>}
       {secret && <Secret {...secret} onSetup={() => setSetup(secret.box)} onClose={() => setSecret(null)} />}
       {setup && <MailAppSetup key={setup.address} box={setup} hosts={meta?.mailboxes ?? null} onClose={() => setSetup(null)} />}
+      {recovery && <RecoveryEmail key={recovery.id} box={recovery} onClose={() => setRecovery(null)} onSaved={(m) => { setRecovery(m); void load(); }} />}
       {canManage && allDomains.length === 0 && boxes !== null && <div className="glass p-4 mt-4 text-[14px]">Add a domain under <a href="#domains" className="underline">Domains</a> first. Addresses can only be created on domains you've proved you own.</div>}
       {canManage && tab !== "connect" && unproved.length > 0 && <UnprovedDomains domains={unproved} canCheck={can(org, "domains.manage")} onChecked={(d) => setAllDomains((l) => l.map((x) => (x.id === d.id ? d : x)))} />}
 
@@ -129,7 +131,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
               <input id="mb-q" className="input pl-9" placeholder="Search by name or address" value={q} onChange={(e) => setQ(e.target.value)} /></div>
             {canManage && domains.length > 0 && !adding && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New mailbox</button>}
           </div>
-          {canManage && domains.length > 0 && adding && <NewMailbox domains={domains} unproved={unproved} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice!, box: r }); else notify(`${r.address} created.`); void load(); } }} />}
+          {canManage && domains.length > 0 && adding && <NewMailbox domains={domains} unproved={unproved} canRecover={!!meta?.passwordResetByEmail} onDone={(r) => { setAdding(false); if (r) { if (r.recoveryProblem) notify(`${r.address} was created, but: ${r.recoveryProblem}`); if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice!, box: r }); else notify(`${r.address} created.`); void load(); } }} />}
           <div className="glass p-3 mt-3 scroll-x">
             {shown === null ? <span className="muted" role="status">Loading mailboxes…</span> : shown.length === 0 ? <span className="muted">{boxes?.length ? "No matches." : "No mailboxes yet."}</span> : (
               <table className="w-full text-[14px] border-collapse">
@@ -149,6 +151,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
                         {m.status === "active" && <button className="btn btn-sm" onClick={() => setSetup(m)} aria-label={`Set up a mail app for ${m.address}`}><MonitorDown size={14} /> Mail apps</button>}
                         {canManage && <>
                         <button className="btn btn-sm" onClick={() => resetPw(m)} aria-label={`New password for ${m.address}`}><KeyRound size={14} /> New password</button>
+                        {meta?.passwordResetByEmail && <button className="btn btn-sm" onClick={() => setRecovery(m)} aria-label={`Recovery email for ${m.address}`}><LifeBuoy size={14} /> Recovery</button>}
                         {m.status === "active"
                           ? <button className="btn btn-sm" onClick={() => act(() => api("PATCH", `/orgs/${orgId}/mailboxes/${m.id}`, { status: "suspended" }), `${m.address} suspended. It can't sign in or receive mail.`)} aria-label={`Suspend ${m.address}`}><Pause size={14} /> Suspend</button>
                           : <button className="btn btn-sm" onClick={() => act(() => api("PATCH", `/orgs/${orgId}/mailboxes/${m.id}`, { status: "active" }), `${m.address} is active again.`)} aria-label={`Reactivate ${m.address}`}><Play size={14} /> Reactivate</button>}
@@ -194,15 +197,42 @@ function DeleteButton({ label, onConfirm }: { label: string; onConfirm: () => vo
   );
 }
 
-function NewMailbox({ domains, unproved, onDone }: { domains: Domain[]; unproved: Domain[]; onDone: (r: (Mailbox & { password?: string; notice?: string }) | null) => void }) {
+/** The address a person's reset link goes to when they forget this mailbox's password. */
+function RecoveryEmail({ box, onSaved, onClose }: { box: Mailbox; onSaved: (m: Mailbox) => void; onClose: () => void }) {
   const { orgId } = useSession();
-  const [f, setF] = useState({ name: "", localPart: "", domainId: domains[0]?.id ?? "", quotaMb: 5120, own: false, password: "" });
+  const { notify } = useStore();
+  const [email, setEmail] = useState("");
+  const [err, setErr] = useState<ApiError | null>(null);
+  const [busy, setBusy] = useState(false);
+  const path = `/orgs/${orgId}/mailboxes/${box.id}/recovery-email`;
+  const act = async (fn: () => Promise<Mailbox>, msg: string) => { setBusy(true); setErr(null); try { onSaved(await fn()); setEmail(""); notify(msg); } catch (e) { setErr(e as ApiError); } finally { setBusy(false); } };
+  return (
+    <form className="glass p-4 mt-3 grid gap-3" noValidate aria-label={`Recovery email for ${box.address}`} onSubmit={(e) => { e.preventDefault(); void act(() => api<Mailbox>("PUT", path, { email: email.trim() }), "Confirmation link sent."); }}>
+      <div className="flex items-center"><b className="flex-1 break-all">Recovery email for {box.address}</b><button type="button" className="icon-btn" aria-label="Close" onClick={onClose}><X size={16} /></button></div>
+      <p className="m-0 text-[14px] muted">If {box.name} forgets this mailbox's password, the link to choose a new one goes here. It must be an address they can open without this mailbox.</p>
+      {box.recovery_email && <div className="text-[14px]"><span className="chip tone-ok">In use</span> {box.recovery_email}</div>}
+      {box.recovery_pending && <div className="text-[14px]"><span className="chip tone-warn">Waiting</span> {box.recovery_pending} <span className="muted">starts working once the link sent there is opened (within 48 hours).</span></div>}
+      <div className="field max-w-[420px]"><label htmlFor="mb-rec">{box.recovery_email || box.recovery_pending ? "New recovery email" : "Recovery email"}</label>
+        <input id="mb-rec" className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="their.own@gmail.com" />
+        {err && <span role="alert" className="text-[13px] tone-danger">{err.field("email") ?? err.message}</span>}</div>
+      <div className="flex gap-2 flex-wrap">
+        <button className="btn btn-primary" type="submit" disabled={busy || !email.trim()}>Send confirmation link</button>
+        {(box.recovery_email || box.recovery_pending) && <button className="btn" type="button" disabled={busy} onClick={() => void act(() => api<Mailbox>("DELETE", path), "Recovery email removed.")}><Trash2 size={14} /> Remove</button>}
+      </div>
+    </form>
+  );
+}
+
+type Created = Mailbox & { password?: string; notice?: string; recoveryProblem?: string };
+function NewMailbox({ domains, unproved, canRecover, onDone }: { domains: Domain[]; unproved: Domain[]; canRecover: boolean; onDone: (r: Created | null) => void }) {
+  const { orgId } = useSession();
+  const [f, setF] = useState({ name: "", localPart: "", domainId: domains[0]?.id ?? "", quotaMb: 5120, own: false, password: "", recoveryEmail: "" });
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
     try {
-      const r = await api<Mailbox & { password?: string; notice?: string }>("POST", `/orgs/${orgId}/mailboxes`, { name: f.name, localPart: f.localPart, domainId: f.domainId, quotaMb: f.quotaMb, ...(f.own ? { password: f.password } : {}) });
+      const r = await api<Created>("POST", `/orgs/${orgId}/mailboxes`, { name: f.name, localPart: f.localPart, domainId: f.domainId, quotaMb: f.quotaMb, ...(f.own ? { password: f.password } : {}), ...(canRecover && f.recoveryEmail.trim() ? { recoveryEmail: f.recoveryEmail.trim() } : {}) });
       onDone(r);
     } catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
   };
@@ -224,6 +254,8 @@ function NewMailbox({ domains, unproved, onDone }: { domains: Domain[]; unproved
           <label className="flex items-center gap-2 text-[14px]"><input type="radio" name="pw" checked={f.own} onChange={() => setF({ ...f, own: true })} /> I'll type one</label>
           {f.own && <><label htmlFor="mb-pw" className="sr-only">Mailbox password</label><input id="mb-pw" className="input" type="password" autoComplete="new-password" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />{fe("password") && <span className="text-[13px] tone-danger">{fe("password")}</span>}</>}
         </div>
+        {canRecover && <div className="field"><label htmlFor="mb-recovery">Recovery email (optional)</label><input id="mb-recovery" className="input" type="email" value={f.recoveryEmail} onChange={(e) => setF({ ...f, recoveryEmail: e.target.value })} placeholder="their.own@gmail.com" aria-describedby="mb-recovery-help" />
+          <span id="mb-recovery-help" className="text-[13px] muted">If they forget the password, the link to choose a new one goes here. We send a link there first to confirm it.</span>{fe("recoveryEmail") && <span className="text-[13px] tone-danger">{fe("recoveryEmail")}</span>}</div>}
       </div>
       {err && !err.fields.length && <span role="alert" className="text-[13px] tone-danger">{err.message}</span>}
       <button className="btn btn-primary justify-self-start" type="submit" disabled={busy || !f.name.trim() || !f.localPart.trim()}>{busy ? "Creating…" : "Create mailbox"}</button>

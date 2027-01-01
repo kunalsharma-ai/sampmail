@@ -96,6 +96,7 @@ Removing a domain stops mailboxes and sending on it. You are asked to confirm.
 - **Suspend** stops sign-in and delivery without deleting mail. **Reactivate** undoes it.
 - **Delete** removes the mailbox and its mail. It is refused while the mailbox is on legal hold.
 - **New password** sets a new mailbox password for the person.
+- **Recovery** adds the address the person's reset link goes to when they forget the mailbox password (you can also type it under New mailbox). It works once the link sent there has been opened. If one is replaced or removed, the old address is told. It appears only when SampMail's own email is set up (Super Admin → Services).
 - **Mail apps** sets a mailbox up in the person's mail app. They type only the mailbox password; no file contains it.
   - Classic Outlook on Windows: a setup file (.prf) to open once.
   - Mail on iPhone, iPad and Mac: a setup file (.mobileconfig). Apple shows it as not signed.

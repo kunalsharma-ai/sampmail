@@ -33,10 +33,13 @@ const newRule = (): Rule => ({ name: "", enabled: true, match: "all", conditions
 
 /** Signature, automatic reply and mail rules for the open mailbox. */
 import { MailBackup } from "@/views/MailBackup";
+import { RecoveryTab } from "@/views/MailboxRecovery";
 
-export function MailSettings({ address, name, prefs, folders, onChange, onClose, onExpired }: { address: string; name: string; prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
-  const [tab, setTab] = useState<"signature" | "vacation" | "rules" | "smime" | "pgp" | "import" | "backup" | "device">("signature");
-  const tabs = [["signature", msg("Signature")], ["vacation", msg("Automatic reply")], ["rules", msg("Rules")], ["smime", msg("Security (S/MIME)")], ["pgp", msg("PGP")], ["import", msg("Import mail")], ["backup", msg("Backup")], ["device", msg("This device")]] as const;
+export type SettingsTab = "signature" | "vacation" | "rules" | "recovery" | "smime" | "pgp" | "import" | "backup" | "device";
+
+export function MailSettings({ address, name, prefs, folders, onChange, onClose, onExpired, initialTab = "signature" }: { initialTab?: SettingsTab; address: string; name: string; prefs: MailPrefs; folders: string[]; onChange: (p: MailPrefs) => void; onClose: () => void; onExpired: () => void }) {
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  const tabs = [["signature", msg("Signature")], ["vacation", msg("Automatic reply")], ["rules", msg("Rules")], ["recovery", msg("Recovery email")], ["smime", msg("Security (S/MIME)")], ["pgp", msg("PGP")], ["import", msg("Import mail")], ["backup", msg("Backup")], ["device", msg("This device")]] as const;
   return (
     <div className="glass p-4 mt-4 grid gap-4 max-w-[980px]">
       <div className="flex items-center gap-2 flex-wrap">
@@ -47,6 +50,7 @@ export function MailSettings({ address, name, prefs, folders, onChange, onClose,
         {tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={`btn btn-sm ${tab === k ? "btn-primary" : ""}`} onClick={() => setTab(k)}>{t(l)}{k === "vacation" && prefs.vacation.enabled ? ` · ${t("on")}` : ""}{k === "rules" && prefs.rules.length ? ` · ${prefs.rules.length}` : ""}</button>)}
       </div>
       {tab === "signature" && <SignatureTab prefs={prefs} onChange={onChange} onExpired={onExpired} />}
+      {tab === "recovery" && <RecoveryTab onExpired={onExpired} />}
       {tab === "smime" && <SmimeTab onExpired={onExpired} />}
       {tab === "pgp" && <PgpTab onExpired={onExpired} />}
       {tab === "import" && <ImportTab onExpired={onExpired} />}

@@ -12239,6 +12239,12 @@
                   },
                   "password": {
                     "type": "string"
+                  },
+                  "recoveryEmail": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
                   }
                 },
                 "required": [
@@ -12438,6 +12444,114 @@
           },
           "400": {
             "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/v1/orgs/{orgId}/mailboxes/{id}/recovery-email": {
+      "put": {
+        "operationId": "Mailboxes_setRecovery",
+        "summary": "Set recovery · mailboxes › recovery-email",
+        "tags": [
+          "mailboxes"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "Mailboxes_removeRecovery",
+        "summary": "Remove recovery · mailboxes › recovery-email",
+        "tags": [
+          "mailboxes"
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
           },
           "401": {
             "$ref": "#/components/responses/Unauthenticated"
@@ -27938,6 +28052,89 @@
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
       }
     },
+    "/v1/webmail/password-reset": {
+      "post": {
+        "operationId": "MailboxRecovery_request",
+        "summary": "Request · webmail › password-reset",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "address": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  }
+                },
+                "required": [
+                  "address"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/password-reset/confirm": {
+      "post": {
+        "operationId": "MailboxRecovery_reset",
+        "summary": "Reset · webmail › password-reset › confirm",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 200
+                  },
+                  "password": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
     "/v1/webmail/pgp": {
       "get": {
         "operationId": "Pgp_status",
@@ -28370,6 +28567,144 @@
         "responses": {
           "200": {
             "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/recovery-email": {
+      "get": {
+        "operationId": "MailboxRecovery_status",
+        "summary": "Status · webmail › recovery-email",
+        "tags": [
+          "webmail"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      },
+      "put": {
+        "operationId": "MailboxRecovery_set",
+        "summary": "Set · webmail › recovery-email",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "maxLength": 254,
+                    "format": "email",
+                    "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/recovery-email/confirm": {
+      "post": {
+        "operationId": "MailboxRecovery_confirm",
+        "summary": "Confirm · webmail › recovery-email › confirm",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/v1/webmail/recovery-email/remove": {
+      "post": {
+        "operationId": "MailboxRecovery_remove",
+        "summary": "Remove · webmail › recovery-email › remove",
+        "tags": [
+          "webmail"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           }
         },
         "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."

@@ -13,7 +13,7 @@ export const EXPORT_FORMAT = "sampmail-export/1";
 /** Never exported: sign-in material and one-time tokens, which mean nothing outside this server and would be dangerous in a file. */
 const SKIP_TABLES = new Set(["sessions", "webmail_sessions", "webauthn_challenges", "sso_handoffs", "sso_logins", "saml_requests", "saml_seen_assertions", "password_resets", "kb_chunks", "conversation_attachments", "org_exports", "schema_migrations"]);
 /** Columns that hold secrets, password hashes or keys, plus large copies of message bodies. */
-const SKIP_COLUMN = /(_enc$|_hash$|^password|secret|^totp|private|token|^key$|^embedding$|^html$|^text_body$|^raw$|^source$|^content$)/;
+const SKIP_COLUMN = /(_enc$|_hash$|^password|^recovery_|secret|^totp|private|token|^key$|^embedding$|^html$|^text_body$|^raw$|^source$|^content$)/;
 /** History tables: the newest rows only, so an export stays a file a person can download. */
 const CAPPED = new Set(["messages", "message_events", "automation_runs", "automation_events", "ai_requests", "audit_events", "webhook_deliveries", "delivery_actions", "conversation_messages", "ai_employee_jobs", "server_runs"]);
 const CAP = 20_000;
