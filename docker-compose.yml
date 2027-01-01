@@ -81,14 +81,14 @@ services:
       SMTP_RELAY_PASS: ${SMTP_RELAY_PASS:?Set SMTP_RELAY_PASS in .env}
       SMTP_RELAY_TLS: require
       # The DNS records SampMail asks each domain to publish: mail arrives here (MX) and leaves from Stalwart (SPF).
-      MAIL_MX_HOSTS: ${MAIL_MX_HOSTS:-${WEB_HOST}}
+      MAIL_MX_HOSTS: ${MAIL_MX_HOSTS:-${MAIL_APP_HOST:-${WEB_HOST}}}
       MAIL_SPF_INCLUDE: ${MAIL_SPF_INCLUDE:-a:${MAIL_HOST}}
       BACKUP_DIR: /var/lib/sampmail/backups
       # Webmail and mail apps use the mail service below. The API makes its passwords and shares them through mail-link.
       OWN_MAIL_DIR: /var/lib/sampmail/mail-link
-      MAIL_IMAP_HOST: ${WEB_HOST}
+      MAIL_IMAP_HOST: ${MAIL_APP_HOST:-${WEB_HOST}}
       MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-1993}
-      MAIL_SMTP_HOST: ${WEB_HOST}
+      MAIL_SMTP_HOST: ${MAIL_APP_HOST:-${WEB_HOST}}
       MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-1465}
       MAIL_SMTP_TLS: tls
     volumes:
@@ -110,8 +110,10 @@ services:
       context: .
       dockerfile: infrastructure/mail/Dockerfile
     environment:
-      # Mail apps connect to WEB_HOST too, with its certificate.
-      MAIL_NAME: ${WEB_HOST}
+      # Mail apps connect to WEB_HOST too, with its certificate, unless MAIL_APP_HOST names another one. SERVER_NAME is
+      # how this server introduces itself, and must differ from Stalwart's name or each would take the other for itself.
+      MAIL_NAME: ${MAIL_APP_HOST:-${WEB_HOST}}
+      SERVER_NAME: ${WEB_HOST}
       RELAY_HOST: ${MAIL_HOST}
       RELAY_PORT: ${SMTP_RELAY_PORT:-465}
       RELAY_USER: ${SMTP_RELAY_USER}

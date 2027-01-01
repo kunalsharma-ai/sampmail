@@ -23,7 +23,7 @@ if [ "${1:-}" = prepare ]; then
   exit
 fi
 
-checks() { docker run --rm -i --network samp-email -v "$PWD/infrastructure/mail/test:/test:ro" -v "$TEST_TLS:/tls:ro" registry.sampledge.com/samp-mail/mail:1.0.0 python3 /test/checks.py "$WEB" "$@"; }
+checks() { docker run --rm -i -e MAIL_APP_HOST --network samp-email -v "$PWD/infrastructure/mail/test:/test:ro" -v "$TEST_TLS:/tls:ro" registry.sampledge.com/samp-mail/mail:1.0.0 python3 /test/checks.py "$WEB" "$@"; }
 IDS=$(checks setup)
 docker compose exec -T postgres psql -qU sampmail -d sampmail_core -c "UPDATE domains SET verified_at = now() WHERE name = 'team.example.com'"
 for _ in $(seq 90); do docker compose exec -T mail grep -q "^team.example.com " /etc/rspamd/dkim_selectors.map && break; sleep 1; done

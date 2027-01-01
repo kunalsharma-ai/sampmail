@@ -88,6 +88,8 @@ jobs:
       COMPOSE_FILE: docker-compose.yml:infrastructure/mail/test/override.yml
       TEST_TLS: /tmp/mail-test-tls
       MAIL_CERTS_DIR: /tmp/mail-test-npm
+      # Mail apps use Stalwart's name with SampMail's ports: the hardest case, because both servers share a name.
+      MAIL_APP_HOST: smtp.ci.test
     steps:
       - uses: actions/checkout@v4
       - name: A missing setting stops it

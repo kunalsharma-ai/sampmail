@@ -1,10 +1,12 @@
 """Checks the running Compose stack as a mail app, a mail provider and a webmail user would (see test.sh).
 Runs on the Docker network, in a container of its own: checks.py WEB_HOST STEP
 """
-import email, imaplib, json, smtplib, ssl, sys, time, urllib.error, urllib.request
+import email, imaplib, json, os, smtplib, ssl, sys, time, urllib.error, urllib.request
 from email.message import EmailMessage
 
 HOST, STEP = sys.argv[1], sys.argv[2]
+# The name mail apps use: WEB_HOST, unless MAIL_APP_HOST is set.
+APP_HOST = os.environ.get("MAIL_APP_HOST") or HOST
 DOMAIN, PW = "team.example.com", "anita mailbox passphrase"
 ANITA, RAVI = f"anita@{DOMAIN}", f"ravi@{DOMAIN}"
 OUTSIDE = "customer@greenfield.test"
@@ -42,10 +44,10 @@ def inbox(address, password=PW, user=None):
 
 
 def named():
-    """Connects to the container by its service name, but checks the certificate for WEB_HOST."""
+    """Connects to the container by its service name, but checks the certificate for the name mail apps use."""
     class Named(ssl.SSLContext):
         def wrap_socket(self, sock, server_hostname=None, **kw):
-            return super().wrap_socket(sock, server_hostname=HOST, **kw)
+            return super().wrap_socket(sock, server_hostname=APP_HOST, **kw)
     c = Named(ssl.PROTOCOL_TLS_CLIENT)
     c.load_verify_locations("/tls/ca.pem")
     return c
@@ -108,7 +110,7 @@ elif STEP == "mailboxes":
     except imaplib.IMAP4.error:
         ok("a wrong password is refused")
     shown = api("GET", "/meta")["mailboxes"]
-    ok("mail apps are shown SampMail's own server and ports", (shown["imapHost"], shown["imapPort"], shown["smtpHost"], shown["smtpPort"], shown["smtpTls"]) == (HOST, 1993, HOST, 1465, "tls"), shown)
+    ok("mail apps are shown SampMail's own server and ports", (shown["imapHost"], shown["imapPort"], shown["smtpHost"], shown["smtpPort"], shown["smtpTls"]) == (APP_HOST, 1993, APP_HOST, 1465, "tls"), shown)
 
     session = api("POST", "/webmail/login", {"address": ANITA, "password": PW})["token"]
     ok("webmail signs in")
