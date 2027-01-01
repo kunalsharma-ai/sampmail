@@ -51,7 +51,7 @@ await p.click(`${setup} >> role=tab[name='iPhone, iPad, Mac']`);
 const apple = await download("Download Apple setup file", `mail-${A}.mobileconfig`, ["<string>com.apple.mail.managed</string>", `<key>EmailAddress</key><string>${A}</string>`, "<key>IncomingMailServerPortNumber</key><integer>993</integer>", "<key>OutgoingMailServerPortNumber</key><integer>587</integer>"]);
 writeFileSync(`${OUT}/anita.mobileconfig`, apple); await shot("b1c-apple");
 await p.click(`${setup} >> role=tab[name='Android']`); await p.waitForSelector(`img[alt='QR code that sets up ${A} in Thunderbird for Android']`); await shot("b1d-android");
-await p.click(`${setup} >> role=tab[name='Thunderbird']`); await p.waitForSelector("text=Thunderbird on a computer"); await shot("b1e-thunderbird");
+await p.click(`${setup} >> role=tab[name='Thunderbird, Evolution']`); await p.waitForSelector("text=Thunderbird on a computer"); await shot("b1e-thunderbird");
 await p.click("role=button[name='Close mail app setup']");
 await p.click("text=I've passed it on safely");
 await p.click("text=New mailbox"); await p.fill("#mb-name", "Ravi"); await p.fill("#mb-local", "postmaster"); await p.click("text=Create mailbox");

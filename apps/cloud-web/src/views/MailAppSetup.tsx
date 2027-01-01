@@ -11,7 +11,7 @@ import { appleFileName, appleProfile, thunderbirdQr, type MailAccount } from "@/
 
 export const NO_MAIL_HOSTS = "The mail server's address for mail apps isn't set yet. A platform admin can set it in Super Admin → Services, under Webmail (\"Shown for mail apps\").";
 
-const APPS = [["outlook", "Outlook"], ["apple", "iPhone, iPad, Mac"], ["android", "Android"], ["thunderbird", "Thunderbird"], ["other", "Other apps"]] as const;
+const APPS = [["outlook", "Outlook"], ["apple", "iPhone, iPad, Mac"], ["android", "Android"], ["thunderbird", "Thunderbird, Evolution"], ["other", "Other apps"]] as const;
 type App = (typeof APPS)[number][0];
 
 const Steps = ({ title, items }: { title: string; items: string[] }) => (
@@ -70,8 +70,9 @@ export function MailAppSetup({ box, hosts, onClose }: { box: { address: string; 
           </>}
           {app === "thunderbird" && <>
             <Steps title="Thunderbird on a computer" items={["Choose Add account, then Email.", "Type the name, the address and the mailbox password. Thunderbird looks the servers up by itself.", "Check that it shows the servers below, then finish."]} />
+            <Steps title="Evolution (Linux)" items={["Choose New → Mail Account and type the name and address. Evolution looks the servers up by itself.", "Check that it shows the servers below. For both, the username is the full address and the authentication is Password.", "Type the mailbox password as soon as Evolution asks. If the window stays open too long, the server hangs up and Evolution says \"Connection timed out\"."]} />
             <Manual a={a} />
-            <span className="muted text-[13px]">Thunderbird has no setup file to open. If it doesn't find the servers, type them in. Your administrator can switch the lookup on with one DNS name (see "Automatic setup" in the install guide).</span>
+            <span className="muted text-[13px]">Neither has a setup file to open. If the app doesn't find the servers, type them in. Your administrator can switch the lookup on with one DNS name (see "Automatic setup" in the install guide).</span>
           </>}
           {app === "other" && <><span>Any app that supports IMAP works. Add an IMAP account and type:</span><Manual a={a} /></>}
           <span className="muted text-[13px]">Nothing here contains the password. If it's lost, use New password.</span>
