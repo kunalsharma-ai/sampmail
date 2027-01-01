@@ -33,7 +33,7 @@ export class SystemMail {
 
   get configured() { return !!this.config.systemMail && !!this.config.webAppUrl; }
 
-  link(kind: "reset" | "invite", token: string) {
+  link(kind: "reset" | "invite" | "mailbox-confirm" | "mailbox-reset", token: string) {
     return `${this.config.webAppUrl}/#${kind}=${encodeURIComponent(token)}`;
   }
 

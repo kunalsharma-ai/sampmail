@@ -7,12 +7,13 @@ import { useSession } from "@/lib/session";
 import { Card, Field, MfaStep, Problem, SignIn, useForm } from "./Auth";
 import { t, msg, tx } from "@/lib/i18n";
 
-/** Links from SampMail's own emails arrive as #reset=<token> or #invite=<token> (a fragment never reaches a server). */
-export type AccountLink = { kind: "reset" | "invite"; token: string };
+/** Links from SampMail's own emails arrive as #reset=<token>, #invite=<token>… (a fragment never reaches a server). #mailbox-forgot has no token. */
+export type AccountLink = { kind: "reset" | "invite" | "mailbox-confirm" | "mailbox-reset" | "mailbox-forgot"; token: string };
 
 export function readAccountLink(): AccountLink | null {
   if (typeof window === "undefined") return null;
-  const m = window.location.hash.match(/^#(reset|invite)=([A-Za-z0-9_%-]+)$/);
+  if (window.location.hash === "#mailbox-forgot") return { kind: "mailbox-forgot", token: "" };
+  const m = window.location.hash.match(/^#(reset|invite|mailbox-confirm|mailbox-reset)=([A-Za-z0-9_%-]+)$/);
   return m ? { kind: m[1] as AccountLink["kind"], token: decodeURIComponent(m[2]) } : null;
 }
 

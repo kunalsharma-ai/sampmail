@@ -32,6 +32,7 @@ import { Developer } from "@/views/Developer";
 import { ActivityTimeline, Portability } from "@/views/LiveHome";
 import { MagicSetup, Playground } from "@/views/LiveSetup";
 import { LIVE } from "@/lib/api";
+import { ConfirmRecovery, ForgotMailbox, ResetMailbox } from "@/views/MailboxRecovery";
 import { clearAccountLink, InvitePage, readAccountLink, ResetPassword, type AccountLink } from "@/views/AccountLinks";
 import { LanguageGate, t } from "@/lib/i18n";
 import { readSecureLink, SecurePortal } from "@/views/SecurePortal";
@@ -84,6 +85,10 @@ function Root() {
   if (session.live && secure) return <SecurePortal token={secure} />;
   if (session.live && link?.kind === "reset") return <ResetPassword token={link.token} onDone={() => { done(); if (session.stage !== "signed-out") void session.logout(); }} />;
   if (session.live && link?.kind === "invite") return <InvitePage token={link.token} onDone={done} />;
+  const openMail = () => { done(); window.location.hash = "inbox"; };
+  if (session.live && link?.kind === "mailbox-confirm") return <ConfirmRecovery token={link.token} onDone={openMail} />;
+  if (session.live && link?.kind === "mailbox-reset") return <ResetMailbox token={link.token} onDone={openMail} onAgain={() => { window.location.hash = "mailbox-forgot"; }} />;
+  if (session.live && link?.kind === "mailbox-forgot") return <ForgotMailbox onBack={openMail} />;
   // The public website and sign-up are outside the signed-in app shell.
   if (route === "site") return <PublicSite />;
   if (route === "signup" && !session.live) return <Signup />;
