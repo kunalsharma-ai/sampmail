@@ -1,18 +1,20 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Copy, KeyRound, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Copy, Download, KeyRound, MonitorDown, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { api, ApiError, serverMeta, type Domain, type ServerMeta, can } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { InfoButton } from "@/components/InfoButton";
+import { saveFile } from "@/lib/native";
+import { outlookFileName, outlookProfile } from "@/lib/outlook";
 
 interface Mailbox { id: string; address: string; local_part: string; name: string; quota_mb: number; status: "active" | "suspended"; created_at: string; password_changed_at: string; domain_id: string; domain: string }
 interface Alias { id: string; address: string; destinations: string[]; created_at: string; domain_id: string; domain: string }
 const gb = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 const QUOTAS = [1024, 2048, 5120, 10240, 25600, 51200];
 
-function Secret({ title, value, notice, onClose }: { title: string; value: string; notice: string; onClose: () => void }) {
+function Secret({ title, value, notice, onOutlook, onClose }: { title: string; value: string; notice: string; onOutlook: () => void; onClose: () => void }) {
   const { notify } = useStore();
   const copy = async () => { try { await navigator.clipboard.writeText(value); notify("Copied"); } catch { notify("Copy isn't available here. Select the text instead."); } };
   return (
@@ -20,10 +22,45 @@ function Secret({ title, value, notice, onClose }: { title: string; value: strin
       <b>{title}</b>
       <div className="flex gap-2 items-center"><code className="mono text-[15px] break-all flex-1">{value}</code><button className="icon-btn" aria-label="Copy password" onClick={copy}><Copy size={14} /></button></div>
       <span className="text-[13px]" style={{ color: "var(--warn)" }}>{notice}</span>
-      <button className="btn btn-sm justify-self-start" onClick={onClose}>I've passed it on safely</button>
+      <div className="flex gap-2 flex-wrap"><button className="btn btn-sm" onClick={onOutlook}><MonitorDown size={14} /> Set up Outlook</button>
+        <button className="btn btn-sm" onClick={onClose}>I've passed it on safely</button></div>
     </div>
   );
 }
+
+/** One mailbox's Outlook setup: the file to download, how to open it, and what to type where the file can't be used. */
+function OutlookSetup({ box, hosts, onClose }: { box: { address: string; name: string }; hosts: ServerMeta["mailboxes"]; onClose: () => void }) {
+  const { notify } = useStore();
+  const file = outlookFileName(box.address), command = `outlook.exe /importprf "%USERPROFILE%\\Downloads\\${file}"`;
+  const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); notify("Copied"); } catch { notify("Copy isn't available here. Select the text instead."); } };
+  return (
+    <section className="glass p-4 mt-3 grid gap-3 text-[14px]" aria-label={`Outlook setup for ${box.address}`} tabIndex={-1} ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = "1"; el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); } }}>
+      <div className="flex items-center gap-2"><b className="flex-1 break-all">Outlook setup for {box.address}</b><button className="icon-btn" aria-label="Close Outlook setup" onClick={onClose}><X size={16} /></button></div>
+      {hosts ? (
+        <>
+          <button className="btn btn-primary justify-self-start" onClick={() => void saveFile(new Blob([outlookProfile({ ...box, ...hosts })], { type: "application/octet-stream" }), file)}><Download size={16} /> Download Outlook setup file</button>
+          <div><b>Classic Outlook on Windows</b>
+            <ol className="m-0 mt-1 pl-5 grid gap-1 list-decimal">
+              <li>Close Outlook on that person's computer.</li>
+              <li>Open the downloaded file once. Outlook starts and adds the account next to any others.</li>
+              <li>Type the mailbox password when Outlook asks, and tick the box to remember it.</li>
+            </ol></div>
+          <div className="grid gap-1"><span className="muted text-[13px]">If Windows doesn't know how to open the file, press Windows + R and paste this:</span>
+            <div className="flex gap-2 items-center"><code className="mono text-[13px] break-all flex-1">{command}</code><button className="icon-btn" aria-label="Copy the command" onClick={() => copy(command)}><Copy size={14} /></button></div></div>
+          <div className="grid gap-1"><b>New Outlook, Mac and phones</b>
+            <span>These can't open setup files. Choose Add account, then IMAP, and type:</span>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 m-0">
+              <dt className="muted">Incoming (IMAP)</dt><dd className="m-0 mono break-all">{hosts.imapHost}, port 993, SSL/TLS</dd>
+              <dt className="muted">Outgoing (SMTP)</dt><dd className="m-0 mono break-all">{hosts.smtpHost}, port 587, STARTTLS</dd>
+              <dt className="muted">Username</dt><dd className="m-0 mono break-all">{box.address}</dd>
+            </dl></div>
+          <span className="muted text-[13px]">The file has no password in it. If the password is lost, use New password.</span>
+        </>
+      ) : <p className="m-0">{NO_MAIL_HOSTS}</p>}
+    </section>
+  );
+}
+const NO_MAIL_HOSTS = "The mail server's address for mail apps isn't set yet. A platform admin can set it in Super Admin → Services, under Webmail (\"Shown for mail apps\").";
 
 /** Domains that can't have addresses yet: why, the record that proves ownership, and a button to check it again. */
 function UnprovedDomains({ domains, canCheck, onChecked }: { domains: Domain[]; canCheck: boolean; onChecked: (d: Domain) => void }) {
@@ -80,7 +117,8 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
   useEffect(() => {
     try { if (sessionStorage.getItem(ACCOUNTS_TAB_KEY) === "aliases") setTab("aliases"); sessionStorage.removeItem(ACCOUNTS_TAB_KEY); } catch { /* ignore */ }
   }, []);
-  const [secret, setSecret] = useState<{ title: string; value: string; notice: string } | null>(null);
+  const [secret, setSecret] = useState<{ title: string; value: string; notice: string; box: { address: string; name: string } } | null>(null);
+  const [outlook, setOutlook] = useState<{ address: string; name: string } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -97,7 +135,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
   const resetPw = async (m: Mailbox) => {
     try {
       const r = await api<{ password: string; notice: string }>("POST", `/orgs/${orgId}/mailboxes/${m.id}/password`, {});
-      setSecret({ title: `New password for ${m.address}`, value: r.password, notice: r.notice }); void load();
+      setSecret({ title: `New password for ${m.address}`, value: r.password, notice: r.notice, box: m }); void load();
     } catch (e) { notify((e as ApiError).message); }
   };
   const shown = boxes?.filter((b) => `${b.address} ${b.name}`.toLowerCase().includes(q.trim().toLowerCase())) ?? null;
@@ -113,7 +151,8 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
       </div>
 
       {loadErr && <div role="alert" className="glass p-4 mt-4 tone-danger">{loadErr}</div>}
-      {secret && <Secret {...secret} onClose={() => setSecret(null)} />}
+      {secret && <Secret {...secret} onOutlook={() => setOutlook(secret.box)} onClose={() => setSecret(null)} />}
+      {outlook && <OutlookSetup key={outlook.address} box={outlook} hosts={meta?.mailboxes ?? null} onClose={() => setOutlook(null)} />}
       {canManage && allDomains.length === 0 && boxes !== null && <div className="glass p-4 mt-4 text-[14px]">Add a domain under <a href="#domains" className="underline">Domains</a> first. Addresses can only be created on domains you've proved you own.</div>}
       {canManage && tab !== "connect" && unproved.length > 0 && <UnprovedDomains domains={unproved} canCheck={can(org, "domains.manage")} onChecked={(d) => setAllDomains((l) => l.map((x) => (x.id === d.id ? d : x)))} />}
 
@@ -125,7 +164,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
               <input id="mb-q" className="input pl-9" placeholder="Search by name or address" value={q} onChange={(e) => setQ(e.target.value)} /></div>
             {canManage && domains.length > 0 && !adding && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} /> New mailbox</button>}
           </div>
-          {canManage && domains.length > 0 && adding && <NewMailbox domains={domains} unproved={unproved} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice! }); else notify(`${r.address} created.`); void load(); } }} />}
+          {canManage && domains.length > 0 && adding && <NewMailbox domains={domains} unproved={unproved} onDone={(r) => { setAdding(false); if (r) { if (r.password) setSecret({ title: `Password for ${r.address}`, value: r.password, notice: r.notice!, box: r }); else notify(`${r.address} created.`); void load(); } }} />}
           <div className="glass p-3 mt-3 scroll-x">
             {shown === null ? <span className="muted" role="status">Loading mailboxes…</span> : shown.length === 0 ? <span className="muted">{boxes?.length ? "No matches." : "No mailboxes yet."}</span> : (
               <table className="w-full text-[14px] border-collapse">
@@ -140,14 +179,17 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
                         </select></>) : gb(m.quota_mb)}</td>
                     <td className="pr-3">{m.status === "active" ? <span className="chip tone-ok">Active</span> : <span className="chip tone-warn">Suspended</span>}</td>
                     <td className="pr-3 whitespace-nowrap">{new Date(m.password_changed_at).toLocaleDateString()}</td>
-                    <td className="whitespace-nowrap">{canManage && (
+                    <td className="whitespace-nowrap">
                       <span className="flex gap-1 justify-end">
+                        {m.status === "active" && <button className="btn btn-sm" onClick={() => setOutlook(m)} aria-label={`Set up Outlook for ${m.address}`}><MonitorDown size={14} /> Outlook</button>}
+                        {canManage && <>
                         <button className="btn btn-sm" onClick={() => resetPw(m)} aria-label={`New password for ${m.address}`}><KeyRound size={14} /> New password</button>
                         {m.status === "active"
                           ? <button className="btn btn-sm" onClick={() => act(() => api("PATCH", `/orgs/${orgId}/mailboxes/${m.id}`, { status: "suspended" }), `${m.address} suspended. It can't sign in or receive mail.`)} aria-label={`Suspend ${m.address}`}><Pause size={14} /> Suspend</button>
                           : <button className="btn btn-sm" onClick={() => act(() => api("PATCH", `/orgs/${orgId}/mailboxes/${m.id}`, { status: "active" }), `${m.address} is active again.`)} aria-label={`Reactivate ${m.address}`}><Play size={14} /> Reactivate</button>}
                         <DeleteButton label={m.address} onConfirm={() => act(() => api("DELETE", `/orgs/${orgId}/mailboxes/${m.id}`), `${m.address} deleted. Stored mail stays on the mail server until the hosting team removes it.`)} />
-                      </span>)}</td>
+                        </>}
+                      </span></td>
                   </tr>))}</tbody>
               </table>)}
           </div>
@@ -169,7 +211,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
               </dl>
               <p className="m-0 muted text-[13px]">Webmail inside SampMail is coming next. Until then, use a mail app.</p>
             </>
-          ) : <p className="m-0 muted">The mail server addresses haven't been set on this server yet (MAIL_IMAP_HOST and MAIL_SMTP_HOST). Your administrator can add them.</p>}
+          ) : <p className="m-0 muted">{NO_MAIL_HOSTS}</p>}
         </section>
       )}
     </div>
