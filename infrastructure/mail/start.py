@@ -12,6 +12,7 @@ import jinja2
 
 LINK, CERTS, TLS, ROLES = "/var/lib/sampmail/mail-link", "/certs", "/etc/sampmail/tls", "/opt/sampmail/roles"
 NAME = os.environ["MAIL_NAME"].strip().lower()
+SERVER_NAME = os.environ.get("SERVER_NAME", NAME).strip().lower()
 API_URL = os.environ.get("API_URL", "http://samp-email-api:4000")
 
 
@@ -111,7 +112,7 @@ def configure(s):
     env.filters["regex_escape"] = re.escape
     relay_host, relay_port = os.environ["RELAY_HOST"], os.environ["RELAY_PORT"]
     v = {
-        "sampmail_hostname": NAME, "sampmail_bounce_domain": os.environ.get("BOUNCE_DOMAIN", ""), "sampmail_api_networks": [],
+        "sampmail_hostname": SERVER_NAME, "sampmail_bounce_domain": os.environ.get("BOUNCE_DOMAIN", ""), "sampmail_api_networks": [],
         "sampmail_db": {"host": "samp-email-postgres", "port": 5432, "name": "sampmail_core", "user": s["dbUser"], "password": s["dbPassword"]},
         "sampmail_relay_port": "127.0.0.1:2525", "message_size_limit_mb": 40, "ip_pools": [], "rspamd_milter": "inet:127.0.0.1:11332",
         # Outgoing mail goes through the relay, which looks after other domains' TLS policies.

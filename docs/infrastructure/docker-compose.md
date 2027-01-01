@@ -21,7 +21,10 @@ Other providers ── 25 (closed until you open it) ──────> mail
 
 1. **Point one host name at the server** in DNS, for example `mail.yourdomain.com` (`WEB_HOST`). The web app and the API
    share it. Don't use one that NGINX Proxy Manager already serves something else on.
-   Mail apps use this name too, so its DNS record must point straight at the server, not through a proxy such as Cloudflare's.
+   Mail apps use this name too, so its DNS record must point straight at the server. If it points at another proxy in
+   front (Cloudflare, or NGINX Proxy Manager on another machine), only the website gets through: set `MAIL_APP_HOST` in
+   step 2 to a name that does point at this server and has a certificate in `MAIL_CERTS_DIR`. It can be `MAIL_HOST`:
+   Stalwart and SampMail use different ports.
 
 2. **Get the code and fill in the settings.** Compose stops and names the setting if one it can't start without is empty.
    ```bash
@@ -96,17 +99,18 @@ After changing `WEB_HOST`, run `docker compose up -d`.
 
 ## DNS records for your domains
 
-SampMail shows each domain the records to publish. It works them out from `WEB_HOST` and `MAIL_HOST`, so `.env` doesn't need them:
+SampMail shows each domain the records to publish. It works them out from `.env`'s host names, so there is nothing to add:
 
 | Record | Value | To change it |
 |---|---|---|
-| MX | `WEB_HOST` | Add `MAIL_MX_HOSTS` to `.env`, comma-separated |
+| MX | The mail apps' name: `MAIL_APP_HOST`, or `WEB_HOST` if it isn't set | Add `MAIL_MX_HOSTS` to `.env`, comma-separated |
 | SPF | `v=spf1 a mx a:MAIL_HOST ~all`: the domain's web server (`a`, for apps that send mail themselves), its mail servers and `MAIL_HOST` may send | Add `MAIL_SPF_INCLUDE` to `.env`: a domain to include, or a term such as `ip4:192.0.2.1` |
 | DMARC | Asks for no reports | Set a report mailbox per domain in Super Admin → Organisations → the organisation → Domains |
 
 A domain's SPF record doesn't have to look like the suggested one. The check looks up `a`, `mx`, `include:` and
 addresses the way receivers do, and SampMail never suggests a bare IP address, so `v=spf1 a mx -all` passes when the domain's A or MX record points to the sending server.
-**Once the MX points at SampMail, `mx` no longer covers Stalwart**, which still sends the mail: add `a:MAIL_HOST` first.
+Stalwart still sends the mail after the MX points at SampMail. If Stalwart is at another IP address, neither `mx` nor `a`
+may cover it any more: add `a:MAIL_HOST` first.
 
 Set `MAIL_SPF_INCLUDE` if Stalwart sends from an address other than the ones `MAIL_HOST` has in DNS, or if you add more
 sending servers later. If a report mailbox is on another
@@ -120,6 +124,7 @@ domain, that domain must allow it in DNS; Super Admin shows the record.
 |---|---|---|
 | `SAMPMAIL_PRODUCT` | `core` | `cloud` for the paid product, with plans and billing |
 | `SMTP_RELAY_PORT` | `465` (TLS) | `587` for STARTTLS |
+| `MAIL_APP_HOST` | `WEB_HOST` | `WEB_HOST` points at another proxy, so mail apps need another name |
 | `MAIL_IMAP_PORT`, `MAIL_SMTP_PORT`, `MAIL_STARTTLS_PORT` | `1993`, `1465`, `1587` | Another app uses one of these ports |
 | `MAIL_PORT_25` | `127.0.0.1:20025` | See [Receiving mail](#receiving-mail-port-25) |
 | `STALWART_UPSTREAM` | `samp-email-stalwart` | Stalwart has another name on the `samp-email` network |
@@ -136,19 +141,19 @@ HTTPS certificates stay in NGINX Proxy Manager, which renews them. The mail serv
 `MAIL_CERTS_DIR` to the folder on the server that NGINX Proxy Manager keeps as `/etc/letsencrypt`. Give the whole folder,
 with `live` and `archive` inside, not a folder below it.
 
-The mail server picks the certificate that covers `WEB_HOST` and looks for a renewed one every 5 minutes. Until it finds
+The mail server picks the certificate that covers the mail apps' name and looks for a renewed one every 5 minutes. Until it finds
 one it uses a temporary certificate, mail apps show a warning, and Super Admin → Services says so.
 
 ## Mail apps and webmail
 
 Create the mailbox in **Email Accounts**. Its password works straight away in webmail (`https://WEB_HOST` → My Email) and
-in mail apps, with the whole email address as the user name:
+in mail apps, with the whole email address as the user name. The server is `MAIL_APP_HOST`, or `WEB_HOST` if that isn't set:
 
 | | Server | Port | Security |
 |---|---|---|---|
-| Incoming (IMAP) | `WEB_HOST` | 1993 | SSL/TLS |
-| Outgoing (SMTP) | `WEB_HOST` | 1465 | SSL/TLS |
-| Outgoing, if the app can't use 1465 | `WEB_HOST` | 1587 | STARTTLS |
+| Incoming (IMAP) | `MAIL_APP_HOST` | 1993 | SSL/TLS |
+| Outgoing (SMTP) | `MAIL_APP_HOST` | 1465 | SSL/TLS |
+| Outgoing, if the app can't use 1465 | `MAIL_APP_HOST` | 1587 | STARTTLS |
 
 **Email Accounts → Mail apps** gives setup files with these values. POP3 isn't offered.
 
@@ -161,14 +166,15 @@ Other providers deliver only to port 25, so mail from outside arrives once all o
 
 1. **Port 25 on this server must be free.** If Stalwart uses it on the same address, one of the two needs a second IP address.
 2. Create every mailbox and alias the domain uses. Mail for an address that doesn't exist here is refused for good.
-3. Add `a:MAIL_HOST` to the domain's SPF record.
+3. Make sure the domain's SPF record still covers Stalwart, for example with `a:MAIL_HOST`. It does already when its A or
+   MX record points to the same IP address as `MAIL_HOST`.
 4. Set `MAIL_PORT_25=25` in `.env` (or `MAIL_PORT_25=203.0.113.7:25` for one address), run `docker compose up -d`, and
    open port 25 in your provider's firewall.
 5. Check it from a machine outside the server. It must end with "Safe", and the address on your domain must be accepted:
    ```bash
-   python3 infrastructure/stalwart/check-port25.py WEB_HOST support@yourdomain.com
+   python3 infrastructure/stalwart/check-port25.py MAIL_APP_HOST support@yourdomain.com
    ```
-6. Make `WEB_HOST` the domain's only MX record, then send a test from Gmail.
+6. Make `MAIL_APP_HOST` (or `WEB_HOST`) the domain's only MX record, then send a test from Gmail.
 
 **Until step 6, keep the domain's MX on the old provider**, even if SampMail's DNS check suggests the new one. Nobody can
 sign in on port 25 or send through it to other domains, and the spam filter checks everything that arrives there.
