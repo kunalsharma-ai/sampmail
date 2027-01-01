@@ -56,7 +56,10 @@ export class ServiceSettings implements OnModuleInit, OnModuleDestroy {
     if (key === "system_mail") c.systemMail = v;
     else if (key === "spam_checker") c.rspamd = v && { url: v.url, password: secret };
     else {
-      c.mailClient = v && v.appImapHost && v.appSmtpHost ? { imapHost: v.appImapHost, smtpHost: v.appSmtpHost } : null;
+      c.mailClient = v && v.appImapHost && v.appSmtpHost ? {
+        // Settings saved before ports could be chosen have none.
+        imapHost: v.appImapHost, imapPort: v.appImapPort ?? 993, smtpHost: v.appSmtpHost, smtpPort: v.appSmtpPort ?? 587, smtpTls: v.appSmtpTls ?? "starttls",
+      } : null;
       c.webmail = v && {
         imap: v.imap, smtp: v.smtp, sieve: v.sieve, maxAttachmentBytes: Math.round(v.maxAttachmentMb * MB),
         master: v.master && secret ? { ...v.master, password: secret } : null,
@@ -76,6 +79,7 @@ export class ServiceSettings implements OnModuleInit, OnModuleDestroy {
       webmail: w ? {
         imap: w.imap, smtp: w.smtp, sieve: w.sieve ?? null, maxAttachmentMb: Math.round(((w.maxAttachmentBytes ?? 7 * MB) / MB) * 10) / 10,
         master: w.master ? { user: w.master.user, separator: w.master.separator } : null, appImapHost: m?.imapHost ?? null, appSmtpHost: m?.smtpHost ?? null,
+        appImapPort: m?.imapPort ?? 993, appSmtpPort: m?.smtpPort ?? 587, appSmtpTls: m?.smtpTls ?? "starttls",
       } : null,
       systemMail: s ?? null, modules, passwordResetReady: !!s && !!this.config.webAppUrl,
       spamChecker: r ? { url: r.url, passwordSet: !!r.password } : null,
@@ -152,7 +156,8 @@ function greeting(s: { host: string; port: number; tls: string }, rejectUnauthor
 }
 
 const host = z.string().trim().toLowerCase().max(253).regex(/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$/, "Enter a host name like mail.example.com.");
-const server = z.object({ host, port: z.number().int().min(1).max(65535), tls: z.enum(["tls", "starttls", "none"]) });
+const port = z.number().int().min(1).max(65535);
+const server = z.object({ host, port, tls: z.enum(["tls", "starttls", "none"]) });
 const secretText = z.string().max(300).nullish().transform((v) => v || null);
 const WebmailBody = z.object({
   webmail: z.object({
@@ -160,6 +165,7 @@ const WebmailBody = z.object({
     maxAttachmentMb: z.number().min(1).max(50),
     master: z.object({ user: z.string().trim().min(1, "Enter the background access user.").max(200), separator: z.string().min(1).max(5), password: secretText }).nullable(),
     appImapHost: host.nullable(), appSmtpHost: host.nullable(),
+    appImapPort: port.default(993), appSmtpPort: port.default(587), appSmtpTls: z.enum(["tls", "starttls"]).default("starttls"),
   }).nullable(),
 });
 const SystemMailBody = z.object({ systemMail: z.object({ orgSlug: z.string().min(1).max(100), moduleSlug: z.string().min(1).max(100) }).nullable() });

@@ -37,14 +37,3 @@ server {
     proxy_pass http://$api;
   }
 }
-
-# Automatic setup for Thunderbird and similar apps, at autoconfig.<any domain>. Only these files, nothing else of SampMail.
-server {
-  listen 80;
-  server_name ~^autoconfig\.;
-  set $api samp-email-api:4000;
-  location / { return 404; }
-  location = /mail/config-v1.1.xml { proxy_pass http://$api; }
-  location = /.well-known/autoconfig/mail/config-v1.1.xml { proxy_pass http://$api; }
-  location = /.well-known/client-autoconfig.xml { proxy_pass http://$api; }
-}

@@ -1,7 +1,5 @@
 /** Setup for mail apps other than Outlook (see outlook.ts). None of these carry a password: each app asks for it once. */
-import type { OutlookAccount } from "./outlook";
-
-export type MailAccount = OutlookAccount;
+import type { MailAccount } from "./outlook";
 
 // Characters XML can't hold at all are dropped, then the special ones are escaped.
 const esc = (s: string) => s.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -34,8 +32,8 @@ export function appleProfile(a: MailAccount): string {
       ${[
         str("PayloadType", "com.apple.mail.managed"), num("PayloadVersion", 1), str("PayloadIdentifier", `${id}.account`), str("PayloadUUID", uuid()), str("PayloadDisplayName", a.address),
         str("EmailAccountType", "EmailTypeIMAP"), str("EmailAccountDescription", a.address), str("EmailAccountName", a.name || a.address), str("EmailAddress", a.address),
-        str("IncomingMailServerAuthentication", "EmailAuthPassword"), str("IncomingMailServerHostName", a.imapHost), num("IncomingMailServerPortNumber", 993), yes("IncomingMailServerUseSSL"), str("IncomingMailServerUsername", a.address),
-        str("OutgoingMailServerAuthentication", "EmailAuthPassword"), str("OutgoingMailServerHostName", a.smtpHost), num("OutgoingMailServerPortNumber", 587), yes("OutgoingMailServerUseSSL"), str("OutgoingMailServerUsername", a.address),
+        str("IncomingMailServerAuthentication", "EmailAuthPassword"), str("IncomingMailServerHostName", a.imapHost), num("IncomingMailServerPortNumber", a.imapPort), yes("IncomingMailServerUseSSL"), str("IncomingMailServerUsername", a.address),
+        str("OutgoingMailServerAuthentication", "EmailAuthPassword"), str("OutgoingMailServerHostName", a.smtpHost), num("OutgoingMailServerPortNumber", a.smtpPort), yes("OutgoingMailServerUseSSL"), str("OutgoingMailServerUsername", a.address),
         yes("OutgoingPasswordSameAsIncomingPassword"),
       ].join("\n      ")}
     </dict>
@@ -54,5 +52,5 @@ export function appleProfile(a: MailAccount): string {
  * thunderbird-android/feature/migration/qrcode/qr-code-format.md). Security 3 is TLS, 2 is STARTTLS; authentication 1 is a password.
  */
 export function thunderbirdQr(a: MailAccount): string {
-  return JSON.stringify([1, [1, 1], [0, a.imapHost, 993, 3, 1, a.address], [[[0, a.smtpHost, 587, 2, 1, a.address], [a.address, a.name || a.address]]]]);
+  return JSON.stringify([1, [1, 1], [0, a.imapHost, a.imapPort, 3, 1, a.address], [[[0, a.smtpHost, a.smtpPort, a.smtpTls === "tls" ? 3 : 2, 1, a.address], [a.address, a.name || a.address]]]]);
 }

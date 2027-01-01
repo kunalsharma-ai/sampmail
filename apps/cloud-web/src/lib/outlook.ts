@@ -1,9 +1,11 @@
+import type { MailHosts } from "./api";
+
 /**
  * An Outlook profile file (.prf) that adds one mailbox to classic Outlook for Windows (2010 and later, including
  * Microsoft 365). Opening it imports the account; Outlook then asks for the mailbox password once. A .prf can't hold a
  * password. The new Outlook, Outlook for Mac and the phone apps don't read .prf files.
  */
-export interface OutlookAccount { address: string; name: string; imapHost: string; smtpHost: string }
+export interface MailAccount extends MailHosts { address: string; name: string }
 
 export const outlookFileName = (address: string) => `outlook-${address.replace(/[^A-Za-z0-9@._-]/g, "_")}.prf`;
 
@@ -12,7 +14,7 @@ export const outlookFileName = (address: string) => `outlook-${address.replace(/
 const line = (s: string) => s.replace(/[\x00-\x1f\x7f]+/g, " ").trim();
 const plain = (s: string) => /^[\x20-\x7e]+$/.test(s);
 
-export function outlookProfile(a: OutlookAccount): string {
+export function outlookProfile(a: MailAccount): string {
   const address = line(a.address), name = line(a.name);
   return [
     ";SampMail: adds this mailbox to classic Outlook for Windows. It contains no password.",
@@ -37,12 +39,12 @@ export function outlookProfile(a: OutlookAccount): string {
     `EmailAddress=${address}`,
     `IMAPServer=${line(a.imapHost)}`,
     `IMAPUserName=${address}`,
-    "IMAPPort=993",
+    `IMAPPort=${a.imapPort}`,
     "IMAPUseSSL=1",
     "IMAPUseSPA=0",
     `SMTPServer=${line(a.smtpHost)}`,
-    "SMTPPort=587",
-    "SMTPSecureConnection=2", // STARTTLS
+    `SMTPPort=${a.smtpPort}`,
+    `SMTPSecureConnection=${a.smtpTls === "tls" ? 1 : 2}`, // 1: TLS from the start, 2: STARTTLS
     "SMTPUseAuth=1",
     "SMTPAuthMethod=0", // the same user name and password as incoming mail
     "SMTPUseSPA=0",

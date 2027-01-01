@@ -100,9 +100,8 @@ Removing a domain stops mailboxes and sending on it. You are asked to confirm.
   - Classic Outlook on Windows: a setup file (.prf) to open once.
   - Mail on iPhone, iPad and Mac: a setup file (.mobileconfig). Apple shows it as not signed.
   - Thunderbird for Android: a QR code to scan.
-  - Thunderbird on a computer, and Evolution on Linux: find the servers themselves once [automatic setup](../infrastructure/docker-compose.md#automatic-setup-for-thunderbird) is on.
-  - New Outlook, Outlook on Mac and phones, Gmail, Samsung Email and others have no setup file: the panel shows what to type.
-  - The mail server's address must be set first in Super Admin → Services.
+  - Thunderbird on a computer, Evolution, new Outlook, Outlook on Mac and phones, Gmail, Samsung Email and others have no setup file: the panel shows what to type.
+  - The server name, ports and encryption come from Super Admin → Services → Webmail, under "Shown for mail apps". Set them first; if they change, people need a new file.
 - Quota use is shown per mailbox.
 
 ## 5. Shared inboxes and AI employees

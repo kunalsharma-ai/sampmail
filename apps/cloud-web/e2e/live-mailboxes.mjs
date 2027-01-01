@@ -34,9 +34,10 @@ await p.reload(); await p.waitForSelector("text=New mailbox");
 await p.click("text=New mailbox"); await p.fill("#mb-name", "Anita Rao"); await p.fill("#mb-local", "anita"); await p.click("text=Create mailbox");
 await p.waitForSelector(`text=Password for anita@${DOMAIN}`); await shot("b1-generated-password");
 const pw = await p.locator("[role=alert] code").innerText(); if (!/^[a-zA-Z2-9]{5}(-[a-zA-Z2-9]{5}){3}$/.test(pw)) throw new Error("bad generated password " + pw);
-// Mail app setup, offered while the password is on screen (needs MAIL_IMAP_HOST and MAIL_SMTP_HOST on the API).
+// Mail app setup, offered while the password is on screen (needs MAIL_IMAP_HOST and MAIL_SMTP_HOST on the API; the ports are whatever it says).
 const A = `anita@${DOMAIN}`, setup = `section[aria-label='Mail app setup for ${A}']`;
 await p.click("text=Set up a mail app"); await p.waitForSelector(setup);
+const { mailboxes: H } = await p.evaluate(async (u) => (await fetch(u)).json(), `${process.env.API_URL ?? "http://127.0.0.1:4000"}/v1/meta`);
 const download = async (button, name, lines) => {
   const [dl] = await Promise.all([p.waitForEvent("download"), p.click(`text=${button}`)]);
   if (dl.suggestedFilename() !== name) throw new Error("wrong file name " + dl.suggestedFilename());
@@ -45,10 +46,10 @@ const download = async (button, name, lines) => {
   if (text.includes(pw)) throw new Error(`${name} holds the password`);
   return text;
 };
-await download("Download Outlook setup file", `outlook-${A}.prf`, ["OverwriteProfile=Append", "Account1=IMAP_I_Mail", "DisplayName=Anita Rao", `EmailAddress=${A}`, `IMAPUserName=${A}`, "IMAPPort=993", "IMAPUseSSL=1", "SMTPPort=587", "SMTPSecureConnection=2"].map((l) => `\r\n${l}\r\n`));
+await download("Download Outlook setup file", `outlook-${A}.prf`, ["OverwriteProfile=Append", "Account1=IMAP_I_Mail", "DisplayName=Anita Rao", `EmailAddress=${A}`, `IMAPUserName=${A}`, `IMAPPort=${H.imapPort}`, "IMAPUseSSL=1", `SMTPPort=${H.smtpPort}`, `SMTPSecureConnection=${H.smtpTls === "tls" ? 1 : 2}`].map((l) => `\r\n${l}\r\n`));
 await shot("b1b-outlook");
 await p.click(`${setup} >> role=tab[name='iPhone, iPad, Mac']`);
-const apple = await download("Download Apple setup file", `mail-${A}.mobileconfig`, ["<string>com.apple.mail.managed</string>", `<key>EmailAddress</key><string>${A}</string>`, "<key>IncomingMailServerPortNumber</key><integer>993</integer>", "<key>OutgoingMailServerPortNumber</key><integer>587</integer>"]);
+const apple = await download("Download Apple setup file", `mail-${A}.mobileconfig`, ["<string>com.apple.mail.managed</string>", `<key>EmailAddress</key><string>${A}</string>`, `<key>IncomingMailServerPortNumber</key><integer>${H.imapPort}</integer>`, `<key>OutgoingMailServerPortNumber</key><integer>${H.smtpPort}</integer>`]);
 writeFileSync(`${OUT}/anita.mobileconfig`, apple); await shot("b1c-apple");
 await p.click(`${setup} >> role=tab[name='Android']`); await p.waitForSelector(`img[alt='QR code that sets up ${A} in Thunderbird for Android']`); await shot("b1d-android");
 await p.click(`${setup} >> role=tab[name='Thunderbird, Evolution']`); await p.waitForSelector("text=Thunderbird on a computer"); await shot("b1e-thunderbird");

@@ -3,13 +3,16 @@
 import { useEffect, useState } from "react";
 import { Copy, Download, X } from "lucide-react";
 import QRCode from "qrcode";
-import type { ServerMeta } from "@/lib/api";
+import type { MailHosts } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { saveFile } from "@/lib/native";
-import { outlookFileName, outlookProfile } from "@/lib/outlook";
-import { appleFileName, appleProfile, thunderbirdQr, type MailAccount } from "@/lib/mail-apps";
+import { outlookFileName, outlookProfile, type MailAccount } from "@/lib/outlook";
+import { appleFileName, appleProfile, thunderbirdQr } from "@/lib/mail-apps";
 
 export const NO_MAIL_HOSTS = "The mail server's address for mail apps isn't set yet. A platform admin can set it in Super Admin → Services, under Webmail (\"Shown for mail apps\").";
+
+export const incoming = (h: MailHosts) => `${h.imapHost}, port ${h.imapPort}, SSL/TLS`;
+export const outgoing = (h: MailHosts) => `${h.smtpHost}, port ${h.smtpPort}, ${h.smtpTls === "tls" ? "SSL/TLS" : "STARTTLS"}`;
 
 const APPS = [["outlook", "Outlook"], ["apple", "iPhone, iPad, Mac"], ["android", "Android"], ["thunderbird", "Thunderbird, Evolution"], ["other", "Other apps"]] as const;
 type App = (typeof APPS)[number][0];
@@ -21,8 +24,8 @@ const Steps = ({ title, items }: { title: string; items: string[] }) => (
 function Manual({ a }: { a: MailAccount }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 m-0">
-      <dt className="muted">Incoming (IMAP)</dt><dd className="m-0 mono break-all">{a.imapHost}, port 993, SSL/TLS</dd>
-      <dt className="muted">Outgoing (SMTP)</dt><dd className="m-0 mono break-all">{a.smtpHost}, port 587, STARTTLS</dd>
+      <dt className="muted">Incoming (IMAP)</dt><dd className="m-0 mono break-all">{incoming(a)}</dd>
+      <dt className="muted">Outgoing (SMTP)</dt><dd className="m-0 mono break-all">{outgoing(a)}</dd>
       <dt className="muted">Username</dt><dd className="m-0 mono break-all">{a.address}</dd>
     </dl>
   );
@@ -36,7 +39,7 @@ function Qr({ text, label }: { text: string; label: string }) {
 }
 
 /** One mailbox's setup for each kind of mail app: a file where the app opens one, otherwise the quickest way it has. */
-export function MailAppSetup({ box, hosts, onClose }: { box: { address: string; name: string }; hosts: ServerMeta["mailboxes"]; onClose: () => void }) {
+export function MailAppSetup({ box, hosts, onClose }: { box: { address: string; name: string }; hosts: MailHosts | null; onClose: () => void }) {
   const { notify } = useStore();
   const [app, setApp] = useState<App>("outlook");
   const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); notify("Copied"); } catch { notify("Copy isn't available here. Select the text instead."); } };
@@ -69,10 +72,10 @@ export function MailAppSetup({ box, hosts, onClose }: { box: { address: string; 
             <div className="grid gap-1"><b>Gmail, Samsung Email and other Android apps</b><span>These have no setup file. Add an account of the type Other or IMAP and type:</span><Manual a={a} /></div>
           </>}
           {app === "thunderbird" && <>
-            <Steps title="Thunderbird on a computer" items={["Choose Add account, then Email.", "Type the name, the address and the mailbox password. Thunderbird looks the servers up by itself.", "Check that it shows the servers below, then finish."]} />
-            <Steps title="Evolution (Linux)" items={["Choose New → Mail Account and type the name and address. Evolution looks the servers up by itself.", "Check that it shows the servers below. For both, the username is the full address and the authentication is Password.", "Type the mailbox password as soon as Evolution asks. If the window stays open too long, the server hangs up and Evolution says \"Connection timed out\"."]} />
+            <Steps title="Thunderbird on a computer" items={["Choose Add account, then Email, and type the name, the address and the mailbox password.", "Choose to set it up by hand and type the servers below. For both, the username is the full address.", "Finish. Thunderbird checks the password and opens the inbox."]} />
+            <Steps title="Evolution (Linux)" items={["Choose New → Mail Account, type the name and address, and untick the option to look up the server details.", "Type the servers below for receiving and sending. For both, the username is the full address and the authentication is Password.", "Type the mailbox password as soon as Evolution asks. If that window stays open too long, the server hangs up and Evolution says \"Connection timed out\"."]} />
             <Manual a={a} />
-            <span className="muted text-[13px]">Neither has a setup file to open. If the app doesn't find the servers, type them in. Your administrator can switch the lookup on with one DNS name (see "Automatic setup" in the install guide).</span>
+            <span className="muted text-[13px]">Neither app has a setup file to open.</span>
           </>}
           {app === "other" && <><span>Any app that supports IMAP works. Add an IMAP account and type:</span><Manual a={a} /></>}
           <span className="muted text-[13px]">Nothing here contains the password. If it's lost, use New password.</span>

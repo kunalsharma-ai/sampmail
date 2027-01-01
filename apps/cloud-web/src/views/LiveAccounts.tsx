@@ -6,7 +6,7 @@ import { api, ApiError, serverMeta, type Domain, type ServerMeta, can } from "@/
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { InfoButton } from "@/components/InfoButton";
-import { MailAppSetup, NO_MAIL_HOSTS } from "./MailAppSetup";
+import { incoming, MailAppSetup, NO_MAIL_HOSTS, outgoing } from "./MailAppSetup";
 
 interface Mailbox { id: string; address: string; local_part: string; name: string; quota_mb: number; status: "active" | "suspended"; created_at: string; password_changed_at: string; domain_id: string; domain: string }
 interface Alias { id: string; address: string; destinations: string[]; created_at: string; domain_id: string; domain: string }
@@ -169,8 +169,8 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
             <>
               <p className="m-0">Use these in Outlook, Apple Mail, Thunderbird or a phone. The username is the full email address.</p>
               <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 m-0">
-                <dt className="muted">Incoming (IMAP)</dt><dd className="m-0 mono">{meta.mailboxes.imapHost}, port 993, SSL/TLS</dd>
-                <dt className="muted">Outgoing (SMTP)</dt><dd className="m-0 mono">{meta.mailboxes.smtpHost}, port 587, STARTTLS</dd>
+                <dt className="muted">Incoming (IMAP)</dt><dd className="m-0 mono">{incoming(meta.mailboxes)}</dd>
+                <dt className="muted">Outgoing (SMTP)</dt><dd className="m-0 mono">{outgoing(meta.mailboxes)}</dd>
                 <dt className="muted">Username</dt><dd className="m-0">The full address, like <span className="mono">{boxes?.[0]?.address ?? "name@yourdomain.com"}</span></dd>
                 <dt className="muted">Password</dt><dd className="m-0">The mailbox password (not the SampMail sign-in password)</dd>
               </dl>

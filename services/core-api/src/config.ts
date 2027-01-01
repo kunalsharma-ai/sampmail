@@ -1,4 +1,8 @@
 import { readFileSync } from "node:fs";
+
+/** What mail apps connect to. Incoming mail is always TLS from the start; outgoing is that or STARTTLS. */
+export interface MailClient { imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; smtpTls: "tls" | "starttls" }
+
 /** Configuration from environment variables. Fails fast on anything missing or unsafe. */
 export interface Config {
   databaseUrl: string;
@@ -40,7 +44,7 @@ export interface Config {
   publicApiUrl?: string | null;
   /** SMTP submission for applications that can't call the HTTP API. Username: anything; password: a module API key. */
   /** Where people's mail apps connect for mailboxes (run by the hosting team's Dovecot and Postfix). Shown in the web app. */
-  mailClient?: { imapHost: string; smtpHost: string } | null;
+  mailClient?: MailClient | null;
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number;
     /** ManageSieve (Dovecot Pigeonhole, usually port 4190) for mail rules and automatic replies. Unset: those are off. */
@@ -167,7 +171,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("PUBLIC_API_URL must use https.");
       return u.toString().replace(/\/+$/, "");
     })() : null,
-    mailClient: env.MAIL_IMAP_HOST && env.MAIL_SMTP_HOST ? { imapHost: env.MAIL_IMAP_HOST, smtpHost: env.MAIL_SMTP_HOST } : null,
+    mailClient: env.MAIL_IMAP_HOST && env.MAIL_SMTP_HOST ? (() => {
+      const port = (k: string, d: number) => { const n = Number(env[k] || d); if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${k} must be a port number.`); return n; };
+      const smtpTls = env.MAIL_SMTP_TLS || "starttls";
+      if (smtpTls !== "tls" && smtpTls !== "starttls") throw new Error("MAIL_SMTP_TLS must be tls or starttls.");
+      return { imapHost: env.MAIL_IMAP_HOST, imapPort: port("MAIL_IMAP_PORT", 993), smtpHost: env.MAIL_SMTP_HOST, smtpPort: port("MAIL_SMTP_PORT", 587), smtpTls };
+    })() : null,
     webmail: env.WEBMAIL_IMAP_HOST && env.WEBMAIL_SMTP_HOST ? (() => {
       const tls = (k: string, d: string) => { const v = env[k] ?? d; if (!["tls", "starttls", "none"].includes(v)) throw new Error(`${k} must be tls, starttls or none.`); return v as "tls" | "starttls" | "none"; };
       return {
