@@ -8,7 +8,8 @@ import { CalendarView, ContactsView, NotesView, TasksView } from "@/views/MailWo
 import { BookmarksView, PeopleView, PromisesView, TaskFromMail } from "@/views/MailExtras";
 import { ScheduledList, SnoozedList, WhenPicker, fmt } from "@/views/MailLater";
 import { store, wm } from "@/lib/webmail";
-import { MailSettings, type MailPrefs } from "@/views/MailSettings";
+import { MailSettings, type MailPrefs, type SettingsTab } from "@/views/MailSettings";
+import { ForgotMailbox, RecoveryNudge } from "@/views/MailboxRecovery";
 import { BackupList, ConfidentialList, HeldList, ThreatBanner, type Threat } from "@/views/MailSecurity";
 import { hasRemoteImages, mailDoc } from "@/lib/mail-html";
 import { cleanHtml, htmlForSending, htmlToPlain, isBlank, quoteBlock, textToHtml, withDefaultFont } from "@/lib/html-edit";
@@ -82,11 +83,13 @@ function MailboxSignIn({ onDone }: { onDone: (m: { address: string; name: string
   const [password, setPassword] = useState("");
   const [err, setErr] = useState<ApiError | null>(null);
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true); setErr(null);
     try { const r = await wm<{ token: string; address: string; name: string }>("POST", "/login", { address, password }); store.set(r.token); onDone(r); }
     catch (x) { setErr(x as ApiError); } finally { setBusy(false); }
   };
+  if (forgot) return <ForgotMailbox bare address={address} onBack={() => setForgot(false)} />;
   return (
     <div className="max-w-[460px] mx-auto glass p-6 mt-6 grid gap-4">
       <div className="flex items-center gap-3"><Mail size={22} /><h1 className="text-[24px] font-extrabold m-0">{t("Open your mailbox")}</h1></div>
@@ -96,6 +99,7 @@ function MailboxSignIn({ onDone }: { onDone: (m: { address: string; name: string
         <div className="field"><label htmlFor="wm-password">{t("Mailbox password")}</label><input id="wm-password" className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
         {err && !err.fields.length && <div role="alert" className="text-[14px] tone-danger">{err.message}</div>}
         <button className="btn btn-primary justify-center" type="submit" disabled={busy || !address || !password}>{busy ? t("Opening…") : t("Open mailbox")}</button>
+        <button className="btn btn-ghost justify-center" type="button" onClick={() => setForgot(true)}>{t("Forgot your password?")}</button>
       </form>
     </div>
   );
@@ -113,6 +117,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
   const [draft, setDraft] = useState<Draft | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [prefs, setPrefs] = useState<MailPrefs | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("signature");
   const [settings, setSettings] = useState(false);
   const [view, setView] = useState<"mail" | "contacts" | "calendar" | "tasks" | "notes" | "bookmarks" | "promises" | "people">("mail");
   // Kept in a ref so loaders don't re-run (and screens don't reload) whenever a toast or the parent re-renders.
@@ -215,7 +220,7 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
         <h1 className="text-[28px] font-extrabold flex-1 basis-full sm:basis-auto m-0">{t("My Email")}{" "}<span className="text-[14px] muted font-normal break-all">{me.address}</span></h1>
         <button className="btn btn-primary" onClick={() => setDraft(blank())}><PenSquare size={16} /> {t("Write")}</button>
         <button className="btn" onClick={() => { void loadFolders(); void loadList(); }} aria-label={t("Check for new mail")}><RefreshCw size={16} /></button>
-        <button className="btn" onClick={() => setSettings(!settings)} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> {t("Mail settings")}</button>
+        <button className="btn" onClick={() => { setSettingsTab("signature"); setSettings(!settings); }} aria-pressed={settings} disabled={!prefs}><SettingsIcon size={16} /> {t("Mail settings")}</button>
         <button className="btn" onClick={onSignOut}><LogOut size={16} /> {t("Close mailbox")}</button>
       </div>
       <div role="tablist" aria-label={t("My Email")} className="flex gap-1 mt-3 flex-wrap">
@@ -232,7 +237,8 @@ function Mailbox({ me, onSignOut, onExpired }: { me: { address: string; name: st
       {view === "people" && <PeopleView onFail={failed} onWrite={(to) => setDraft(blank(to))} />}
       {view === "mail" && <>
       {prefs?.vacation.enabled && !settings && <div className="glass p-3 mt-3 text-[14px] flex items-center gap-2 flex-wrap"><span className="flex-1">{t("Automatic reply is on")}{prefs.vacation.end ? ` until ${new Date(prefs.vacation.end + "T00:00").toLocaleDateString()}` : ""}.</span><button className="btn btn-sm" onClick={() => setSettings(true)}>{t("Change")}</button></div>}
-      {settings && prefs ? <MailSettings address={me.address} name={me.name} prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
+      {!settings && prefs && <RecoveryNudge address={me.address} onAdd={() => { setSettingsTab("recovery"); setSettings(true); }} />}
+      {settings && prefs ? <MailSettings initialTab={settingsTab} address={me.address} name={me.name} prefs={prefs} folders={folders.map((f) => f.path)} onChange={setPrefs} onClose={() => { setSettings(false); void loadFolders(); void loadList(); }} onExpired={onExpired} /> : (
 
       <div className="grid lg:grid-cols-[220px_minmax(300px,420px)_1fr] gap-3 mt-4">
         <nav className={`glass p-2 content-start grid gap-1 ${open ? "hidden lg:grid" : ""}`} aria-label={t("Folders")}>

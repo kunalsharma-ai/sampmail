@@ -44,6 +44,10 @@ You can change the theme (10 colour themes, light and dark), the text size and m
 
 Open **My Email** in the sidebar and sign in to your mailbox with its address and mailbox password. (Your mailbox password can differ from your SampMail account password; your admin gives it to you or you set it when the mailbox is created.)
 
+**Recovery email.** In Mail settings → **Recovery email**, add an address you can open without this mailbox, such as a personal one, and type your mailbox password. SampMail sends a link there; it starts working once you open the link and press **Confirm this address** (within 48 hours). Your administrator can also add one for you, and sees only a masked version of it (r•••@gmail.com).
+
+**Forgot your mailbox password?** Choose **Forgot your password?** where you open your mailbox, or **Forgot your password? → I forgot my mailbox password** on the SampMail sign-in page. The link goes to your recovery email and works once, for 30 minutes. The new password replaces the old one in Outlook and every other mail app too, and an S/MIME certificate or PGP key has to be added again. Without a recovery email, ask your administrator for a new password.
+
 ### Reading
 
 - Folders are on the left: Inbox, Drafts, Sent, Junk, Trash and any you create.

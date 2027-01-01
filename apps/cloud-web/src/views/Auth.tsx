@@ -126,6 +126,8 @@ export function SignIn({ initialEmail = "", initialMode = "in", note }: { initia
             <button className="btn btn-primary justify-center" type="submit" disabled={busy || !f.email.trim()}>{busy ? t("Sending…") : t("Send reset link")}</button>
           </form>
         )}
+        <p className="text-[13px] muted m-0">{t("This is for your SampMail sign-in. The mailbox password you type in My Email or Outlook is separate.")}</p>
+        <button className="btn justify-center" onClick={() => { window.location.hash = "mailbox-forgot"; }}><KeyRound size={16} /> {t("I forgot my mailbox password")}</button>
         <button className="btn btn-ghost justify-center" onClick={() => { setMode("in"); setSent(null); }}>{t("Back to sign in")}</button>
       </Card>
     );
