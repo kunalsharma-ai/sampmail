@@ -109,6 +109,9 @@ jobs:
           docker compose exec -T web grep -rq "same-origin" /usr/share/nginx/html/_next/static
           ! docker compose exec -T web grep -rq "mail.ci.test" /usr/share/nginx/html
           get other.ci.test / | grep -q "WEB_HOST"
+          # Mail apps' automatic setup has its own address: it reaches the API (no mail app address is set here) and nothing else does.
+          get autoconfig.ci.test /mail/config-v1.1.xml | grep -q "mail apps isn't set"
+          get autoconfig.ci.test /v1/meta | grep -q "404 Not Found"
           ! WEB_HOST=https://mail.ci.test docker compose run --rm --no-deps samp-email
           # A stand-in for Stalwart answers on 993; the gateway must pass the connection through.
           docker run -d --name stalwart --network samp-email --network-alias samp-email-stalwart alpine:3.21 sh -c 'while true; do echo "* OK stand-in" | nc -l -p 993; done'

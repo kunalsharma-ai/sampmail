@@ -1,3 +1,4 @@
+import { AUTOCONFIG_PATHS } from "../mailboxes/autoconfig.js";
 import { Controller, Get, RequestMethod } from "@nestjs/common";
 import { METHOD_METADATA, PATH_METADATA, ROUTE_ARGS_METADATA } from "@nestjs/common/constants.js";
 import { ModulesContainer } from "@nestjs/core";
@@ -6,7 +7,7 @@ import { Public } from "./auth.js";
 import { Zod } from "./zod.js";
 
 /** Paths served outside /v1 (see app.ts setGlobalPrefix). */
-const UNPREFIXED = new Set(["health", "metrics", ".well-known/mta-sts.txt"]);
+const UNPREFIXED = new Set(["health", "metrics", ".well-known/mta-sts.txt", ...AUTOCONFIG_PATHS]);
 const PUBLIC_KEY = "sm:public";
 const VERBS: Record<number, string> = {
   [RequestMethod.GET]: "get", [RequestMethod.POST]: "post", [RequestMethod.PUT]: "put", [RequestMethod.PATCH]: "patch", [RequestMethod.DELETE]: "delete",
@@ -63,7 +64,7 @@ export function buildOpenApi(modules: ModulesContainer, version = "1") {
         const sub = Reflect.getMetadata(PATH_METADATA, handler) as string | string[] | undefined;
         const verb = VERBS[Reflect.getMetadata(METHOD_METADATA, handler) as number];
         if (sub === undefined || !verb) continue;
-        for (const s of Array.isArray(sub) ? sub : [sub]) {
+        for (const [i, s] of (Array.isArray(sub) ? sub : [sub]).entries()) {
           const raw = join(base, s);
           const full = UNPREFIXED.has(raw.slice(1)) ? raw : join("v1", raw);
           const oaPath = full.replace(/:([A-Za-z0-9_]+)/g, "{$1}");
@@ -71,7 +72,7 @@ export function buildOpenApi(modules: ModulesContainer, version = "1") {
           const isPublic = classPublic || Reflect.getMetadata(PUBLIC_KEY, handler) === true;
           const body = bodySchema(ctrl, name);
           const op: Record<string, unknown> = {
-            operationId: `${ctrl.name.replace(/Controller$/, "")}_${name}`,
+            operationId: `${ctrl.name.replace(/Controller$/, "")}_${name}${i ? `_${i + 1}` : ""}`,
             summary: `${words(name)} · ${full.replace(/^\/v1\/(orgs\/:orgId\/)?/, "").split("/").filter((x) => x && !x.startsWith(":")).join(" › ") || "root"}`,
             tags: [tagOf(full)],
             ...(params.length ? { parameters: params } : {}),

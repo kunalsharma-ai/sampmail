@@ -55,6 +55,18 @@ test("setup: organisation with a verified and an unverified domain", async () =>
   assert.deepEqual((await call("GET", "/meta")).body.mailboxes, { imapHost: "imap.mail.example.com", smtpHost: "smtp.mail.example.com" });
 });
 
+test("automatic setup: every path Thunderbird asks for, the same answer for any address, nothing injected", async () => {
+  const root = base.replace(/\/v1$/, ""), get = async (p: string) => { const r = await fetch(root + p); return { status: r.status, type: r.headers.get("content-type"), text: await r.text() }; };
+  const first = await get("/mail/config-v1.1.xml?emailaddress=anita%40frequentresearch.example");
+  assert.equal(first.status, 200); assert.match(first.type!, /^text\/xml/);
+  assert.match(first.text, /<domain>frequentresearch\.example<\/domain>/);
+  assert.match(first.text, /<hostname>imap\.mail\.example\.com<\/hostname>\s*<port>993<\/port>\s*<socketType>SSL</);
+  assert.match(first.text, /<hostname>smtp\.mail\.example\.com<\/hostname>\s*<port>587<\/port>\s*<socketType>STARTTLS</);
+  assert.equal((await get("/.well-known/client-autoconfig.xml?emailaddress=nobody%40frequentresearch.example")).text, first.text, "doesn't tell who exists");
+  for (const q of ["", "?emailaddress=x%40%3Cb%3E.example", "?emailaddress=a%40b.example&emailaddress=c"])
+    assert.match((await get("/.well-known/autoconfig/mail/config-v1.1.xml" + q)).text, /<domain>imap\.mail\.example\.com<\/domain>/, q);
+});
+
 test("mailboxes: generated password shown once, typed password never echoed, validation and reserved names", async () => {
   const a = await call("POST", `/orgs/${S.org}/mailboxes`, S.owner, { domainId: S.dom, localPart: "Anita.Rao", name: "Anita Rao" });
   assert.equal(a.status, 201, JSON.stringify(a.body));

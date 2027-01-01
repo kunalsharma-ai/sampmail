@@ -1,20 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Copy, Download, KeyRound, MonitorDown, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { Copy, KeyRound, MonitorDown, Pause, Play, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { api, ApiError, serverMeta, type Domain, type ServerMeta, can } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { useStore } from "@/lib/store";
 import { InfoButton } from "@/components/InfoButton";
-import { saveFile } from "@/lib/native";
-import { outlookFileName, outlookProfile } from "@/lib/outlook";
+import { MailAppSetup, NO_MAIL_HOSTS } from "./MailAppSetup";
 
 interface Mailbox { id: string; address: string; local_part: string; name: string; quota_mb: number; status: "active" | "suspended"; created_at: string; password_changed_at: string; domain_id: string; domain: string }
 interface Alias { id: string; address: string; destinations: string[]; created_at: string; domain_id: string; domain: string }
 const gb = (mb: number) => (mb >= 1024 ? `${+(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
 const QUOTAS = [1024, 2048, 5120, 10240, 25600, 51200];
 
-function Secret({ title, value, notice, onOutlook, onClose }: { title: string; value: string; notice: string; onOutlook: () => void; onClose: () => void }) {
+function Secret({ title, value, notice, onSetup, onClose }: { title: string; value: string; notice: string; onSetup: () => void; onClose: () => void }) {
   const { notify } = useStore();
   const copy = async () => { try { await navigator.clipboard.writeText(value); notify("Copied"); } catch { notify("Copy isn't available here. Select the text instead."); } };
   return (
@@ -22,45 +21,11 @@ function Secret({ title, value, notice, onOutlook, onClose }: { title: string; v
       <b>{title}</b>
       <div className="flex gap-2 items-center"><code className="mono text-[15px] break-all flex-1">{value}</code><button className="icon-btn" aria-label="Copy password" onClick={copy}><Copy size={14} /></button></div>
       <span className="text-[13px]" style={{ color: "var(--warn)" }}>{notice}</span>
-      <div className="flex gap-2 flex-wrap"><button className="btn btn-sm" onClick={onOutlook}><MonitorDown size={14} /> Set up Outlook</button>
+      <div className="flex gap-2 flex-wrap"><button className="btn btn-sm" onClick={onSetup}><MonitorDown size={14} /> Set up a mail app</button>
         <button className="btn btn-sm" onClick={onClose}>I've passed it on safely</button></div>
     </div>
   );
 }
-
-/** One mailbox's Outlook setup: the file to download, how to open it, and what to type where the file can't be used. */
-function OutlookSetup({ box, hosts, onClose }: { box: { address: string; name: string }; hosts: ServerMeta["mailboxes"]; onClose: () => void }) {
-  const { notify } = useStore();
-  const file = outlookFileName(box.address), command = `outlook.exe /importprf "%USERPROFILE%\\Downloads\\${file}"`;
-  const copy = async (t: string) => { try { await navigator.clipboard.writeText(t); notify("Copied"); } catch { notify("Copy isn't available here. Select the text instead."); } };
-  return (
-    <section className="glass p-4 mt-3 grid gap-3 text-[14px]" aria-label={`Outlook setup for ${box.address}`} tabIndex={-1} ref={(el) => { if (el && !el.dataset.shown) { el.dataset.shown = "1"; el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); } }}>
-      <div className="flex items-center gap-2"><b className="flex-1 break-all">Outlook setup for {box.address}</b><button className="icon-btn" aria-label="Close Outlook setup" onClick={onClose}><X size={16} /></button></div>
-      {hosts ? (
-        <>
-          <button className="btn btn-primary justify-self-start" onClick={() => void saveFile(new Blob([outlookProfile({ ...box, ...hosts })], { type: "application/octet-stream" }), file)}><Download size={16} /> Download Outlook setup file</button>
-          <div><b>Classic Outlook on Windows</b>
-            <ol className="m-0 mt-1 pl-5 grid gap-1 list-decimal">
-              <li>Close Outlook on that person's computer.</li>
-              <li>Open the downloaded file once. Outlook starts and adds the account next to any others.</li>
-              <li>Type the mailbox password when Outlook asks, and tick the box to remember it.</li>
-            </ol></div>
-          <div className="grid gap-1"><span className="muted text-[13px]">If Windows doesn't know how to open the file, press Windows + R and paste this:</span>
-            <div className="flex gap-2 items-center"><code className="mono text-[13px] break-all flex-1">{command}</code><button className="icon-btn" aria-label="Copy the command" onClick={() => copy(command)}><Copy size={14} /></button></div></div>
-          <div className="grid gap-1"><b>New Outlook, Mac and phones</b>
-            <span>These can't open setup files. Choose Add account, then IMAP, and type:</span>
-            <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 m-0">
-              <dt className="muted">Incoming (IMAP)</dt><dd className="m-0 mono break-all">{hosts.imapHost}, port 993, SSL/TLS</dd>
-              <dt className="muted">Outgoing (SMTP)</dt><dd className="m-0 mono break-all">{hosts.smtpHost}, port 587, STARTTLS</dd>
-              <dt className="muted">Username</dt><dd className="m-0 mono break-all">{box.address}</dd>
-            </dl></div>
-          <span className="muted text-[13px]">The file has no password in it. If the password is lost, use New password.</span>
-        </>
-      ) : <p className="m-0">{NO_MAIL_HOSTS}</p>}
-    </section>
-  );
-}
-const NO_MAIL_HOSTS = "The mail server's address for mail apps isn't set yet. A platform admin can set it in Super Admin → Services, under Webmail (\"Shown for mail apps\").";
 
 /** Domains that can't have addresses yet: why, the record that proves ownership, and a button to check it again. */
 function UnprovedDomains({ domains, canCheck, onChecked }: { domains: Domain[]; canCheck: boolean; onChecked: (d: Domain) => void }) {
@@ -118,7 +83,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
     try { if (sessionStorage.getItem(ACCOUNTS_TAB_KEY) === "aliases") setTab("aliases"); sessionStorage.removeItem(ACCOUNTS_TAB_KEY); } catch { /* ignore */ }
   }, []);
   const [secret, setSecret] = useState<{ title: string; value: string; notice: string; box: { address: string; name: string } } | null>(null);
-  const [outlook, setOutlook] = useState<{ address: string; name: string } | null>(null);
+  const [setup, setSetup] = useState<{ address: string; name: string } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -151,8 +116,8 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
       </div>
 
       {loadErr && <div role="alert" className="glass p-4 mt-4 tone-danger">{loadErr}</div>}
-      {secret && <Secret {...secret} onOutlook={() => setOutlook(secret.box)} onClose={() => setSecret(null)} />}
-      {outlook && <OutlookSetup key={outlook.address} box={outlook} hosts={meta?.mailboxes ?? null} onClose={() => setOutlook(null)} />}
+      {secret && <Secret {...secret} onSetup={() => setSetup(secret.box)} onClose={() => setSecret(null)} />}
+      {setup && <MailAppSetup key={setup.address} box={setup} hosts={meta?.mailboxes ?? null} onClose={() => setSetup(null)} />}
       {canManage && allDomains.length === 0 && boxes !== null && <div className="glass p-4 mt-4 text-[14px]">Add a domain under <a href="#domains" className="underline">Domains</a> first. Addresses can only be created on domains you've proved you own.</div>}
       {canManage && tab !== "connect" && unproved.length > 0 && <UnprovedDomains domains={unproved} canCheck={can(org, "domains.manage")} onChecked={(d) => setAllDomains((l) => l.map((x) => (x.id === d.id ? d : x)))} />}
 
@@ -181,7 +146,7 @@ export function LiveAccounts({ create = false }: { create?: boolean }) {
                     <td className="pr-3 whitespace-nowrap">{new Date(m.password_changed_at).toLocaleDateString()}</td>
                     <td className="whitespace-nowrap">
                       <span className="flex gap-1 justify-end">
-                        {m.status === "active" && <button className="btn btn-sm" onClick={() => setOutlook(m)} aria-label={`Set up Outlook for ${m.address}`}><MonitorDown size={14} /> Outlook</button>}
+                        {m.status === "active" && <button className="btn btn-sm" onClick={() => setSetup(m)} aria-label={`Set up a mail app for ${m.address}`}><MonitorDown size={14} /> Mail apps</button>}
                         {canManage && <>
                         <button className="btn btn-sm" onClick={() => resetPw(m)} aria-label={`New password for ${m.address}`}><KeyRound size={14} /> New password</button>
                         {m.status === "active"

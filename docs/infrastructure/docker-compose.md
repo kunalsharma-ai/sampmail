@@ -146,6 +146,19 @@ the stream's SSL certificate empty. Two things to know before switching:
      to its custom NGINX configuration, and it affects every stream that file covers.
   3. Set `MAIL_PROXY_PROTOCOL=on` in `.env`, run `docker compose up -d`, then add the four streams to `samp-email`.
 
+### Automatic setup for Thunderbird
+
+Thunderbird and some other apps (Evolution, KMail, FairEmail) look their servers up, so people type only an address and a
+password. An app looks at `autoconfig.` plus the address's domain, then at `autoconfig.` plus the domain of its MX host. With
+the MX host `mail.yourdomain.com`, one name covers every customer domain whose MX points there:
+
+1. Set the mail app addresses in Super Admin → Services → Webmail.
+2. In DNS, point `autoconfig.yourdomain.com` at this server.
+3. In NGINX Proxy Manager, add a Proxy Host for it: scheme `http`, forward host `samp-email`, port `80`, with an SSL certificate.
+4. Check: `https://autoconfig.yourdomain.com/mail/config-v1.1.xml` shows the servers.
+
+The gateway answers only these setup files at that address.
+
 ## What works with Stalwart
 
 | Feature | State |

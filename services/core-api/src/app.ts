@@ -4,6 +4,7 @@ import { json, raw, urlencoded, type NextFunction, type Request, type Response }
 import type { NestExpressApplication } from "@nestjs/platform-express";
 import { AppModule } from "./app.module.js";
 import { DavServer } from "./dav/server.js";
+import { AUTOCONFIG_PATHS } from "./mailboxes/autoconfig.js";
 import { Metrics } from "./common/metrics.js";
 import type { Config } from "./config.js";
 import type { DnsResolver } from "./domains/dns-checker.js";
@@ -58,7 +59,7 @@ export async function createApp(config: Config, resolver?: DnsResolver, opts: { 
   if (config.corsOrigins.length) {
     app.enableCors({ origin: config.corsOrigins, methods: ["GET", "POST", "PUT", "PATCH", "DELETE"], allowedHeaders: ["authorization", "content-type", "x-webmail-session", "x-portal-session"], maxAge: 600 });
   }
-  app.setGlobalPrefix("v1", { exclude: ["health", "metrics", ".well-known/mta-sts.txt"] });
+  app.setGlobalPrefix("v1", { exclude: ["health", "metrics", ".well-known/mta-sts.txt", ...AUTOCONFIG_PATHS] });
   app.enableShutdownHooks();
   return app;
 }

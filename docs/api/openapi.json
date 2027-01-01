@@ -99,6 +99,9 @@
       "name": "lists"
     },
     {
+      "name": "mail"
+    },
+    {
       "name": "mailboxes"
     },
     {
@@ -280,6 +283,38 @@
     }
   ],
   "paths": {
+    "/.well-known/autoconfig/mail/config-v1.1.xml": {
+      "get": {
+        "operationId": "Autoconfig_mailAppSetup_2",
+        "summary": "Mail app setup · .well-known › autoconfig › mail › config-v1.1.xml",
+        "tags": [
+          ".well-known"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/.well-known/client-autoconfig.xml": {
+      "get": {
+        "operationId": "Autoconfig_mailAppSetup_3",
+        "summary": "Mail app setup · .well-known › client-autoconfig.xml",
+        "tags": [
+          ".well-known"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
     "/.well-known/mta-sts.txt": {
       "get": {
         "operationId": "MtaStsPolicy_policy",
@@ -302,6 +337,22 @@
         "summary": "Health · health",
         "tags": [
           "health"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          }
+        },
+        "description": "No session needed. Where the endpoint has its own credential (a module API key smk_…, a relay token, a SCIM token or a signature), it is checked by the endpoint."
+      }
+    },
+    "/mail/config-v1.1.xml": {
+      "get": {
+        "operationId": "Autoconfig_mailAppSetup",
+        "summary": "Mail app setup · mail › config-v1.1.xml",
+        "tags": [
+          "mail"
         ],
         "security": [],
         "responses": {
