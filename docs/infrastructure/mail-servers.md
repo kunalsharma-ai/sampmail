@@ -87,7 +87,8 @@ postmap -q support@yourdomain.com pgsql:/etc/postfix/pgsql/aliases.cf     # → 
 ## 4. Tell the web app where people connect
 
 Set on the API: `MAIL_IMAP_HOST=imap.yourdomain.com` and `MAIL_SMTP_HOST=smtp.yourdomain.com`. The Email Accounts
-screen shows them under "Mail app settings" (IMAP 993 SSL/TLS, SMTP 587 STARTTLS).
+screen shows them under "Mail app settings", with IMAP 993 (SSL/TLS) and SMTP 587 (STARTTLS) unless `MAIL_IMAP_PORT`,
+`MAIL_SMTP_PORT` or `MAIL_SMTP_TLS` say otherwise. Super Admin → Services → Webmail sets the same things.
 
 ## 5. Webmail
 

@@ -105,7 +105,7 @@ Open **Mail settings** from My Email.
 ## 6. Using SampMail on your phone and computer
 
 - **Install as an app**: in Chrome, Edge or Safari, use **Install SampMail as an app** in Mail settings (or the browser's own install option). It opens in its own window and works offline for mail you've already opened.
-- **Mail apps**: any IMAP mail app works with the settings shown in Mail app settings. Use port 993 (SSL/TLS) for IMAP and 587 (STARTTLS) for sending.
+- **Mail apps**: any IMAP mail app works with the settings shown in Mail app settings. Use the ports and encryption shown there.
 - **Desktop and mobile apps**: SampMail desktop (Windows, Mac, Linux) and mobile apps are built from the same screens. Your admin will tell you when they are available for your organisation.
 
 ## 7. Shared inboxes

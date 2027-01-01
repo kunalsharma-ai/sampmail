@@ -29,7 +29,7 @@ before(async () => {
     databaseUrl: url, secretKey: randomBytes(32), port: 0, product: "core", sessionHours: 12, corsOrigins: [],
     mail: { spfInclude: "_spf.mail.example.com", mxHosts: ["mx1.mail.example.com"] },
     relay: null, bounceDomain: null, relayInboundToken: null, allowPrivateWebhooks: false,
-    mailClient: { imapHost: "imap.mail.example.com", smtpHost: "smtp.mail.example.com" },
+    mailClient: { imapHost: "imap.mail.example.com", imapPort: 993, smtpHost: "smtp.mail.example.com", smtpPort: 587, smtpTls: "starttls" },
   };
   const app = await createApp(config, dns);
   await app.listen(0, "127.0.0.1"); base = (await app.getUrl()).replace("[::1]", "127.0.0.1") + "/v1";
@@ -52,7 +52,7 @@ test("setup: organisation with a verified and an unverified domain", async () =>
   assert.equal((await call("POST", `/orgs/${S.org}/domains/${d.id}/check`, S.owner)).body.verified, true);
   S.dom = d.id;
   S.unverified = (await call("POST", `/orgs/${S.org}/domains`, S.owner, { name: "notyet.example" })).body.id;
-  assert.deepEqual((await call("GET", "/meta")).body.mailboxes, { imapHost: "imap.mail.example.com", smtpHost: "smtp.mail.example.com" });
+  assert.deepEqual((await call("GET", "/meta")).body.mailboxes, { imapHost: "imap.mail.example.com", imapPort: 993, smtpHost: "smtp.mail.example.com", smtpPort: 587, smtpTls: "starttls" });
 });
 
 test("mailboxes: generated password shown once, typed password never echoed, validation and reserved names", async () => {

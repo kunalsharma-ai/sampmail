@@ -9,6 +9,7 @@ import pg from "pg";
 import { createApp } from "../../src/app.js";
 import { migrate } from "../../src/db/migrate.js";
 import { BackupService } from "../../src/security/backups.js";
+import { ServiceSettings } from "../../src/platform/services.js";
 import { CONFIG, type Config } from "../../src/config.js";
 import { FakeDns } from "../fake-dns.js";
 
@@ -73,7 +74,17 @@ test("webmail starts without a restart, and its password stays sealed", async ()
   assert.equal(saved.status, 200, saved.text);
   assert.ok(!saved.text.includes(SECRET)); assert.deepEqual(saved.body.webmail.master, { user: "backup", separator: "%" });
   const meta = (await call("GET", "/meta")).body;
-  assert.equal(meta.webmail, true); assert.equal(meta.webmailImport, true); assert.equal(meta.webmailAttachmentLimit, 10 * 1048576); assert.equal(meta.mailboxes.imapHost, "mail.example.com");
+  assert.equal(meta.webmail, true); assert.equal(meta.webmailImport, true); assert.equal(meta.webmailAttachmentLimit, 10 * 1048576); 
+  const shown = { imapHost: "mail.example.com", imapPort: 993, smtpHost: "mail.example.com", smtpPort: 587, smtpTls: "starttls" };
+  assert.deepEqual(meta.mailboxes, shown, "the usual ports unless others are saved");
+  const other = await call("PUT", `${PATH}/webmail`, S.ops, { webmail: webmail({ appImapPort: 1993, appSmtpPort: 1465, appSmtpTls: "tls" }) });
+  assert.equal(other.status, 200, other.text); assert.equal(other.body.webmail.appImapPort, 1993);
+  assert.deepEqual((await call("GET", "/meta")).body.mailboxes, { ...shown, imapPort: 1993, smtpPort: 1465, smtpTls: "tls" });
+  // Saved before ports could be chosen.
+  await db.query("UPDATE platform_settings SET value = value - 'appImapPort' - 'appSmtpPort' - 'appSmtpTls' WHERE key = 'webmail'");
+  await (app.get(ServiceSettings) as unknown as { load(): Promise<void> }).load();
+  assert.deepEqual((await call("GET", "/meta")).body.mailboxes, shown);
+  assert.equal((await call("PUT", `${PATH}/webmail`, S.ops, { webmail: webmail({ appSmtpPort: 70000 }) })).status, 400);
   assert.equal(app.get(BackupService).available, true, "backups can start too");
   const stored = JSON.stringify((await db.query("SELECT * FROM platform_settings")).rows) + JSON.stringify((await db.query("SELECT detail FROM audit_events WHERE action = 'platform.service_saved'")).rows);
   assert.ok(!stored.includes(SECRET)); assert.match(stored, /v1\./);

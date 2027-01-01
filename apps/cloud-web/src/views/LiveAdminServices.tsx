@@ -8,7 +8,7 @@ import { useStore } from "@/lib/store";
 
 type Tls = "tls" | "starttls" | "none";
 interface Server { host: string; port: number; tls: Tls }
-interface Webmail { imap: Server; smtp: Server; sieve: Server | null; maxAttachmentMb: number; master: { user: string; separator: string } | null; appImapHost: string | null; appSmtpHost: string | null }
+interface Webmail { imap: Server; smtp: Server; sieve: Server | null; maxAttachmentMb: number; master: { user: string; separator: string } | null; appImapHost: string | null; appSmtpHost: string | null; appImapPort: number; appSmtpPort: number; appSmtpTls: "tls" | "starttls" }
 interface Sender { org_slug: string; module_slug: string; org_name: string; name: string; from_email: string }
 interface Services {
   webmail: Webmail | null; systemMail: { orgSlug: string; moduleSlug: string } | null; modules: Sender[]; passwordResetReady: boolean;
@@ -66,13 +66,14 @@ function WebmailForm({ d, onSaved }: { d: Services; onSaved: (d: Services) => vo
   const [rules, setRules] = useState(!!w?.sieve); const [sieve, setSieve] = useState<Server>(w?.sieve ?? { host, port: 4190, tls: "starttls" });
   const [mb, setMb] = useState(String(w?.maxAttachmentMb ?? 7));
   const [appImap, setAppImap] = useState(w ? w.appImapHost ?? "" : host); const [appSmtp, setAppSmtp] = useState(w ? w.appSmtpHost ?? "" : host);
+  const [appImapPort, setAppImapPort] = useState(w?.appImapPort ?? 993); const [appSmtpPort, setAppSmtpPort] = useState(w?.appSmtpPort ?? 587); const [appSmtpTls, setAppSmtpTls] = useState(w?.appSmtpTls ?? "starttls");
   const [user, setUser] = useState(w?.master?.user ?? ""); const [separator, setSeparator] = useState(w?.master?.separator ?? "*"); const [password, setPassword] = useState("");
   const [checks, setChecks] = useState<Check[] | null>(null);
   const { save, busy, err, setErr } = useSave(onSaved);
   const check = async () => { setChecks(null); try { setChecks(await api<Check[]>("POST", "/platform/services/webmail/check")); } catch (e) { setErr(problems(e)); } };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    const webmail = { imap, smtp, sieve: rules ? sieve : null, maxAttachmentMb: Number(mb), appImapHost: appImap.trim() || null, appSmtpHost: appSmtp.trim() || null, master: user.trim() ? { user, separator, password } : null };
+    const webmail = { imap, smtp, sieve: rules ? sieve : null, maxAttachmentMb: Number(mb), appImapHost: appImap.trim() || null, appSmtpHost: appSmtp.trim() || null, appImapPort, appSmtpPort, appSmtpTls, master: user.trim() ? { user, separator, password } : null };
     if (await save("webmail", { webmail }, "Webmail settings saved.")) { setPassword(""); await check(); }
   };
   const off = async () => { if (window.confirm("Switch webmail off? People can still use mail apps.") && await save("webmail", { webmail: null }, "Webmail is off.")) setChecks(null); };
@@ -85,9 +86,16 @@ function WebmailForm({ d, onSaved }: { d: Services; onSaved: (d: Services) => vo
         <label className="flex gap-2 items-center text-[14px]"><input type="checkbox" checked={rules} onChange={(e) => setRules(e.target.checked)} /> Mail rules and automatic replies (ManageSieve)</label>
         {rules && <ServerFields id="svc-sieve" label="ManageSieve" v={sieve} onChange={setSieve} />}
         <div className="field"><label htmlFor="svc-mb">Largest attachments in one email (MB)</label><input id="svc-mb" type="number" min={1} max={50} step="any" className="input w-[120px]" value={mb} onChange={(e) => setMb(e.target.value)} required /></div>
-        <div className="grid gap-2 sm:grid-cols-2">
-          <div className="field"><label htmlFor="svc-app-imap">Shown for mail apps: IMAP</label><input id="svc-app-imap" className="input" value={appImap} onChange={(e) => setAppImap(e.target.value)} /></div>
-          <div className="field"><label htmlFor="svc-app-smtp">Shown for mail apps: SMTP</label><input id="svc-app-smtp" className="input" value={appSmtp} onChange={(e) => setAppSmtp(e.target.value)} /></div>
+        <b className="text-[14px]">Shown for mail apps</b>
+        <p className="muted text-[13px] m-0">Email Accounts puts these in the setup files and instructions for Outlook, Apple Mail and others. Use the names and ports people reach from outside.</p>
+        <div className="grid gap-2 grid-cols-[1fr_90px]">
+          <div className="field"><label htmlFor="svc-app-imap">Incoming server (IMAP, TLS)</label><input id="svc-app-imap" className="input" value={appImap} onChange={(e) => setAppImap(e.target.value)} /></div>
+          <div className="field"><label htmlFor="svc-app-imap-port">Port</label><input id="svc-app-imap-port" type="number" min={1} max={65535} required className="input" value={appImapPort || ""} onChange={(e) => setAppImapPort(Number(e.target.value))} /></div>
+        </div>
+        <div className="grid gap-2 grid-cols-[1fr_90px_120px]">
+          <div className="field"><label htmlFor="svc-app-smtp">Outgoing server (SMTP)</label><input id="svc-app-smtp" className="input" value={appSmtp} onChange={(e) => setAppSmtp(e.target.value)} /></div>
+          <div className="field"><label htmlFor="svc-app-smtp-port">Port</label><input id="svc-app-smtp-port" type="number" min={1} max={65535} required className="input" value={appSmtpPort || ""} onChange={(e) => { const n = Number(e.target.value); setAppSmtpPort(n); if (n === 465) setAppSmtpTls("tls"); else if (n === 587) setAppSmtpTls("starttls"); }} /></div>
+          <div className="field"><label htmlFor="svc-app-smtp-tls">Encryption</label><select id="svc-app-smtp-tls" className="input" value={appSmtpTls} onChange={(e) => setAppSmtpTls(e.target.value as "tls" | "starttls")}><option value="tls">TLS</option><option value="starttls">STARTTLS</option></select></div>
         </div>
         <b className="text-[14px]">Background access (optional)</b>
         <p className="muted text-[13px] m-0">A mail server user that can open any mailbox. Needed for snoozing, mail imports, retention rules and mailbox backups. On Stalwart, the separator is %.</p>
