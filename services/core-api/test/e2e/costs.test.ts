@@ -72,7 +72,10 @@ test("costs: plan, usage, where the money goes, and suggestions with savings", a
 
   assert.deepEqual(b.byModule.map((m: any) => [m.name, m.sends, m.share]), [["Shop", 4000, 80], ["Login codes", 1000, 20]]);
   assert.equal(b.byModule[0].costShare, Math.round(b.plan.total * 0.8));
-  assert.equal(b.months.length, 6); assert.equal(b.months[5].sends, 5000);
+  assert.equal(b.months.length, 6);
+  // The sends are a day old, so on the 1st they belong to the month before.
+  const sentIn = (await db.query("SELECT to_char(now() - interval '1 day', 'YYYY-MM') AS m")).rows[0].m;
+  assert.deepEqual(b.months.filter((m: any) => m.sends).map((m: any) => [m.month, m.sends]), [[sentIn, 5000]]);
 
   const ins = Object.fromEntries(b.insights.map((i: any) => [i.id, i]));
   assert.equal(ins["spare-seats"].saveMinor, 4 * rate.r, "6 seats, 2 mailboxes");

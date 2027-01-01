@@ -96,6 +96,7 @@ Removing a domain stops mailboxes and sending on it. You are asked to confirm.
 - **Suspend** stops sign-in and delivery without deleting mail. **Reactivate** undoes it.
 - **Delete** removes the mailbox and its mail. It is refused while the mailbox is on legal hold.
 - **New password** sets a new mailbox password for the person.
+- **Outlook** downloads a setup file (.prf) for that mailbox. Opening it once in classic Outlook on Windows adds the account with the right servers; the person only types the mailbox password. The new Outlook, Outlook for Mac and phones can't read these files, so the same panel shows what to type there. The mail server's address must be set first in Super Admin → Services.
 - Quota use is shown per mailbox.
 
 ## 5. Shared inboxes and AI employees

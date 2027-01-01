@@ -5,7 +5,7 @@
  *   WEB_URL=http://127.0.0.1:8766/ DATABASE_URL=postgres://… node e2e/live-mailboxes.mjs
  */
 import { createRequire } from "node:module";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 const OUT = process.env.SHOTS_DIR ?? "e2e-shots";
@@ -34,6 +34,15 @@ await p.reload(); await p.waitForSelector("text=New mailbox");
 await p.click("text=New mailbox"); await p.fill("#mb-name", "Anita Rao"); await p.fill("#mb-local", "anita"); await p.click("text=Create mailbox");
 await p.waitForSelector(`text=Password for anita@${DOMAIN}`); await shot("b1-generated-password");
 const pw = await p.locator("[role=alert] code").innerText(); if (!/^[a-zA-Z2-9]{5}(-[a-zA-Z2-9]{5}){3}$/.test(pw)) throw new Error("bad generated password " + pw);
+// The Outlook setup file, offered while the password is on screen (needs MAIL_IMAP_HOST and MAIL_SMTP_HOST on the API).
+await p.click("text=Set up Outlook"); await p.waitForSelector(`section[aria-label='Outlook setup for anita@${DOMAIN}']`);
+const [dl] = await Promise.all([p.waitForEvent("download"), p.click("text=Download Outlook setup file")]);
+if (dl.suggestedFilename() !== `outlook-anita@${DOMAIN}.prf`) throw new Error("wrong file name " + dl.suggestedFilename());
+const prf = readFileSync(await dl.path(), "latin1");
+for (const l of ["OverwriteProfile=Append", "Account1=IMAP_I_Mail", "DisplayName=Anita Rao", `EmailAddress=anita@${DOMAIN}`, `IMAPUserName=anita@${DOMAIN}`, "IMAPPort=993", "IMAPUseSSL=1", "SMTPPort=587", "SMTPSecureConnection=2"])
+  if (!prf.includes(`\r\n${l}\r\n`)) throw new Error("the Outlook file lacks " + l);
+if (prf.includes(pw)) throw new Error("the Outlook file holds the password");
+await shot("b1b-outlook"); await p.click("role=button[name='Close Outlook setup']");
 await p.click("text=I've passed it on safely");
 await p.click("text=New mailbox"); await p.fill("#mb-name", "Ravi"); await p.fill("#mb-local", "postmaster"); await p.click("text=Create mailbox");
 await p.waitForSelector("text=This name is reserved."); await p.fill("#mb-local", "ravi"); await p.check("text=I'll type one");
@@ -46,6 +55,7 @@ await p.click(`role=button[name='Suspend ravi@${DOMAIN}']`); await p.waitForSele
 await p.click(`role=button[name='Reactivate ravi@${DOMAIN}']`); await p.waitForSelector(`text=ravi@${DOMAIN} is active again.`);
 await p.click(`role=button[name='New password for anita@${DOMAIN}']`); await p.waitForSelector(`text=New password for anita@${DOMAIN}`);
 await p.click("text=I've passed it on safely"); await shot("b2-mailboxes");
+await p.click(`role=button[name='Set up Outlook for ravi@${DOMAIN}']`); await p.waitForSelector(`text=Outlook setup for ravi@${DOMAIN}`); await p.click("role=button[name='Close Outlook setup']");
 
 await p.click("role=tab[name=/Aliases/]"); await p.fill("#al-local", "support"); await p.fill("#al-dest", `anita@${DOMAIN}, ravi@${DOMAIN}`);
 await p.click("text=Add alias"); await p.waitForSelector(`text=support@${DOMAIN} now forwards to 2 addresses.`);
