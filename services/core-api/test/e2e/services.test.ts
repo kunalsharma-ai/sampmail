@@ -24,8 +24,8 @@ const config = (): Config => ({
   webAppUrl: "https://app.sampmail.example", platformAdmins: ["ops@sampmail.example"], backup: { dir: "/tmp/sampmail-services-test" },
   rspamd: { url: "http://from-env:11334", password: "env-password" },
 });
-async function start() {
-  app = await createApp(config(), new FakeDns());
+async function start(over: Partial<Config> = {}) {
+  app = await createApp({ ...config(), ...over }, new FakeDns());
   await app.listen(0, "127.0.0.1");
   base = (await app.getUrl()).replace("[::1]", "127.0.0.1") + "/v1";
 }
@@ -90,6 +90,31 @@ test("webmail starts without a restart, and its password stays sealed", async ()
   assert.ok(!stored.includes(SECRET)); assert.match(stored, /v1\./);
   // Larger bodies are let through as soon as webmail is on: refused for what's missing, not for the size.
   assert.equal((await call("POST", "/webmail/send", undefined, { text: "x".repeat(9_000_000) })).status, 400);
+});
+
+test("SampMail's own mail server takes over from a server saved before it, until another one is chosen", async () => {
+  assert.equal((await call("PUT", `${PATH}/webmail/own-server`, S.ops)).body.error, "no_own_server");
+  assert.equal((await call("GET", PATH, S.ops)).body.ownServer, null);
+  // As after an update: the earlier setting has no choice in it.
+  await db.query("UPDATE platform_settings SET value = value - 'choice' WHERE key = 'webmail'");
+  await app.close();
+  const own = {
+    ownMail: { dir: "/tmp/sampmail-no-status" }, mailClient: { imapHost: "app.sampmail.example", imapPort: 1993, smtpHost: "app.sampmail.example", smtpPort: 1465, smtpTls: "tls" as const },
+    webmail: { imap: { host: "samp-email-mail", port: 993, tls: "tls" as const }, smtp: { host: "samp-email-mail", port: 465, tls: "tls" as const }, rejectUnauthorized: false, master: { user: "bg", password: "own-master", separator: "*" } },
+  };
+  await start(own);
+  const v = (await call("GET", PATH, S.ops)).body;
+  assert.equal(v.webmail.imap.host, "samp-email-mail"); assert.equal(v.ownServer.inUse, true); assert.equal(v.ownServer.status, null);
+  assert.deepEqual((await call("GET", "/meta")).body.mailboxes, own.mailClient);
+  const other = (await call("PUT", `${PATH}/webmail`, S.ops, { webmail: webmail() })).body;
+  assert.equal(other.webmail.imap.host, "127.0.0.1"); assert.equal(other.ownServer.inUse, false);
+  await app.close(); await start(own);
+  assert.equal((await call("GET", PATH, S.ops)).body.ownServer.inUse, false, "a choice made since then stays");
+  assert.equal((await call("PUT", `${PATH}/webmail`, S.ops, { webmail: null })).body.webmail, null, "off stays off");
+  const back = await call("PUT", `${PATH}/webmail/own-server`, S.ops);
+  assert.equal(back.body.ownServer.inUse, true, back.text); assert.ok(!back.text.includes("own-master"));
+  await app.close(); await start();
+  assert.equal((await call("PUT", `${PATH}/webmail`, S.ops, { webmail: webmail() })).status, 200);
 });
 
 test("the check says which server doesn't answer", async () => {

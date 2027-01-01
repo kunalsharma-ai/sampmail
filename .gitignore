@@ -12,3 +12,5 @@ dump.rdb
 # Data folders of the root docker-compose.yml
 /db/
 /mailbox/
+/mail/
+/certs/

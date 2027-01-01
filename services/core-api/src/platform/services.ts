@@ -9,6 +9,7 @@ import { Zod } from "../common/zod.js";
 import { CONFIG, type Config } from "../config.js";
 import { open, seal } from "../crypto/secretbox.js";
 import { Db } from "../db/db.service.js";
+import { ownMailStatus } from "./own-mail.js";
 import { PlatformAccess } from "./staff.js";
 
 /**
@@ -16,6 +17,9 @@ import { PlatformAccess } from "./staff.js";
  * access), the module that sends SampMail's own email, and the spam checker for drafts. What's saved is laid over the
  * shared Config object, which everything reads when it needs it, so a change applies without a restart. A service that
  * was never saved here keeps its environment variables; once saved, only the saved values count.
+ *
+ * Where SampMail's own mail server runs (config.ownMail), webmail uses that one unless someone chose another server, or
+ * off, since it was added: settings saved before then have no "choice" and point at the server it replaces.
  */
 
 type Key = "webmail" | "system_mail" | "spam_checker";
@@ -55,7 +59,9 @@ export class ServiceSettings implements OnModuleInit, OnModuleDestroy {
     const c = this.config;
     if (key === "system_mail") c.systemMail = v;
     else if (key === "spam_checker") c.rspamd = v && { url: v.url, password: secret };
+    else if (v?.choice === "own" || (c.ownMail && !v?.choice)) { c.webmail = this.env.webmail; c.mailClient = this.env.mailClient; }
     else {
+      if (v?.choice === "off") v = null;
       c.mailClient = v && v.appImapHost && v.appSmtpHost ? {
         // Settings saved before ports could be chosen have none.
         imapHost: v.appImapHost, imapPort: v.appImapPort ?? 993, smtpHost: v.appSmtpHost, smtpPort: v.appSmtpPort ?? 587, smtpTls: v.appSmtpTls ?? "starttls",
@@ -86,6 +92,8 @@ export class ServiceSettings implements OnModuleInit, OnModuleDestroy {
       /** The mail server SampMail already sends through: usually the one for webmail too. */
       suggestedHost: this.config.relay?.host ?? null,
       savedHere: [...this.saved],
+      /** SampMail's own mail server, where there is one. */
+      ownServer: this.config.ownMail && this.env.mailClient ? { inUse: !!w && w === this.env.webmail, ...this.env.mailClient, status: await ownMailStatus(this.config.ownMail.dir) } : null,
     };
   }
 
@@ -101,7 +109,7 @@ export class ServiceSettings implements OnModuleInit, OnModuleDestroy {
 
   async saveWebmail(user: AuthUser, b: z.infer<typeof WebmailBody>["webmail"], ip: string | null) {
     await this.staff.require(user, "platform.infrastructure");
-    if (!b) return this.save(user, "webmail", null, null, { on: false }, ip);
+    if (!b) return this.save(user, "webmail", { choice: "off" }, null, { on: false }, ip);
     const { master, ...rest } = b;
     let password: string | null = null;
     if (master) {
@@ -111,8 +119,14 @@ export class ServiceSettings implements OnModuleInit, OnModuleDestroy {
       password = master.password || (same ? now.master!.password : null);
       if (!password) throw new BadRequestException({ error: "invalid_request", message: "Enter the background access password.", fields: [{ field: "webmail.master.password", problem: "Enter the background access password again: it's new, or the server or user changed." }] });
     }
-    const value = { ...rest, master: master && { user: master.user, separator: master.separator } };
+    const value = { choice: "other", ...rest, master: master && { user: master.user, separator: master.separator } };
     return this.save(user, "webmail", value, password, { on: true, ...value, passwordChanged: !!master?.password }, ip);
+  }
+
+  async useOwnServer(user: AuthUser, ip: string | null) {
+    await this.staff.require(user, "platform.infrastructure");
+    if (!this.config.ownMail) throw new BadRequestException({ error: "no_own_server", message: "This installation doesn't run SampMail's own mail server." });
+    return this.save(user, "webmail", { choice: "own" }, null, { on: true, server: "own" }, ip);
   }
 
   async saveSystemMail(user: AuthUser, b: z.infer<typeof SystemMailBody>["systemMail"], ip: string | null) {
@@ -176,6 +190,7 @@ export class ServiceSettingsController {
   constructor(private s: ServiceSettings) {}
   @Get() get(@CurrentUser() u: AuthUser) { return this.s.view(u); }
   @Put("webmail") webmail(@CurrentUser() u: AuthUser, @Body(new Zod(WebmailBody)) b: z.infer<typeof WebmailBody>, @Req() r: Request) { return this.s.saveWebmail(u, b.webmail, clientIp(r)); }
+  @Put("webmail/own-server") ownServer(@CurrentUser() u: AuthUser, @Req() r: Request) { return this.s.useOwnServer(u, clientIp(r)); }
   @Post("webmail/check") @HttpCode(200) check(@CurrentUser() u: AuthUser) { return this.s.checkWebmail(u); }
   @Put("system-mail") systemMail(@CurrentUser() u: AuthUser, @Body(new Zod(SystemMailBody)) b: z.infer<typeof SystemMailBody>, @Req() r: Request) { return this.s.saveSystemMail(u, b.systemMail, clientIp(r)); }
   @Put("spam-checker") spamChecker(@CurrentUser() u: AuthUser, @Body(new Zod(SpamCheckerBody)) b: z.infer<typeof SpamCheckerBody>, @Req() r: Request) { return this.s.saveSpamChecker(u, b.spamChecker, clientIp(r)); }

@@ -84,6 +84,10 @@ jobs:
   # that only the gateway is on publicweb, and that web, API and mail connections go through it.
   compose:
     runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: docker-compose.yml:infrastructure/mail/test/override.yml
+      TEST_TLS: /tmp/mail-test-tls
+      MAIL_CERTS_DIR: /tmp/mail-test-npm
     steps:
       - uses: actions/checkout@v4
       - name: A missing setting stops it
@@ -93,11 +97,13 @@ jobs:
           docker network create publicweb
           sed -i -e 's/^WEB_HOST=.*/WEB_HOST=mail.ci.test/' \
             -e "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 32)/" -e "s|^SAMPMAIL_SECRET_KEY=.*|SAMPMAIL_SECRET_KEY=$(openssl rand -base64 32)|" \
-            -e 's/^MAIL_HOST=.*/MAIL_HOST=smtp.ci.test/' -e 's/^SMTP_RELAY_USER=.*/SMTP_RELAY_USER=relay@ci.test/' -e 's/^SMTP_RELAY_PASS=.*/SMTP_RELAY_PASS=ci-only/' .env
+            -e 's/^PLATFORM_ADMIN_EMAILS=.*/PLATFORM_ADMIN_EMAILS=owner@ci.test/' -e 's/^MAIL_HOST=.*/MAIL_HOST=smtp.ci.test/' -e 's/^SMTP_RELAY_USER=.*/SMTP_RELAY_USER=relay@ci.test/' -e 's/^SMTP_RELAY_PASS=.*/SMTP_RELAY_PASS=ci-only/' .env
+          infrastructure/mail/test/test.sh prepare
           docker compose up -d --build --wait --wait-timeout 180
       - name: Check it from publicweb
         run: |
-          test -z "$(docker ps -q | xargs docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{$p}} {{end}}' | tr -d ' \n')"
+          # Only the mail server publishes ports, and port 25 only on this machine.
+          test "$(docker ps -q | xargs docker inspect -f '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostIp}}:{{.HostPort}}>{{$p}} {{end}}{{end}}' | tr -d '\n')" = "127.0.0.1:20025>25/tcp :1465>465/tcp :1587>587/tcp :1993>993/tcp "
           test "$(docker network inspect publicweb -f '{{range .Containers}}{{.Name}} {{end}}')" = "$(docker compose ps --format '{{.Name}}' samp-email) "
           get() { docker run --rm --network publicweb curlimages/curl:8.11.1 -sS -H "Host: $1" "http://samp-email$2"; }
           get mail.ci.test / | grep -q SampMail
@@ -114,6 +120,8 @@ jobs:
           docker run -d --name stalwart --network samp-email --network-alias samp-email-stalwart alpine:3.21 sh -c 'while true; do echo "* OK stand-in" | nc -l -p 993; done'
           sleep 3
           docker run --rm --network publicweb alpine:3.21 sh -c 'sleep 2 | nc -w 5 samp-email 993' | grep -q "OK stand-in"
+      - name: Use SampMail's own mail server as mail apps, webmail and other providers do
+        run: infrastructure/mail/test/test.sh
       - name: Logs on failure
         if: failure()
         run: docker compose ps -a; docker compose logs --tail 80

@@ -1,6 +1,7 @@
 import { loadConfig } from "./config.js";
 import { createApp } from "./app.js";
 import { migrate } from "./db/migrate.js";
+import { grantOwnMail, useOwnMail } from "./platform/own-mail.js";
 import { DeliveryWorker } from "./mailer/delivery.worker.js";
 import { ChannelWorker } from "./messaging/channels.js";
 import { WebhookService } from "./mailer/webhooks.js";
@@ -25,8 +26,10 @@ import { ThreatWorker } from "./security/threats.js";
 import { BackupWorker } from "./security/backups.js";
 import { ConfidentialWorker } from "./security/portal.js";
 
+const ownMail = await useOwnMail(process.env);
 const config = loadConfig();
 if (process.env.MIGRATE_ON_START === "true") await migrate(config.databaseUrl);
+if (ownMail) await grantOwnMail(config.databaseUrl, ownMail);
 const app = await createApp(config, undefined, { trustProxy: process.env.TRUST_PROXY || false });
 await app.listen(config.port);
 if (process.env.RUN_DELIVERY_WORKER !== "false") {

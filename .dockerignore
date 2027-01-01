@@ -12,3 +12,6 @@ apps/cloud-web/preview
 # Data folders of the root docker-compose.yml
 db/
 mailbox/
+mail/
+!infrastructure/mail/
+certs/
