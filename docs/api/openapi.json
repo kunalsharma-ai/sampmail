@@ -24257,6 +24257,31 @@
         }
       }
     },
+    "/v1/platform/services/webmail/own-server": {
+      "put": {
+        "operationId": "ServiceSettings_ownServer",
+        "summary": "Own server · platform › services › webmail › own-server",
+        "tags": [
+          "platform services"
+        ],
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success. Creating endpoints may answer 201 or 202."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
     "/v1/platform/staff": {
       "get": {
         "operationId": "Staff_list",

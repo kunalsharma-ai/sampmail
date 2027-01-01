@@ -1,5 +1,9 @@
 # Moving a domain's mail to SampMail with Stalwart
 
+**With SampMail's own mail server** (the Docker Compose setup's default), skip steps 2 and 3: create the domain and
+mailboxes only in SampMail, and make `WEB_HOST` the MX in step 6, after
+[opening port 25](docker-compose.md#receiving-mail-port-25). The rest below is the same.
+
 For a domain whose mailboxes are at another provider (the examples use Zoho) and should live in the Stalwart server that
 SampMail uses. Nothing is deleted at the old provider, and mail keeps arriving there until step 6.
 

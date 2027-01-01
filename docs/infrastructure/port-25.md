@@ -1,5 +1,8 @@
 # Port 25 on Stalwart
 
+For Stalwart's own mailboxes. For mailboxes made in SampMail, see
+[Receiving mail](docker-compose.md#receiving-mail-port-25); the check below works for both.
+
 Other mail servers, such as Gmail's, deliver only to port 25. It has to accept mail for your own addresses from anyone,
 without a sign-in. It must never let anyone sign in or send on to other domains.
 

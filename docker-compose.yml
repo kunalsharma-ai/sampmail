@@ -1,11 +1,13 @@
-# SampMail on one server, behind NGINX Proxy Manager, with Stalwart as the mail server.
+# SampMail on one server, behind NGINX Proxy Manager, with its own mail server beside Stalwart.
 # Guide: docs/infrastructure/docker-compose.md
 #
 #   cp .env.example .env      # fill it in
 #   docker compose up -d --build
 #
-# No service publishes a port. The internet reaches SampMail only like this:
-#   NGINX Proxy Manager --(publicweb)--> samp-email --(samp-email network)--> web, api, Stalwart
+# The internet reaches SampMail only like this:
+#   browsers   NGINX Proxy Manager --(publicweb)--> samp-email --(samp-email network)--> web, api
+#   mail apps  1993 (IMAP), 1465 and 1587 (SMTP) --> mail, the only service that publishes ports
+# SampMail's mailboxes live in "mail". Stalwart keeps its own ports and mailboxes; SampMail only sends through it.
 name: samp-email
 
 x-service: &service
@@ -78,11 +80,19 @@ services:
       SMTP_RELAY_USER: ${SMTP_RELAY_USER:?Set SMTP_RELAY_USER in .env}
       SMTP_RELAY_PASS: ${SMTP_RELAY_PASS:?Set SMTP_RELAY_PASS in .env}
       SMTP_RELAY_TLS: require
-      # The DNS records SampMail asks each domain to publish: mail arrives at Stalwart (MX) and is sent from it (SPF).
-      MAIL_MX_HOSTS: ${MAIL_MX_HOSTS:-${MAIL_HOST}}
+      # The DNS records SampMail asks each domain to publish: mail arrives here (MX) and leaves from Stalwart (SPF).
+      MAIL_MX_HOSTS: ${MAIL_MX_HOSTS:-${WEB_HOST}}
       MAIL_SPF_INCLUDE: ${MAIL_SPF_INCLUDE:-a:${MAIL_HOST}}
       BACKUP_DIR: /var/lib/sampmail/backups
+      # Webmail and mail apps use the mail service below. The API makes its passwords and shares them through mail-link.
+      OWN_MAIL_DIR: /var/lib/sampmail/mail-link
+      MAIL_IMAP_HOST: ${WEB_HOST}
+      MAIL_IMAP_PORT: ${MAIL_IMAP_PORT:-1993}
+      MAIL_SMTP_HOST: ${WEB_HOST}
+      MAIL_SMTP_PORT: ${MAIL_SMTP_PORT:-1465}
+      MAIL_SMTP_TLS: tls
     volumes:
+      - mail-link:/var/lib/sampmail/mail-link
       - ./mailbox:/var/lib/sampmail/backups
       # The certificate folder NGINX Proxy Manager and Stalwart share, read-only.
       - ${MAIL_CERTS_DIR:-./certs}:/certs:ro
@@ -91,6 +101,42 @@ services:
       samp-email: { aliases: [samp-email-api] }
     depends_on:
       postgres: { condition: service_healthy }
+
+  # SampMail's own mail server: mailboxes and aliases made in SampMail work here straight away.
+  mail:
+    <<: *service
+    image: registry.sampledge.com/samp-mail/mail:1.0.0
+    build:
+      context: .
+      dockerfile: infrastructure/mail/Dockerfile
+    environment:
+      # Mail apps connect to WEB_HOST too, with its certificate.
+      MAIL_NAME: ${WEB_HOST}
+      RELAY_HOST: ${MAIL_HOST}
+      RELAY_PORT: ${SMTP_RELAY_PORT:-465}
+      RELAY_USER: ${SMTP_RELAY_USER}
+      RELAY_PASS: ${SMTP_RELAY_PASS}
+      BOUNCE_DOMAIN: ${BOUNCE_DOMAIN:-}
+    # Published here and not through NGINX Proxy Manager, so that the spam filter and the limits on guessed passwords see
+    # each visitor's own address. Stalwart's ports stay free.
+    ports:
+      - "${MAIL_IMAP_PORT:-1993}:993"
+      - "${MAIL_SMTP_PORT:-1465}:465"
+      - "${MAIL_STARTTLS_PORT:-1587}:587"
+      # Mail from other providers. Closed to the internet until MAIL_PORT_25 is set (docs/infrastructure/docker-compose.md).
+      - "${MAIL_PORT_25:-127.0.0.1:20025}:25"
+    volumes:
+      - ./mail/messages:/var/vmail
+      - ./mail/queue:/var/spool/postfix
+      - ./mail/redis:/var/lib/redis
+      - mail-link:/var/lib/sampmail/mail-link
+      - ${MAIL_CERTS_DIR:-./certs}:/certs:ro
+    stop_grace_period: 30s
+    mem_limit: 2g
+    networks:
+      samp-email: { aliases: [samp-email-mail] }
+    depends_on:
+      api: { condition: service_healthy }
 
   postgres:
     <<: *service
@@ -103,16 +149,21 @@ services:
       POSTGRES_DB: sampmail_core
     volumes: [./db:/var/lib/postgresql/data]
     mem_limit: 4g
-    networks: [samp-email]
+    networks:
+      samp-email: { aliases: [samp-email-postgres] }
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U sampmail -d sampmail_core"]
       interval: 10s
       timeout: 5s
       retries: 10
 
+volumes:
+  # Passwords the API made for the mail service. Made again if it's removed.
+  mail-link:
+
 networks:
   # Private to these containers and Stalwart. It isn't "internal: true", because the containers need to make outgoing
-  # connections (DNS checks, Razorpay, webhooks). Nothing outside can connect in, as no port is published.
+  # connections (DNS checks, Razorpay, webhooks). Only the mail service publishes ports.
   samp-email:
     name: samp-email
     driver: bridge

@@ -1,0 +1,11 @@
+# For test.sh: a stand-in for Stalwart, and a test certificate authority that the mail service trusts for it.
+services:
+  relay:
+    image: registry.sampledge.com/samp-mail/mail:1.0.0
+    command: ["python3", "-u", "/test/relay.py", "${SMTP_RELAY_USER}", "${SMTP_RELAY_PASS}"]
+    healthcheck: { disable: true }
+    volumes: ["./infrastructure/mail/test:/test:ro", "${TEST_TLS}:/tls:ro"]
+    networks:
+      samp-email: { aliases: ["${MAIL_HOST}", greenfield.test, team.example.net] }
+  mail:
+    volumes: ["${TEST_TLS}/ca.pem:/etc/ssl/certs/ca-certificates.crt:ro"]

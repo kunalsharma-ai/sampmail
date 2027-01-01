@@ -45,6 +45,8 @@ export interface Config {
   /** SMTP submission for applications that can't call the HTTP API. Username: anything; password: a module API key. */
   /** Where people's mail apps connect for mailboxes (run by the hosting team's Dovecot and Postfix). Shown in the web app. */
   mailClient?: MailClient | null;
+  /** SampMail's own mail server runs beside the API (OWN_MAIL_DIR, see platform/own-mail.ts): webmail and mailClient point at it. */
+  ownMail?: { dir: string } | null;
   /** IMAP and SMTP servers the webmail connects to with each person's own mailbox password. Unset: no webmail. */
   webmail?: { imap: { host: string; port: number; tls: "tls" | "starttls" | "none" }; smtp: { host: string; port: number; tls: "tls" | "starttls" | "none" }; rejectUnauthorized: boolean; maxAttachmentBytes?: number;
     /** ManageSieve (Dovecot Pigeonhole, usually port 4190) for mail rules and automatic replies. Unset: those are off. */
@@ -171,6 +173,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       if (u.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(u.hostname)) throw new Error("PUBLIC_API_URL must use https.");
       return u.toString().replace(/\/+$/, "");
     })() : null,
+    ownMail: env.OWN_MAIL_DIR ? { dir: env.OWN_MAIL_DIR } : null,
     mailClient: env.MAIL_IMAP_HOST && env.MAIL_SMTP_HOST ? (() => {
       const port = (k: string, d: number) => { const n = Number(env[k] || d); if (!Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`${k} must be a port number.`); return n; };
       const smtpTls = env.MAIL_SMTP_TLS || "starttls";
